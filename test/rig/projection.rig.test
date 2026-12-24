@@ -1044,7 +1044,7 @@ test "one generic body projects at T = Int and T = String, in either order, and 
     print(deep(?bb), deep(?bi))
     print(get(?s), get(?i), get(?s))
 
-fail "an error at a projected place names it as written, with no `?` the program did not write", "cannot move out of `r.name`: `r` is a view"
+fail "an error at a projected place names it as written, with no `?` the program did not write", "cannot move out of `r.name`: `r` is a read view"
   obj R
     name: String
 

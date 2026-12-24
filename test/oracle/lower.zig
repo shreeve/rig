@@ -720,7 +720,7 @@ const Lowerer = struct {
     /// in its place, `ret_ty` or, of several, its part.
     ret_part: ?TypeId = null,
     /// The type parameters the function declares that nothing says copy
-    /// (`uncopiedParams`).
+    /// (`askedBounds`).
     uncopied: []const sema.SymbolId = &.{},
     /// While a destructure binds a target: the var holding its result,
     /// which the target's `(result_part)` names.
@@ -734,6 +734,7 @@ const Lowerer = struct {
         // A generic body is checked once, for every instance (SPEC
         // "Generic bodies").
         self.kinds.generic = unit.generic_owner or ((kind == .fun or kind == .sub) and ir.get(decl, .tparams) != .nil);
+        if (self.kinds.generic) try self.askedBounds(unit);
         const entry = try self.newBlock();
         self.cur = entry;
         try self.regions.append(self.a, .{});
@@ -749,9 +750,6 @@ const Lowerer = struct {
             self.ret_ty = self.declaredReturn(ir.get(decl, .name));
         };
         if ((kind == .fun or kind == .sub) and ir.get(decl, .name) == .src) {
-            if (ir.get(decl, .tparams) != .nil) if (self.declaredType(ir.get(decl, .name))) |f| {
-                self.uncopied = try self.uncopiedParams(f);
-            };
             // What a call of it keeps of its view parameters (Core s7).
             self.f.keeps_named = declaredKeeps(self.ctx, ir.get(decl, .name).src.pos) orelse 0;
             for (self.f.params.items, 0..) |p, i| {
@@ -1726,50 +1724,44 @@ const Lowerer = struct {
         }
     }
 
-    /// The type parameters `f`, a function's type, declares and says
-    /// nothing of that makes them copy: no bound, and no type in its
-    /// signature that asks it of its argument (`Wrap[T]` of an `obj
-    /// Wrap[T: Copy]`).
-    fn uncopiedParams(self: *Lowerer, f: sema.FunctionType) Error![]const sema.SymbolId {
-        var asked: std.ArrayList(sema.SymbolId) = .empty;
-        for (f.params) |p| try self.askedToCopy(p, &asked);
-        try self.askedToCopy(f.returns, &asked);
-        var out: std.ArrayList(sema.SymbolId) = .empty;
-        for (f.ct_params) |p| {
-            const sym = switch (self.ctx.types.get(p)) {
-                .type_var => |ref| if (self.ctx.owns(ref)) ref.sym else continue,
-                else => continue,
+    /// Before a generic body is lowered: what the types its declaration
+    /// names ask of its type parameters (`Kinds.asked`), and which of
+    /// those it declares may not be copied (`uncopied`). A function's
+    /// signature asks of its own parameters, and a type's fields of the
+    /// type's, which a method under bounds has its own for (`fun Bag[T:
+    /// Copy].out`); a method's signature asks nothing of its type's (SPEC
+    /// "Implied bounds").
+    fn askedBounds(self: *Lowerer, unit: Unit) Error!void {
+        const kind = unit.decl.kind().?;
+        const name = if (kind == .fun or kind == .sub) ir.get(unit.decl, .name) else .nil;
+        var own: std.ArrayList(sema.SymbolId) = .empty;
+        if (name == .src and ir.get(unit.decl, .tparams) != .nil) if (self.declaredType(name)) |f| {
+            for (f.ct_params) |p| switch (self.ctx.types.get(p)) {
+                .type_var => |ref| if (self.ctx.owns(ref)) {
+                    try self.kinds.asked.put(self.a, ref.sym, try self.askedBySignature(self.ctx, f, ref));
+                    try own.append(self.a, ref.sym);
+                },
+                else => {},
             };
-            if (sema.implied(self.ctx.symbols.items[sym].apis).contains(.Copy)) continue;
-            if (std.mem.findScalar(sema.SymbolId, asked.items, sym) == null) try out.append(self.a, sym);
-        }
-        return out.items;
+        };
+        if (unit.owner.isKind(.generic_struct) or unit.owner.isKind(.generic_enum)) if (self.ctx.symbolOf(ir.get(unit.owner, .name))) |of| {
+            const bound = if (name == .src) if (self.ctx.owner_methods.get(name.src.pos)) |m| m.params else null else null;
+            for (self.ctx.symbols.items[of].type_params orelse &.{}, 0..) |p, i| {
+                const sym = if (bound) |params| params[i] else p;
+                if (self.ctx.symbols.items[sym].kind == .param) continue;
+                try self.kinds.asked.put(self.a, sym, try kinds.askedByFields(self.a, self.ctx, self.ctx.ref(of), i));
+                if (bound != null) try own.append(self.a, sym);
+            }
+        };
+        var out: std.ArrayList(sema.SymbolId) = .empty;
+        for (own.items) |sym| if (!self.kinds.boundsOf(self.ctx.ref(sym)).contains(.Copy)) try out.append(self.a, sym);
+        self.uncopied = out.items;
     }
 
-    /// Add to `out` the type parameters a generic type in `ty` asks to
-    /// copy, as an argument for a parameter it bounds `Copy`.
-    fn askedToCopy(self: *Lowerer, ty: TypeId, out: *std.ArrayList(sema.SymbolId)) Error!void {
-        switch (self.ctx.types.get(ty)) {
-            .parameterized_nominal => |pn| {
-                const home = sema.homeOf(self.ctx, pn.sym);
-                const tps = home.symbols.items[pn.sym.sym].type_params orelse &.{};
-                for (pn.args, 0..) |arg, i| {
-                    if (i < tps.len and sema.implied(home.symbols.items[tps[i]].apis).contains(.Copy)) {
-                        var held: kinds.Held = .{ .a = self.a };
-                        try held.walk(self.ctx, arg, null);
-                        // An associated type needs a bound of its own.
-                        for (held.out.items) |v| if (v.path.len == 0) try out.append(self.a, v.root.sym);
-                    }
-                    try self.askedToCopy(arg, out);
-                }
-            },
-            .read_view, .write_view, .optional, .shared, .weak => |inner| try self.askedToCopy(inner, out),
-            .fallible => |f| try self.askedToCopy(f.ok, out),
-            .slice => |sl| try self.askedToCopy(sl.elem, out),
-            .array => |arr| try self.askedToCopy(arr.elem, out),
-            .results => |rs| for (rs) |x| try self.askedToCopy(x, out),
-            else => {},
-        }
+    /// The built-in bounds the signature of a function of type `f`, a
+    /// type of `ctx`, asks of its type parameter `tp`.
+    fn askedBySignature(self: *Lowerer, ctx: *const sema.SemContext, f: sema.FunctionType, tp: sema.SymbolRef) Error!sema.Apis {
+        return (try kinds.askedBy(self.a, ctx, f.params, tp)).unionWith(try kinds.askedBy(self.a, ctx, &.{f.returns}, tp));
     }
 
     /// Whether the result declared where the value being returned goes
@@ -1785,7 +1777,7 @@ const Lowerer = struct {
     fn boundedCopy(self: *Lowerer, ty: TypeId) Error!bool {
         var held: kinds.Held = .{ .a = self.a };
         try held.walk(self.ctx, ty, null);
-        for (held.out.items) |v| if (!v.bounds(self.ctx).contains(.Copy)) return false;
+        for (held.out.items) |v| if (!self.kinds.boundsOfVar(v).contains(.Copy)) return false;
         return held.unread == null;
     }
 
@@ -4340,6 +4332,7 @@ const Lowerer = struct {
         inner.kinds.strict_default = self.kinds.strict_default;
         inner.strict = self.strict;
         inner.uncopied = self.uncopied;
+        inner.kinds.asked = self.kinds.asked;
         inner.tags_out = self.tags_out;
         // A closure made where `$plain` narrowed runs only there.
         try inner.kinds.narrowed.appendSlice(self.a, self.kinds.narrowed.items);
@@ -6513,15 +6506,39 @@ const Lowerer = struct {
             if (i >= f.ct_syms.len or f.ct_syms[i].sym == sema.symbol_invalid) continue;
             if (t == sema.type_invalid or self.ctx.typeInfo(t).has_type_var) continue;
             try self.itemFacts(e, f.ct_syms[i], t);
-            const bounds = sema.implied(sema.symbolAt(self.ctx, f.ct_syms[i]).apis);
-            if (bounds.count() == 0) continue;
-            const info = try self.kinds.of(t);
-            if (info.unsupported != null) return abstain("a bound at an unusual type");
-            // A function copies.
-            if (self.ctx.types.get(t) == .function) continue;
-            if (bounds.contains(.Copy) and !info.kind.copies()) return self.found(.C2, self.posOf(e), "a type argument that does not copy, for a parameter bounded `Copy`", .{});
-            if (bounds.contains(.Owned) and info.holds_views) return self.found(.C8, self.posOf(e), "a type argument that may carry a loan, for a parameter bounded `Owned`", .{});
+            const bounds = kinds.statedBounds(self.ctx, f.ct_syms[i]).unionWith(try self.askedBySignature(self.ctx, f, f.ct_syms[i]));
+            try self.boundFact(e, bounds, t);
         }
+    }
+
+    /// The same for a call of method `mname` of `recv`, an instance of the
+    /// type `decl`: the bounds the method has for the type's parameters
+    /// (`fun Bag[T: Copy].out`).
+    fn ownerBoundFacts(self: *Lowerer, e: Sexp, decl: sema.NominalDecl, mname: []const u8, recv: TypeId) Error!void {
+        const own = for (decl.symbol().fields orelse &.{}) |f| {
+            if (f.is_method and std.mem.eql(u8, f.name, mname)) break f.own_params;
+        } else return;
+        if (own.len == 0) return;
+        const args = switch (self.ctx.types.get(sema.unwrapViews(self.ctx, recv))) {
+            .parameterized_nominal => |pn| pn.args,
+            else => return abstain("a method under bounds, of an unusual type"),
+        };
+        for (own, 0..) |p, i| {
+            if (i >= args.len or args[i] == sema.type_invalid or self.ctx.typeInfo(args[i]).has_type_var) continue;
+            try self.boundFact(e, kinds.statedBounds(decl.ctx, decl.ctx.ref(p)), args[i]);
+            try self.itemFacts(e, decl.ctx.ref(p), args[i]);
+        }
+    }
+
+    /// Type argument `t` of call `e` is what `bounds` name.
+    fn boundFact(self: *Lowerer, e: Sexp, bounds: sema.Apis, t: TypeId) Error!void {
+        if (bounds.count() == 0) return;
+        const info = try self.kinds.of(t);
+        if (info.unsupported != null) return abstain("a bound at an unusual type");
+        // A function copies.
+        if (self.ctx.types.get(t) == .function) return;
+        if (bounds.contains(.Copy) and !info.kind.copies()) return self.found(.C2, self.posOf(e), "a type argument that does not copy, for a parameter bounded `Copy`", .{});
+        if (bounds.contains(.Owned) and info.holds_views) return self.found(.C8, self.posOf(e), "a type argument that may carry a loan, for a parameter bounded `Owned`", .{});
     }
 
     /// A call at a type whose associated type is a write view (`M = X`
@@ -6897,10 +6914,12 @@ const Lowerer = struct {
                 else => abstain("a method of an unusual type"),
             };
         };
+        try self.ownerBoundFacts(call_node, decl, mname, recv_ty);
         if (try self.methodOf(decl, mname)) |found_method| return found_method;
         // A method of what a box holds, reached through the box.
         if (sema.boxedNominal(self.ctx, recv_ty)) |boxed| {
             if (sema.nominalDecl(self.ctx, boxed)) |inner_decl| {
+                try self.ownerBoundFacts(call_node, inner_decl, mname, boxed);
                 if (try self.methodOf(inner_decl, mname)) |found_method| return found_method;
             }
         }

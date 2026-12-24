@@ -2047,7 +2047,7 @@ mark, and while one is open every write to a column goes on the trail
 with the value it replaced, the type checker's records of what it
 reported once and does not report again among them (`kept_reported`,
 `closures_reported`, `closures_in_error`, `uncaptured_reported`,
-`branch_views`, `oversized`, `stated_errors`, `owner_stated_errors`): a
+`branch_views`, `oversized`, `stated_errors`): a
 check taken back reports its errors again. The types `argType` finds
 (`Checker.arg_types`) are not on it, since a quiet check keeps them so
 that nested calls are typed once; `checkUnderMark` forgets those of a
@@ -2931,6 +2931,18 @@ reach the marked `inline` calls land in it, and what the rule inlines
 into it; `--facts=frames-all` prints every module's, each after a
 `== NAME` line.
 
+A method declared outside its type's body under bounds of its own
+(`fun Bag[M: Mk].give(?@) -> M.Item`) is checked over parameters of its
+own (`Field.own_params`), and its signature is written in them. So every
+use of it reads that signature through `sema.methodSubst`, which gives
+the method's parameters, and their associated types, what the use gives
+the type's: `M.Item` left as it stands would look like a type that holds
+no view, and the ownership rules would let go of what it views.
+`instantiateCall` looks over what each call gives, and a parameter of
+the callee's left in it (`strayParam`) is an internal error in every
+build (`sema.reportStrays`), never an accepted program.
+`cli.generic_items` tries every place an item can stand.
+
 Instances come from the program: `instantiation_sites` holds each
 generic type instance and where it is first spelled or inferred, and
 `fn_instances` each generic function instance (`FnInstance`: the
@@ -3044,7 +3056,12 @@ may write its bounds in another order, or name one that another builds
 on, takes the same. The APIs a bound *reaches* are what `sameBounds`
 compares, so bounds that are the same give one list. A body asks for the
 witness of exactly the API it calls through, so `Q[M]` in a generic is
-the same Zig type as at its caller.
+the same Zig type as at its caller. A method under bounds of its own takes
+the list of each parameter of its own, less what the list of the type's
+parameter that it stands for (`stands_for`) has: its body has that from the
+type. So what only the method asks, the table of an API that it adds or
+`$plain(M.Item)` of one, is on the method and not on the type, and each call
+gives it after self (`OwnerWitnesses`).
 
 What differs stops the build, on three lines. `unanswered` compares what
 a method asks of `$plain` with what its API's method asks, and a

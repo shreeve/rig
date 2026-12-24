@@ -99,7 +99,7 @@ pub fn checkGenericInstantiations(ctx: *SemContext) Error!void {
     // instance calls would only repeat it (`sort[F32]` of `!xs.sort()`
     // and each of the bounded helpers it reaches). In a later module, so
     // is one made by an instance whose check failed in an earlier one.
-    var failed: std.HashMapUnmanaged(sema.FnInstance, void, sema.FnInstance.Context, 80) = .empty;
+    var failed: FailedInstances = .empty;
     defer failed.deinit(ctx.allocator);
     var silent: std.ArrayList(FnInstanceSite) = .empty;
     defer silent.deinit(ctx.allocator);
@@ -116,7 +116,7 @@ pub fn checkGenericInstantiations(ctx: *SemContext) Error!void {
         if (!try checkFnInstance(ctx, &reqs, f, &silent)) try failed.put(ctx.allocator, f.inst, {});
         sema.noteInstanceChecked(ctx, k, mark);
     }
-    try checkReaches(ctx, &reqs);
+    try checkReaches(ctx, &reqs, &failed);
     // Where the call's instance of the API's method met what the
     // implementation's does not, nothing has reported it.
     if (!ctx.hasErrors() and !ctx.failed_elsewhere) for (silent.items) |f| {
@@ -429,7 +429,6 @@ pub fn checkInstanceSizes(ctx: *SemContext, params: []const SymbolRef, args: []c
     try ctx.genericEntries(.arrays, params, &entries);
     for (entries.items) |e| {
         const g = e.home.generic_arrays.items[e.index];
-        if (!try sema.meetsBounds(ctx, g.bounds, args)) continue;
         const ty = try sema.substituteType(ctx, g.ty, subst);
         if (sema.containsTypeVar(ctx, ty) or sema.containsPoison(ctx, ty)) continue;
         const bytes = (try sema.arrayOversized(ctx, ty)) orelse continue;
@@ -473,7 +472,6 @@ pub fn checkInstanceFrames(ctx: *SemContext, params: []const SymbolRef, args: []
     try ctx.genericEntries(.frames, own, &entries);
     frames: for (entries.items) |e| {
         const fr = e.home.generic_frames.items[e.index];
-        if (!try sema.meetsBounds(ctx, fr.bounds, args)) continue;
         const fr_module = e.module(ctx, fr.module_id);
         buf.clearRetainingCapacity();
         for (fr.tys) |ty| {
@@ -554,17 +552,23 @@ pub fn reportTaskReq(ctx: *SemContext, req: sema.GenericRequirement, at: u32, in
     }
 }
 
+/// The generic functions' instances whose bounds failed.
+const FailedInstances = std.HashMapUnmanaged(sema.FnInstance, void, sema.FnInstance.Context, 80);
+
 /// The methods the program reaches (`sema.BodyReach`), each checked
 /// against what it requires of the parameters its reach binds
 /// (`GenericRequirement.body`): at the call that reaches it, at the value
 /// erased to an API object, whose table holds it, or at what makes the
-/// instance of the body that does either.
-fn checkReaches(ctx: *SemContext, reqs: *Requirements) Error!void {
+/// instance of the body that does either. One whose own instance `failed`
+/// its bounds was reported there (a method under bounds,
+/// `SemContext.recordBodyReach`).
+fn checkReaches(ctx: *SemContext, reqs: *Requirements, failed: *const FailedInstances) Error!void {
     var key: sema.InstanceKey = .{};
     defer key.deinit(ctx.allocator);
     var i: usize = 0;
     while (i < ctx.body_reaches.items.len) : (i += 1) {
         const r = ctx.body_reaches.items[i];
+        if (failed.count() > 0 and failed.contains(try sema.reachInstance(ctx, r))) continue;
         const k = try key.ofReach(ctx, r);
         if (try checkedBefore(ctx, k) != null) continue;
         const mark = ctx.diagnostics.items.len;
@@ -996,16 +1000,6 @@ pub fn reachedValue(ctx: *const SemContext, ty: TypeId) TypeId {
 pub fn boundsGive(ctx: *SemContext, sym: sema.Symbol, req: Requirement, api: sema.Api) bool {
     const apis = sema.boundApis(ctx, sym);
     return apis.contains(api) or (req == .ordered and apis.contains(.Num));
-}
-
-/// Whether `api` says how a value is copied, kept, or crosses to
-/// another task: a fact of a type's parts that every method of a generic
-/// type shares, never one a method's own bounds add.
-pub fn ownershipApi(api: sema.Api) bool {
-    return switch (api) {
-        .Copy, .Clone, .Owned, .Sends, .Syncs => true,
-        else => false,
-    };
 }
 
 /// The API that gives a body requirement `req` on a type parameter

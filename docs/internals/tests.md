@@ -376,6 +376,13 @@ so an edit that only moves it keeps its name in
 `test/oracle/rejections`), its `matrix` set (`test/matrix.py --oracle`),
 and its `lint` check are jobs of the core.
 
+`cli.own_bound_1` to `_5` hold the ways a method under a bound of its own
+(`fun V[T: Mk].asks`) comes to ask `$plain` of what the bound names:
+110 programs, each in 24 orders of its declarations, all of them in every
+run. Every order must be accepted and give the same answer. Orders whose
+Zig holds the same declarations are built and run once, sanitized. A new
+way is a row of `GRID` or `MORE` in `test/cli/_own_bound.py`.
+
 `cli.generic_ways` holds the ways to reach a method (a bound, an API
 object, an operator, `for`, a default, an associated type, a closure,
 ...), each inside each other, down to a generic function that breaks an
@@ -397,6 +404,15 @@ imported module, and `cli.generic_rules_run_1` to `_8` run the safe ones
 sanitized. A new requirement is a row of `RULES`, a new kind of body a
 row of `HOSTS`, and a new way to reach one a row of `ROUTES`, in
 `test/cli/_generic_rules.py`.
+
+`cli.generic_items` holds the places an associated type (`M.Item`) can
+stand in a signature, a field declared as one (`h: N.Item`) among
+them, each declared every way a bound on `M` can be (a
+function's, the type's, a method's own, ...), at items that hold a view
+and items that own what they hold. A call must keep what its item views,
+once, and nothing where it views nothing. A new place is a row of
+`SHAPES`, and a new way to declare one a row of `FORMS`, in
+`test/cli/_generic_items.py`.
 
 `cli.two_items` holds what a body can do with a type whose field is an
 associated type (`Q[M]` with `x: M.Item`) where `M`'s bounds reach two

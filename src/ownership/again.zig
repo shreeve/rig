@@ -301,7 +301,7 @@ pub fn typeParams(self: *Checker, body: sema.BodyAgain) Error!?[]const SymbolId 
         open = open or isOpen(ctx, s);
         try out.append(a, s);
     }
-    const outer = if (addedBy(ctx, body)) |c| c.params else if (body.owner) |o| ctx.symbols.items[o].type_params orelse &.{} else &.{};
+    const outer = if (addedBy(ctx, body)) |c| c.params else if (body.owner) |o| sema.bodyParams(ctx, o, body.method) else &.{};
     for (outer) |s| if (ctx.symbols.items[s].kind != .param) {
         open = open or isOpen(ctx, s);
         try out.append(a, s);
@@ -533,8 +533,8 @@ pub fn noteFailure(self: *Checker, module_id: u32, f: sema.BodyFailure) Error!vo
 pub fn assertAsked(self: *Checker) Error!void {
     const ctx = self.sema;
     if (self.errors_found > 0 or ctx.hasErrors() or ctx.failed_elsewhere) return;
-    for (ctx.fn_instances.items) |f| try assertAskedOf(self, f.inst.params, f.inst.subst(), f.inst.body, true);
-    for (ctx.repeat_instances.items) |inst| try assertAskedOf(self, inst.params, inst.subst(), inst.body, true);
+    for (ctx.fn_instances.items) |f| try assertAskedOf(self, f.inst.params, f.inst.subst(), f.inst.body, !isReach(ctx, f.inst));
+    for (ctx.repeat_instances.items) |inst| try assertAskedOf(self, inst.params, inst.subst(), inst.body, !isReach(ctx, inst));
     for (ctx.body_reaches.items) |r| try assertAskedOf(self, r.params, .{ .params = r.params, .args = r.args }, r.fun, false);
     for (ctx.instantiation_sites.keys()) |ty| switch (ctx.types.get(ty)) {
         .parameterized_nominal => |pn| {
@@ -543,6 +543,16 @@ pub fn assertAsked(self: *Checker) Error!void {
         },
         else => {},
     };
+}
+
+/// Whether `inst` is the one the reach of a method under bounds makes
+/// (`recordBodyReach`), of the parameters that stand for its type's alone:
+/// a call of one with others besides makes the instance that binds all.
+fn isReach(ctx: *const sema.SemContext, inst: sema.FnInstance) bool {
+    const fun = inst.body orelse return false;
+    const home: *const sema.SemContext = if (fun.module == ctx.module_id) ctx else ctx.foreign_semas.get(fun.module) orelse return false;
+    const own = home.owner_methods.get(fun.pos) orelse return false;
+    return inst.params.len == own.params.len;
 }
 
 /// Each body recorded in the modules of `params` that `subst` is an instance

@@ -626,10 +626,6 @@ const Scope = struct {
     flags: std.ArrayList(facts.NodeKey) = .empty,
 };
 
-/// A witness parameter of a method under bounds on its type's parameters:
-/// the table of `api` for type parameter `sym`.
-const OwnerTable = struct { sym: SymbolId, api: facts.ApiRef, name: []const u8 };
-
 /// State for the function whose body is being emitted.
 const FunState = struct {
     /// What a failure's trace names the function by (`markSite`): its
@@ -668,9 +664,10 @@ const FunState = struct {
     rarely: Sexp = .nil,
     /// A closure's environment parameter, when no capture is used.
     unused_env: []const u8 = "",
-    /// The witness parameters of a method under bounds on its type's
-    /// parameters (`W_T_Shape`), read by type at the top of its body.
-    owner_witnesses: []const OwnerTable = &.{},
+    /// The parameters of its own that a method under bounds has
+    /// (`Field.own_params`), whose tables and answers, taken after self, are
+    /// checked and read by type at the top of its body.
+    own_params: []const SymbolId = &.{},
     /// The captures a closure called exactly once takes from its
     /// environment, bound at the top of its body as parameters are
     /// (`SemContext.recordOnceClosure`).
@@ -1743,11 +1740,16 @@ pub const Emitter = struct {
     /// type` for a witness, and the bit of each `$plain`.
     fn writeWitnessParams(self: *Emitter, sym: SymbolId) Error!void {
         for (try self.handedFor(sym)) |h| {
-            try self.w.print(", comptime {s}: ", .{try self.handedName(sym, h)});
-            switch (h) {
-                .table => try self.w.writeAll("type"),
-                .plain => |b| try self.writePlainType(self.facts.symbols.items[b].assoc_of),
-            }
+            try self.w.writeAll(", ");
+            try self.writeHandedParam(sym, h);
+        }
+    }
+
+    fn writeHandedParam(self: *Emitter, sym: SymbolId, h: facts.Handed) Error!void {
+        try self.w.print("comptime {s}: ", .{try self.handedName(sym, h)});
+        switch (h) {
+            .table => try self.w.writeAll("type"),
+            .plain => |b| try self.writePlainType(self.facts.symbols.items[b].assoc_of),
         }
     }
 
@@ -1816,13 +1818,17 @@ pub const Emitter = struct {
     fn writePlainArgs(self: *Emitter, bits: []const facts.PlainArg, arg: usize) Error!void {
         for (bits) |b| if (b.arg == arg) {
             try self.w.writeAll(", ");
-            if (b.of != null) {
-                try self.writePlainType(b.of);
-                try self.w.writeAll("{ .yes = ");
-            }
-            try self.writePlainBit(b.bit);
-            if (b.of != null) try self.w.writeAll(" }");
+            try self.writePlainArg(b);
         };
+    }
+
+    fn writePlainArg(self: *Emitter, b: facts.PlainArg) Error!void {
+        if (b.of != null) {
+            try self.writePlainType(b.of);
+            try self.w.writeAll("{ .yes = ");
+        }
+        try self.writePlainBit(b.bit);
+        if (b.of != null) try self.w.writeAll(" }");
     }
 
     /// What is handed on for type parameter `sym`, which a body may not
@@ -1869,29 +1875,15 @@ pub const Emitter = struct {
         try self.w.print(".{f}", .{exactIdent(try self.facts.layout(.apiTag, .{ self.arena.allocator(), api }))});
     }
 
-    /// The witness parameters of the method named at `name_node` when it
-    /// is declared under bounds on its type's parameters
-    /// (`Field.owner_bounds`): `W_T_Shape` for each API of a program's own
-    /// they reach (`facts.reachedApis`), and the check of each.
-    fn ownerWitnessParams(self: *Emitter, name_node: Sexp) Error![]const OwnerTable {
+    /// The parameters of its own that the method named at `name_node` has,
+    /// declared under bounds on its type's (`Field.owner_bounds`).
+    fn ownParams(self: *Emitter, name_node: Sexp) []const SymbolId {
         const nom = self.nominal orelse return &.{};
         if (name_node != .src or nom.sym == facts.symbol_invalid) return &.{};
-        const sym = self.facts.symbols.items[nom.sym];
-        const tparams = sym.type_params orelse return &.{};
-        const field = for (sym.fields orelse return &.{}) |f| {
-            if (f.is_method and f.decl_pos == name_node.src.pos) break f;
-        } else return &.{};
-        const a = self.arena.allocator();
-        var out: std.ArrayList(OwnerTable) = .empty;
-        for (field.owner_bounds) |b| {
-            if (b.param >= tparams.len) return self.unsupported(name_node, "a bound on a parameter its type does not have");
-            for (try self.facts.layout(.reachedApis, .{ a, b.user_apis })) |api| try out.append(a, .{
-                .sym = tparams[b.param],
-                .api = api,
-                .name = try self.facts.layout(.ownerTableName, .{ a, tparams[b.param], api }),
-            });
+        for (self.facts.symbols.items[nom.sym].fields orelse return &.{}) |f| {
+            if (f.is_method and f.decl_pos == name_node.src.pos) return f.own_params;
         }
-        return out.items;
+        return &.{};
     }
 
     /// `W_T_Shape`: type parameter `sym`'s witness for `api`.
@@ -2589,17 +2581,17 @@ pub const Emitter = struct {
         try self.bindParams(params, inlined);
         const ps = params.items();
         const recv: usize = @intFromBool(self.nominal != null and !self.facts.isBuiltinOwner(self.nominal.?.sym) and ps.len > 0 and self.isSelfParam(ps[0]));
-        // A method under bounds on its type's parameters takes a witness
-        // for each that names an API of a program's own, after self.
-        self.fun.owner_witnesses = try self.ownerWitnessParams(name_node);
+        // A method under bounds on its type's parameters takes what they
+        // add to what its type takes, after self.
+        self.fun.own_params = self.ownParams(name_node);
         var n: usize = 0;
         // The arguments a cut function passes on to the unit that owns it.
         var args: std.Io.Writer.Allocating = .init(self.arena.allocator());
         for ([_][]const Sexp{ ps[0..recv], tparams.items(), ps[recv..] }, 0..) |group, g| {
-            if (g == 1) for (self.fun.owner_witnesses) |w| {
+            if (g == 1) for (self.fun.own_params) |p| for (try self.handedFor(p)) |h| {
                 if (n > 0) try self.w.writeAll(", ");
                 n += 1;
-                try self.w.print("comptime {s}: type", .{w.name});
+                try self.writeHandedParam(p, h);
             };
             for (group) |p| {
                 if (n > 0) try self.w.writeAll(", ");
@@ -2772,13 +2764,9 @@ pub const Emitter = struct {
             const local = self.localOf(facts.syntax.paramNameNode(p) orelse continue) orelse continue;
             try self.discardWitnesses(local.sym, self.indent);
         }
-        const owner_ws = self.fun.owner_witnesses;
-        self.fun.owner_witnesses = &.{};
-        for (owner_ws) |w| {
-            try self.writeIndent(self.indent);
-            try self.writeTableCheck(w.sym, w.api, w.name);
-            try self.w.writeAll("\n");
-        }
+        const own_params = self.fun.own_params;
+        self.fun.own_params = &.{};
+        for (own_params) |p| try self.discardWitnesses(p, self.indent);
         // A closure its callee calls at most once marks its environment
         // called: the call owns what the environment held, which the
         // environment drops only when it was never called.
@@ -11586,6 +11574,7 @@ pub const Emitter = struct {
             sep = true;
             switch (slot) {
                 .witness => |w| try self.writeWitness(w),
+                .plain => |b| try self.writePlainArg(b),
                 .ct => try self.emitCtArgs(self.facts.node(.genericCallOf, call), self.facts.node(.ctArgsOf, call)),
                 .arg => |ai| try self.emitArg(args[ai], rec.params[ai]),
                 .default => |d| try self.emitDefault(self.facts.moduleWithSource(d.value.source) orelse return self.unsupported(call, "this default argument"), d.value.expr, d.param, false),

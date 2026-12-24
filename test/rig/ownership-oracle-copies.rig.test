@@ -206,3 +206,132 @@ test "oracle copy of a `T` beside a view of one, each as declared", "1 1 1 1 a a
     h, i = moved_first(String("b"), ?s)
     j, k = moved_last(String("c"), ?s)
     print(a, b, c, d, e, f, n, g, h, i, j, k)
+
+fail "oracle copy of a `T` a method's own bound does not copy", "17:9: `fun Bag[T: Shape].plain` copies a `T`: write `[T: Shape + Copy]`", "22:18: `fun Two[T: Copy, U].second` copies a `U`: write `[U: Copy]`", errors: 2
+  # A bound that names an API with no `Copy`, and one on another
+  # parameter.
+  #
+  # oracle: Bag.plain reject C2
+  # oracle: Two.second reject C2
+  # oracle: Two.bound accept
+  api Shape
+    fun size(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+  obj Two[T, U]
+    a: T
+    b: U
+
+  fun Bag[T: Shape].plain(?@, x: T) -> T
+    y = <x
+    z = y
+    <z
+
+  fun Two[T: Copy, U].second(?@, x: U) -> U
+    y = <x
+    z = y
+    <z
+
+  fun Two[T, U: Copy].bound(?@, x: U) -> U
+    y = <x
+    z = y
+    <z
+
+  sub main()
+    print(1)
+
+test "oracle copy of a `T` whose API builds on `Copy`", "4 6 6 4", release: true
+  # Said by the API or by one it builds on, of a function and a method.
+  #
+  # oracle: twice accept
+  # oracle: thrice accept
+  # oracle: Bag.twice accept
+  # oracle: Bag.thrice accept
+  api Small: Copy
+    fun size(?@) -> Int
+
+  api Tiny: Small
+    fun tiny(?@) -> Int
+
+  obj N: Tiny
+    n: Int
+
+    fun size(?@) -> Int
+      @n
+
+    fun tiny(?@) -> Int
+      1
+
+  obj Bag[T]
+    v: T
+
+  fun twice[T: Small](b: ?Bag[T]) -> Int
+    x = b.v
+    y = b.v
+    x.size() + y.size()
+
+  fun thrice[T: Tiny](b: ?Bag[T]) -> Int
+    x = b.v
+    x.size() * 3
+
+  fun Bag[T: Small].twice(?@) -> Int
+    x = @v
+    y = @v
+    x.size() + y.size()
+
+  fun Bag[T: Tiny].thrice(?@) -> Int
+    x = @v
+    x.size() * 3
+
+  sub main()
+    b = Bag(v: N(n: 2))
+    print(twice(?b), thrice(?b), b.thrice(), b.twice())
+
+test "oracle copy of a `T` its type's fields let it copy", "2 2 2 2 2 7", release: true
+  # What a field asks of its argument holds in the type's methods and in
+  # a function that names the type, through another type too, whatever
+  # else the declaration bounds; and what a method's signature asks of
+  # its own parameter holds of that.
+  #
+  # oracle: plain accept
+  # oracle: owned accept
+  # oracle: far accept
+  # oracle: Has.owned accept
+  # oracle: Far.owned accept
+  # oracle: Has.other accept
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Has[T]
+    h: Wrap[T]
+    v: T
+
+  obj Far[A, T]
+    h: Has[T]?
+    a: A
+    v: T
+
+  fun plain[T](b: ?Has[T]) -> T
+    b.v
+
+  fun owned[T: Owned](b: ?Has[T]) -> T
+    b.v
+
+  fun far[A, T: Owned](b: ?Far[A, T]) -> T
+    b.v
+
+  fun Has[T: Owned].owned(?@) -> T
+    @v
+
+  fun Far[A, T: Owned].owned(?@) -> T
+    @v
+
+  fun Has[T: Owned].other[U: Owned](?@, w: ?Wrap[U]) -> U
+    w.w
+
+  sub main()
+    h = Has(h: Wrap(w: 1), v: 2)
+    f = Far(h: none, a: "a", v: 2)
+    print(plain(?h), owned(?h), far(?f), h.owned(), f.owned(), h.other(?Wrap(w: 7)))

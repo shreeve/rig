@@ -1,0 +1,1860 @@
+# A method declared under a bound on its type's parameter, whose signature
+# names what that bound gives, `M.Item`: a call reads it at the type its
+# receiver gives, wherever it stands. test/cli/generic_items.sh has the
+# shapes crossed with the ways to declare and call one; these are programs
+# of one shape a function, with the ways that grid leaves out (a method
+# that takes its object, a second parameter, an item its type bounds).
+
+fail "method bounds, an item: one that holds a view is held by what the call gives or stores", "111:3: cannot reassign `s` while a read view of it is still in use", "118:3: cannot reassign `s` while a read view of it is still in use", "125:3: cannot reassign `s` while a read view of it is still in use", "132:3: cannot reassign `s` while a read view of it is still in use", "139:3: cannot reassign `s` while a read view of it is still in use", "146:3: cannot reassign `s` while a read view of it is still in use", "154:3: cannot reassign `s` while a read view of it is still in use", "161:3: cannot reassign `s` while a read view of it is still in use", "169:3: cannot reassign `s` while a read view of it is still in use", "177:3: cannot reassign `s` while a read view of it is still in use", "184:3: cannot reassign `s` while a read view of it is still in use", "191:3: cannot reassign `s` while a read view of it is still in use", "198:3: cannot reassign `s` while a read view of it is still in use", "205:3: cannot reassign `s` while a read view of it is still in use", "212:3: cannot reassign `s` while a read view of it is still in use", "219:3: cannot reassign `s` while a read view of it is still in use", "226:3: cannot reassign `s` while a read view of it is still in use", "233:3: cannot reassign `s` while a read view of it is still in use", "240:3: cannot reassign `s` while a read view of it is still in use", "247:3: cannot reassign `s` while a read view of it is still in use", errors: 20
+  api Mk
+    type Item
+
+    fun mk(?@, s: ?String) -> Item from s
+
+  api Tag
+    fun tag(?@) -> Int
+
+  obj K: Print
+    v: ?String
+
+    fun text(?@) -> String
+      +@v
+
+    drop(!@)
+      print("drop", @v)
+
+  obj Vw: Mk + Tag
+    p: ?String
+
+    fun mk(?@, s: ?String) -> K from s
+      K(v: s)
+
+    fun tag(?@) -> Int
+      @p.len
+
+  obj Bag[M]
+    m: M
+
+  fun Bag[M: Mk].give(?@, s: ?String) -> M.Item from @, s
+    @m.mk(s)
+
+  fun Bag[M: Mk].list(?@, s: ?String) -> List[M.Item] from @, s
+    l: List[M.Item] = List()
+    !l.push(@m.mk(s))
+    <l
+
+  fun Bag[M: Mk].some(?@, s: ?String) -> M.Item? from @, s
+    return none if s.len == 0
+    @m.mk(s)
+
+  error E
+    empty
+
+  fun Bag[M: Mk].attempt(?@, s: ?String) -> M.Item! from @, s
+    return E.empty if s.len == 0
+    @m.mk(s)
+
+  obj Held[A]
+    one: A
+
+  fun Bag[M: Mk].held(?@, s: ?String) -> Held[M.Item] from @, s
+    Held(one: @m.mk(s))
+
+  fun Bag[M: Mk].both(?@, s: ?String) -> (M.Item, Int) from @, s
+    return @m.mk(s), 1
+
+  fun Bag[M: Mk].same(?@, x: ?M.Item) -> ?M.Item from x
+    x
+
+  fun Bag[M: Mk].back(?@, x: M.Item) -> M.Item from x
+    <x
+
+  sub Bag[M: Mk].fill(?@, l: !List[M.Item], s: ?String) keeps @, s
+    !l.push(@m.mk(s))
+
+  sub Bag[M: Mk].hand(?@, s: ?String, l: !List[M.Item], f: ?sub(!List[M.Item], M.Item)) keeps @, s
+    f(!l, @m.mk(s))
+
+  fun Bag[M: Mk].beside[U: Copy](?@, u: U, s: ?String) -> (M.Item, U) from @, u, s
+    return @m.mk(s), u
+
+  fun Bag[M: Mk].make(m: ?M, s: ?String) -> M.Item from m, s
+    m.mk(s)
+
+  fun Bag[M: Mk].again(?@, s: ?String) -> M.Item from @, s
+    ?@give(s)
+
+  fun Bag[M: Mk].last(<@, s: ?String) -> M.Item from @, s
+    @m.mk(s)
+
+  fun Bag[M: Mk + Tag].tagged(?@, s: ?String) -> M.Item from @, s
+    _ = @m.tag()
+    @m.mk(s)
+
+  fun through[N: Mk](b: ?Bag[N], s: ?String) -> N.Item from b, s
+    b.give(s)
+
+  obj Pair[A, B]
+    a: A
+    b: B
+
+  fun Pair[A, B: Mk].second(?@, s: ?String) -> B.Item from @, s
+    @b.mk(s)
+
+  obj Shown[M: Mk, M.Item: Print]
+    m: M
+
+  fun Shown[M: Tag].show(?@, s: ?String) -> M.Item from @, s
+    x = @m.mk(s)
+    print(@m.tag(), x)
+    <x
+
+  fun txt() -> String
+    String("a text long enough for the heap")
+
+  sub result()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = ?a.give(?s)
+    s = txt()
+    _ = ?g
+
+  sub list()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = ?a.list(?s)
+    s = txt()
+    _ = ?g
+
+  sub optional()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = ?a.some(?s)
+    s = txt()
+    _ = ?g
+
+  sub fallible()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = ?a.attempt(?s) catch return
+    s = txt()
+    _ = ?g
+
+  sub field()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = ?a.held(?s)
+    s = txt()
+    _ = ?g
+
+  sub results()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g, _ = ?a.both(?s)
+    s = txt()
+    _ = ?g
+
+  sub viewed()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    i = a.m.mk(?s)
+    g = a.same(?i)
+    s = txt()
+    _ = ?g
+
+  sub moved()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = a.back(a.m.mk(?s))
+    s = txt()
+    _ = ?g
+
+  sub stored()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g: List[K] = List()
+    ?a.fill(!g, ?s)
+    s = txt()
+    _ = ?g
+
+  sub closure()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g: List[K] = List()
+    ?a.hand(?s, !g, |l, x| !l.push(<x))
+    s = txt()
+    _ = ?g
+
+  sub beside()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g, _ = ?a.beside(7, ?s)
+    s = txt()
+    _ = ?g
+
+  sub named()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = Bag[Vw].make(?a.m, ?s)
+    s = txt()
+    _ = ?g
+
+  sub inferred()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = Bag.make(?a.m, ?s)
+    s = txt()
+    _ = ?g
+
+  sub by_type()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = Bag.give(?a, ?s)
+    s = txt()
+    _ = ?g
+
+  sub another()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = ?a.again(?s)
+    s = txt()
+    _ = ?g
+
+  sub self_moved()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = (<a).last(?s)
+    s = txt()
+    _ = ?g
+
+  sub tagged()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = ?a.tagged(?s)
+    s = txt()
+    _ = ?g
+
+  sub generic()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = through(?a, ?s)
+    s = txt()
+    _ = ?g
+
+  sub second()
+    s = txt()
+    p = Pair(a: 1, b: Vw(p: "p"))
+    g = ?p.second(?s)
+    s = txt()
+    _ = ?g
+
+  sub shown()
+    s = txt()
+    h = Shown(m: Vw(p: "p"))
+    g = ?h.show(?s)
+    s = txt()
+    _ = ?g
+
+  sub main()
+    result()
+    list()
+    optional()
+    fallible()
+    field()
+    results()
+    viewed()
+    moved()
+    stored()
+    closure()
+    beside()
+    named()
+    inferred()
+    by_type()
+    another()
+    self_moved()
+    tagged()
+    generic()
+    second()
+    shown()
+    print("done")
+
+test "method bounds, an item: one that owns holds nothing", "1 a text long enough for the heap\ndone"
+  api Mk
+    type Item
+
+    fun mk(?@, s: ?String) -> Item from s
+
+  api Tag
+    fun tag(?@) -> Int
+
+  obj K: Print
+    v: ?String
+
+    fun text(?@) -> String
+      +@v
+
+    drop(!@)
+      print("drop", @v)
+
+  obj Vw: Mk + Tag
+    p: ?String
+
+    fun mk(?@, s: ?String) -> K from s
+      K(v: s)
+
+    fun tag(?@) -> Int
+      @p.len
+
+  obj Ow: Mk + Tag
+    k: Int
+
+    fun mk(?@, s: ?String) -> String
+      +s
+
+    fun tag(?@) -> Int
+      @k
+
+  obj Bag[M]
+    m: M
+
+  fun Bag[M: Mk].give(?@, s: ?String) -> M.Item from @, s
+    @m.mk(s)
+
+  fun Bag[M: Mk].list(?@, s: ?String) -> List[M.Item] from @, s
+    l: List[M.Item] = List()
+    !l.push(@m.mk(s))
+    <l
+
+  fun Bag[M: Mk].some(?@, s: ?String) -> M.Item? from @, s
+    return none if s.len == 0
+    @m.mk(s)
+
+  error E
+    empty
+
+  fun Bag[M: Mk].attempt(?@, s: ?String) -> M.Item! from @, s
+    return E.empty if s.len == 0
+    @m.mk(s)
+
+  obj Held[A]
+    one: A
+
+  fun Bag[M: Mk].held(?@, s: ?String) -> Held[M.Item] from @, s
+    Held(one: @m.mk(s))
+
+  fun Bag[M: Mk].both(?@, s: ?String) -> (M.Item, Int) from @, s
+    return @m.mk(s), 1
+
+  fun Bag[M: Mk].same(?@, x: ?M.Item) -> ?M.Item from x
+    x
+
+  fun Bag[M: Mk].back(?@, x: M.Item) -> M.Item from x
+    <x
+
+  sub Bag[M: Mk].fill(?@, l: !List[M.Item], s: ?String) keeps @, s
+    !l.push(@m.mk(s))
+
+  sub Bag[M: Mk].hand(?@, s: ?String, l: !List[M.Item], f: ?sub(!List[M.Item], M.Item)) keeps @, s
+    f(!l, @m.mk(s))
+
+  fun Bag[M: Mk].beside[U: Copy](?@, u: U, s: ?String) -> (M.Item, U) from @, u, s
+    return @m.mk(s), u
+
+  fun Bag[M: Mk].make(m: ?M, s: ?String) -> M.Item from m, s
+    m.mk(s)
+
+  fun Bag[M: Mk].again(?@, s: ?String) -> M.Item from @, s
+    ?@give(s)
+
+  fun Bag[M: Mk].last(<@, s: ?String) -> M.Item from @, s
+    @m.mk(s)
+
+  fun Bag[M: Mk + Tag].tagged(?@, s: ?String) -> M.Item from @, s
+    _ = @m.tag()
+    @m.mk(s)
+
+  fun through[N: Mk](b: ?Bag[N], s: ?String) -> N.Item from b, s
+    b.give(s)
+
+  obj Pair[A, B]
+    a: A
+    b: B
+
+  fun Pair[A, B: Mk].second(?@, s: ?String) -> B.Item from @, s
+    @b.mk(s)
+
+  obj Shown[M: Mk, M.Item: Print]
+    m: M
+
+  fun Shown[M: Tag].show(?@, s: ?String) -> M.Item from @, s
+    x = @m.mk(s)
+    print(@m.tag(), x)
+    <x
+
+  fun txt() -> String
+    String("a text long enough for the heap")
+
+  sub result()
+    s = txt()
+    a = Bag(m: Ow(k: 1))
+    g = ?a.give(?s)
+    s = txt()
+    _ = ?g
+
+  sub list()
+    s = txt()
+    a = Bag(m: Ow(k: 1))
+    g = ?a.list(?s)
+    s = txt()
+    _ = ?g
+
+  sub optional()
+    s = txt()
+    a = Bag(m: Ow(k: 1))
+    g = ?a.some(?s)
+    s = txt()
+    _ = ?g
+
+  sub fallible()
+    s = txt()
+    a = Bag(m: Ow(k: 1))
+    g = ?a.attempt(?s) catch return
+    s = txt()
+    _ = ?g
+
+  sub field()
+    s = txt()
+    a = Bag(m: Ow(k: 1))
+    g = ?a.held(?s)
+    s = txt()
+    _ = ?g
+
+  sub results()
+    s = txt()
+    a = Bag(m: Ow(k: 1))
+    g, _ = ?a.both(?s)
+    s = txt()
+    _ = ?g
+
+  sub viewed()
+    s = txt()
+    a = Bag(m: Ow(k: 1))
+    i = a.m.mk(?s)
+    g = a.same(?i)
+    s = txt()
+    _ = ?g
+
+  sub moved()
+    s = txt()
+    a = Bag(m: Ow(k: 1))
+    g = a.back(a.m.mk(?s))
+    s = txt()
+    _ = ?g
+
+  sub stored()
+    s = txt()
+    a = Bag(m: Ow(k: 1))
+    g: List[String] = List()
+    ?a.fill(!g, ?s)
+    s = txt()
+    _ = ?g
+
+  sub closure()
+    s = txt()
+    a = Bag(m: Ow(k: 1))
+    g: List[String] = List()
+    ?a.hand(?s, !g, |l, x| !l.push(<x))
+    s = txt()
+    _ = ?g
+
+  sub beside()
+    s = txt()
+    a = Bag(m: Ow(k: 1))
+    g, _ = ?a.beside(7, ?s)
+    s = txt()
+    _ = ?g
+
+  sub named()
+    s = txt()
+    a = Bag(m: Ow(k: 1))
+    g = Bag[Ow].make(?a.m, ?s)
+    s = txt()
+    _ = ?g
+
+  sub inferred()
+    s = txt()
+    a = Bag(m: Ow(k: 1))
+    g = Bag.make(?a.m, ?s)
+    s = txt()
+    _ = ?g
+
+  sub by_type()
+    s = txt()
+    a = Bag(m: Ow(k: 1))
+    g = Bag.give(?a, ?s)
+    s = txt()
+    _ = ?g
+
+  sub another()
+    s = txt()
+    a = Bag(m: Ow(k: 1))
+    g = ?a.again(?s)
+    s = txt()
+    _ = ?g
+
+  sub self_moved()
+    s = txt()
+    a = Bag(m: Ow(k: 1))
+    g = (<a).last(?s)
+    s = txt()
+    _ = ?g
+
+  sub tagged()
+    s = txt()
+    a = Bag(m: Ow(k: 1))
+    g = ?a.tagged(?s)
+    s = txt()
+    _ = ?g
+
+  sub generic()
+    s = txt()
+    a = Bag(m: Ow(k: 1))
+    g = through(?a, ?s)
+    s = txt()
+    _ = ?g
+
+  sub second()
+    s = txt()
+    p = Pair(a: 1, b: Ow(k: 1))
+    g = ?p.second(?s)
+    s = txt()
+    _ = ?g
+
+  sub shown()
+    s = txt()
+    h = Shown(m: Ow(k: 1))
+    g = ?h.show(?s)
+    s = txt()
+    _ = ?g
+
+  sub main()
+    result()
+    list()
+    optional()
+    fallible()
+    field()
+    results()
+    viewed()
+    moved()
+    stored()
+    closure()
+    beside()
+    named()
+    inferred()
+    by_type()
+    another()
+    self_moved()
+    tagged()
+    generic()
+    second()
+    shown()
+    print("done")
+
+test "method bounds, an item: one that holds a view, used while what it views stands", "drop a text long enough for the heap\ndrop a text long enough for the heap\ndrop a text long enough for the heap\ndrop a text long enough for the heap\ndrop a text long enough for the heap\ndrop a text long enough for the heap\ndrop a text long enough for the heap\ndrop a text long enough for the heap\ndrop a text long enough for the heap\ndrop a text long enough for the heap\ndrop a text long enough for the heap\ndrop a text long enough for the heap\ndrop a text long enough for the heap\ndrop a text long enough for the heap\ndrop a text long enough for the heap\ndrop a text long enough for the heap\ndrop a text long enough for the heap\ndrop a text long enough for the heap\ndrop a text long enough for the heap\n1 K(v: \"a text long enough for the heap\")\ndrop a text long enough for the heap\ndone"
+  api Mk
+    type Item
+
+    fun mk(?@, s: ?String) -> Item from s
+
+  api Tag
+    fun tag(?@) -> Int
+
+  obj K: Print
+    v: ?String
+
+    fun text(?@) -> String
+      +@v
+
+    drop(!@)
+      print("drop", @v)
+
+  obj Vw: Mk + Tag
+    p: ?String
+
+    fun mk(?@, s: ?String) -> K from s
+      K(v: s)
+
+    fun tag(?@) -> Int
+      @p.len
+
+  obj Bag[M]
+    m: M
+
+  fun Bag[M: Mk].give(?@, s: ?String) -> M.Item from @, s
+    @m.mk(s)
+
+  fun Bag[M: Mk].list(?@, s: ?String) -> List[M.Item] from @, s
+    l: List[M.Item] = List()
+    !l.push(@m.mk(s))
+    <l
+
+  fun Bag[M: Mk].some(?@, s: ?String) -> M.Item? from @, s
+    return none if s.len == 0
+    @m.mk(s)
+
+  error E
+    empty
+
+  fun Bag[M: Mk].attempt(?@, s: ?String) -> M.Item! from @, s
+    return E.empty if s.len == 0
+    @m.mk(s)
+
+  obj Held[A]
+    one: A
+
+  fun Bag[M: Mk].held(?@, s: ?String) -> Held[M.Item] from @, s
+    Held(one: @m.mk(s))
+
+  fun Bag[M: Mk].both(?@, s: ?String) -> (M.Item, Int) from @, s
+    return @m.mk(s), 1
+
+  fun Bag[M: Mk].same(?@, x: ?M.Item) -> ?M.Item from x
+    x
+
+  fun Bag[M: Mk].back(?@, x: M.Item) -> M.Item from x
+    <x
+
+  sub Bag[M: Mk].fill(?@, l: !List[M.Item], s: ?String) keeps @, s
+    !l.push(@m.mk(s))
+
+  sub Bag[M: Mk].hand(?@, s: ?String, l: !List[M.Item], f: ?sub(!List[M.Item], M.Item)) keeps @, s
+    f(!l, @m.mk(s))
+
+  fun Bag[M: Mk].beside[U: Copy](?@, u: U, s: ?String) -> (M.Item, U) from @, u, s
+    return @m.mk(s), u
+
+  fun Bag[M: Mk].make(m: ?M, s: ?String) -> M.Item from m, s
+    m.mk(s)
+
+  fun Bag[M: Mk].again(?@, s: ?String) -> M.Item from @, s
+    ?@give(s)
+
+  fun Bag[M: Mk].last(<@, s: ?String) -> M.Item from @, s
+    @m.mk(s)
+
+  fun Bag[M: Mk + Tag].tagged(?@, s: ?String) -> M.Item from @, s
+    _ = @m.tag()
+    @m.mk(s)
+
+  fun through[N: Mk](b: ?Bag[N], s: ?String) -> N.Item from b, s
+    b.give(s)
+
+  obj Pair[A, B]
+    a: A
+    b: B
+
+  fun Pair[A, B: Mk].second(?@, s: ?String) -> B.Item from @, s
+    @b.mk(s)
+
+  obj Shown[M: Mk, M.Item: Print]
+    m: M
+
+  fun Shown[M: Tag].show(?@, s: ?String) -> M.Item from @, s
+    x = @m.mk(s)
+    print(@m.tag(), x)
+    <x
+
+  fun txt() -> String
+    String("a text long enough for the heap")
+
+  sub result()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = ?a.give(?s)
+    _ = ?g
+
+  sub list()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = ?a.list(?s)
+    _ = ?g
+
+  sub optional()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = ?a.some(?s)
+    _ = ?g
+
+  sub fallible()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = ?a.attempt(?s) catch return
+    _ = ?g
+
+  sub field()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = ?a.held(?s)
+    _ = ?g
+
+  sub results()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g, _ = ?a.both(?s)
+    _ = ?g
+
+  sub viewed()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    i = a.m.mk(?s)
+    g = a.same(?i)
+    _ = ?g
+
+  sub moved()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = a.back(a.m.mk(?s))
+    _ = ?g
+
+  sub stored()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g: List[K] = List()
+    ?a.fill(!g, ?s)
+    _ = ?g
+
+  sub closure()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g: List[K] = List()
+    ?a.hand(?s, !g, |l, x| !l.push(<x))
+    _ = ?g
+
+  sub beside()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g, _ = ?a.beside(7, ?s)
+    _ = ?g
+
+  sub named()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = Bag[Vw].make(?a.m, ?s)
+    _ = ?g
+
+  sub inferred()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = Bag.make(?a.m, ?s)
+    _ = ?g
+
+  sub by_type()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = Bag.give(?a, ?s)
+    _ = ?g
+
+  sub another()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = ?a.again(?s)
+    _ = ?g
+
+  sub self_moved()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = (<a).last(?s)
+    _ = ?g
+
+  sub tagged()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = ?a.tagged(?s)
+    _ = ?g
+
+  sub generic()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = through(?a, ?s)
+    _ = ?g
+
+  sub second()
+    s = txt()
+    p = Pair(a: 1, b: Vw(p: "p"))
+    g = ?p.second(?s)
+    _ = ?g
+
+  sub shown()
+    s = txt()
+    h = Shown(m: Vw(p: "p"))
+    g = ?h.show(?s)
+    _ = ?g
+
+  sub main()
+    result()
+    list()
+    optional()
+    fallible()
+    field()
+    results()
+    viewed()
+    moved()
+    stored()
+    closure()
+    beside()
+    named()
+    inferred()
+    by_type()
+    another()
+    self_moved()
+    tagged()
+    generic()
+    second()
+    shown()
+    print("done")
+
+fail "method bounds, an item: one that holds a view, of another module's method", "10:3: cannot reassign `s` while a read view of it is still in use", "17:3: cannot reassign `s` while a read view of it is still in use", "24:3: cannot reassign `s` while a read view of it is still in use", "31:3: cannot reassign `s` while a read view of it is still in use", "38:3: cannot reassign `s` while a read view of it is still in use", "45:3: cannot reassign `s` while a read view of it is still in use", "53:3: cannot reassign `s` while a read view of it is still in use", "60:3: cannot reassign `s` while a read view of it is still in use", "68:3: cannot reassign `s` while a read view of it is still in use", "76:3: cannot reassign `s` while a read view of it is still in use", "83:3: cannot reassign `s` while a read view of it is still in use", "90:3: cannot reassign `s` while a read view of it is still in use", "97:3: cannot reassign `s` while a read view of it is still in use", "104:3: cannot reassign `s` while a read view of it is still in use", "111:3: cannot reassign `s` while a read view of it is still in use", "118:3: cannot reassign `s` while a read view of it is still in use", "125:3: cannot reassign `s` while a read view of it is still in use", "132:3: cannot reassign `s` while a read view of it is still in use", "139:3: cannot reassign `s` while a read view of it is still in use", "146:3: cannot reassign `s` while a read view of it is still in use", errors: 20
+  use lib
+
+  fun txt() -> String
+    String("a text long enough for the heap")
+
+  sub result()
+    s = txt()
+    a = lib.Bag(m: lib.Vw(p: "p"))
+    g = ?a.give(?s)
+    s = txt()
+    _ = ?g
+
+  sub list()
+    s = txt()
+    a = lib.Bag(m: lib.Vw(p: "p"))
+    g = ?a.list(?s)
+    s = txt()
+    _ = ?g
+
+  sub optional()
+    s = txt()
+    a = lib.Bag(m: lib.Vw(p: "p"))
+    g = ?a.some(?s)
+    s = txt()
+    _ = ?g
+
+  sub fallible()
+    s = txt()
+    a = lib.Bag(m: lib.Vw(p: "p"))
+    g = ?a.attempt(?s) catch return
+    s = txt()
+    _ = ?g
+
+  sub field()
+    s = txt()
+    a = lib.Bag(m: lib.Vw(p: "p"))
+    g = ?a.held(?s)
+    s = txt()
+    _ = ?g
+
+  sub results()
+    s = txt()
+    a = lib.Bag(m: lib.Vw(p: "p"))
+    g, _ = ?a.both(?s)
+    s = txt()
+    _ = ?g
+
+  sub viewed()
+    s = txt()
+    a = lib.Bag(m: lib.Vw(p: "p"))
+    i = a.m.mk(?s)
+    g = a.same(?i)
+    s = txt()
+    _ = ?g
+
+  sub moved()
+    s = txt()
+    a = lib.Bag(m: lib.Vw(p: "p"))
+    g = a.back(a.m.mk(?s))
+    s = txt()
+    _ = ?g
+
+  sub stored()
+    s = txt()
+    a = lib.Bag(m: lib.Vw(p: "p"))
+    g: List[lib.K] = List()
+    ?a.fill(!g, ?s)
+    s = txt()
+    _ = ?g
+
+  sub closure()
+    s = txt()
+    a = lib.Bag(m: lib.Vw(p: "p"))
+    g: List[lib.K] = List()
+    ?a.hand(?s, !g, |l, x| !l.push(<x))
+    s = txt()
+    _ = ?g
+
+  sub beside()
+    s = txt()
+    a = lib.Bag(m: lib.Vw(p: "p"))
+    g, _ = ?a.beside(7, ?s)
+    s = txt()
+    _ = ?g
+
+  sub named()
+    s = txt()
+    a = lib.Bag(m: lib.Vw(p: "p"))
+    g = lib.Bag[lib.Vw].make(?a.m, ?s)
+    s = txt()
+    _ = ?g
+
+  sub inferred()
+    s = txt()
+    a = lib.Bag(m: lib.Vw(p: "p"))
+    g = lib.Bag.make(?a.m, ?s)
+    s = txt()
+    _ = ?g
+
+  sub by_type()
+    s = txt()
+    a = lib.Bag(m: lib.Vw(p: "p"))
+    g = lib.Bag.give(?a, ?s)
+    s = txt()
+    _ = ?g
+
+  sub another()
+    s = txt()
+    a = lib.Bag(m: lib.Vw(p: "p"))
+    g = ?a.again(?s)
+    s = txt()
+    _ = ?g
+
+  sub self_moved()
+    s = txt()
+    a = lib.Bag(m: lib.Vw(p: "p"))
+    g = (<a).last(?s)
+    s = txt()
+    _ = ?g
+
+  sub tagged()
+    s = txt()
+    a = lib.Bag(m: lib.Vw(p: "p"))
+    g = ?a.tagged(?s)
+    s = txt()
+    _ = ?g
+
+  sub generic()
+    s = txt()
+    a = lib.Bag(m: lib.Vw(p: "p"))
+    g = lib.through(?a, ?s)
+    s = txt()
+    _ = ?g
+
+  sub second()
+    s = txt()
+    p = lib.Pair(a: 1, b: lib.Vw(p: "p"))
+    g = ?p.second(?s)
+    s = txt()
+    _ = ?g
+
+  sub shown()
+    s = txt()
+    h = lib.Shown(m: lib.Vw(p: "p"))
+    g = ?h.show(?s)
+    s = txt()
+    _ = ?g
+
+  sub main()
+    result()
+    list()
+    optional()
+    fallible()
+    field()
+    results()
+    viewed()
+    moved()
+    stored()
+    closure()
+    beside()
+    named()
+    inferred()
+    by_type()
+    another()
+    self_moved()
+    tagged()
+    generic()
+    second()
+    shown()
+    print("done")
+
+  file "lib.rig"
+    pub api Mk
+      type Item
+
+      fun mk(?@, s: ?String) -> Item from s
+
+    pub api Tag
+      fun tag(?@) -> Int
+
+    pub obj K: Print
+      v: ?String
+
+      pub fun text(?@) -> String
+        +@v
+
+      drop(!@)
+        print("drop", @v)
+
+    pub obj Vw: Mk + Tag
+      pub p: ?String
+
+      pub fun mk(?@, s: ?String) -> K from s
+        K(v: s)
+
+      pub fun tag(?@) -> Int
+        @p.len
+
+    pub obj Bag[M]
+      pub m: M
+
+    pub fun Bag[M: Mk].give(?@, s: ?String) -> M.Item from @, s
+      @m.mk(s)
+
+    pub fun Bag[M: Mk].list(?@, s: ?String) -> List[M.Item] from @, s
+      l: List[M.Item] = List()
+      !l.push(@m.mk(s))
+      <l
+
+    pub fun Bag[M: Mk].some(?@, s: ?String) -> M.Item? from @, s
+      return none if s.len == 0
+      @m.mk(s)
+
+    pub error E
+      empty
+
+    pub fun Bag[M: Mk].attempt(?@, s: ?String) -> M.Item! from @, s
+      return E.empty if s.len == 0
+      @m.mk(s)
+
+    pub obj Held[A]
+      one: A
+
+    pub fun Bag[M: Mk].held(?@, s: ?String) -> Held[M.Item] from @, s
+      Held(one: @m.mk(s))
+
+    pub fun Bag[M: Mk].both(?@, s: ?String) -> (M.Item, Int) from @, s
+      return @m.mk(s), 1
+
+    pub fun Bag[M: Mk].same(?@, x: ?M.Item) -> ?M.Item from x
+      x
+
+    pub fun Bag[M: Mk].back(?@, x: M.Item) -> M.Item from x
+      <x
+
+    pub sub Bag[M: Mk].fill(?@, l: !List[M.Item], s: ?String) keeps @, s
+      !l.push(@m.mk(s))
+
+    pub sub Bag[M: Mk].hand(?@, s: ?String, l: !List[M.Item], f: ?sub(!List[M.Item], M.Item)) keeps @, s
+      f(!l, @m.mk(s))
+
+    pub fun Bag[M: Mk].beside[U: Copy](?@, u: U, s: ?String) -> (M.Item, U) from @, u, s
+      return @m.mk(s), u
+
+    pub fun Bag[M: Mk].make(m: ?M, s: ?String) -> M.Item from m, s
+      m.mk(s)
+
+    pub fun Bag[M: Mk].again(?@, s: ?String) -> M.Item from @, s
+      ?@give(s)
+
+    pub fun Bag[M: Mk].last(<@, s: ?String) -> M.Item from @, s
+      @m.mk(s)
+
+    pub fun Bag[M: Mk + Tag].tagged(?@, s: ?String) -> M.Item from @, s
+      _ = @m.tag()
+      @m.mk(s)
+
+    pub fun through[N: Mk](b: ?Bag[N], s: ?String) -> N.Item from b, s
+      b.give(s)
+
+    pub obj Pair[A, B]
+      pub a: A
+      pub b: B
+
+    pub fun Pair[A, B: Mk].second(?@, s: ?String) -> B.Item from @, s
+      @b.mk(s)
+
+    pub obj Shown[M: Mk, M.Item: Print]
+      pub m: M
+
+    pub fun Shown[M: Tag].show(?@, s: ?String) -> M.Item from @, s
+      x = @m.mk(s)
+      print(@m.tag(), x)
+      <x
+
+fail "method bounds, an item: what the built-in `Iter` gives", "23:3: cannot reassign `s` while a read view of it is still in use", errors: 1
+  obj Words
+    w: ?String
+    more: Bool
+
+    fun next(!@) -> (?String)?
+      return none if not @more
+      @more = false
+      @w
+
+  obj Bag[M]
+    m: M
+
+  fun Bag[M: Iter].grab(!@) -> M.Item? from @
+    !@m.next()
+
+  fun txt() -> String
+    String("a text long enough for the heap")
+
+  sub main()
+    s = txt()
+    a = Bag(m: Words(w: ?s, more: true))
+    g = !a.grab()
+    s = txt()
+    _ = ?g
+
+fail "method bounds, an item: one that holds a view, where another body makes the call", "62:3: cannot reassign `s` while a read view of it is still in use", "70:3: cannot reassign `s` while a read view of it is still in use", "77:3: cannot reassign `s` while a read view of it is still in use", "84:3: cannot reassign `s` while a read view of it is still in use", "93:3: cannot reassign `s` while a read view of it is still in use", "100:3: cannot reassign `s` while a read view of it is still in use", errors: 6
+  api Mk
+    type Item
+
+    fun mk(?@, s: ?String) -> Item from s
+
+    fun kept(?@, s: ?String) -> Item from @, s
+      l: List[Item] = List()
+      !l.push(Bag.of(?@, s))
+      !l.pop() ?? @mk(s)
+
+  obj K
+    v: ?String
+
+    drop(!@)
+      print("drop", @v)
+
+  obj Vw: Mk
+    p: ?String
+
+    fun mk(?@, s: ?String) -> K from s
+      K(v: s)
+
+  obj Bag[M]
+    m: M
+
+  fun Bag[M: Mk].of(m: ?M, s: ?String) -> M.Item from m, s
+    m.mk(s)
+
+  fun Bag[M: Mk].give(?@, s: ?String) -> M.Item from @, s
+    @m.mk(s)
+
+  sub Bag[M: Mk].fill(?@, l: !List[M.Item], s: ?String) keeps @, s
+    f = |!l, ?@, ?s| !l.push(?@give(s))
+    f()
+
+  fun Bag[M: Mk].cross[Q: Mk](?@, q: ?Bag[Q], s: ?String) -> (M.Item, Q.Item) from @, q, s
+    return ?@give(s), q.give(s)
+
+  obj Two[N]
+    b: Bag[N]
+
+  fun Two[N: Mk].get(?@, s: ?String) -> N.Item from @, s
+    ?@b.give(s)
+
+  fun every[N: Mk](b: ?Bag[N], s: ?String) -> List[N.Item] from b, s
+    l: List[N.Item] = List()
+    !l.push(b.give(s))
+    !l.push(Bag.give(b, s))
+    !l.push(Bag[N].give(b, s))
+    <l
+
+  fun call(f: ?fun() -> K) -> K from f
+    f()
+
+  fun txt() -> String
+    String("a text long enough for the heap")
+
+  sub a_default()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = ?a.m.kept(?s)
+    s = txt()
+    _ = ?g
+
+  sub a_closure_in_it()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g: List[K] = List()
+    ?a.fill(!g, ?s)
+    s = txt()
+    _ = ?g
+
+  sub a_closure()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = call(|?a, ?s| ?a.give(?s))
+    s = txt()
+    _ = ?g
+
+  sub a_second_item()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    _, g = ?a.cross(?a, ?s)
+    s = txt()
+    _ = ?g
+
+  sub another_type()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    t = Two(b: Bag(m: Vw(p: "q")))
+    g = ?t.get(?s)
+    _ = ?a
+    s = txt()
+    _ = ?g
+
+  sub a_generic_body()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = every(?a, ?s)
+    s = txt()
+    _ = ?g
+
+  sub main()
+    a_default()
+    a_closure_in_it()
+    a_closure()
+    a_second_item()
+    another_type()
+    a_generic_body()
+
+fail "method bounds, an item: the item of an item", "31:3: cannot reassign `s` while a read view of it is still in use", errors: 1
+  obj In
+    s: ?String
+
+    fun next(!@) -> (?String)?
+      @s
+
+  obj Ou
+    s: ?String
+
+    fun next(!@) -> In?
+      In(s: @s)
+
+  obj Bag[M]
+    m: M
+
+  fun Bag[M: Iter].grab(!@) -> M.Item? from @
+    !@m.next()
+
+  fun Bag[M: Iter].two(!@) -> Bag[M.Item]? from @
+    x = !@m.next() ?? return none
+    Bag(m: <x)
+
+  fun txt() -> String
+    String("a text long enough for the heap")
+
+  sub main()
+    s = txt()
+    a = Bag(m: Ou(s: ?s))
+    b = !a.two() ?? return
+    g = !b.grab()
+    s = txt()
+    _ = ?g
+
+test "method bounds, an item: a type whose fields hold one, of a call that infers its type's arguments", "a"
+  # `M` has no bound of its own, so `Of[M]` stands at the method's alone.
+  api Mk
+    type Item
+
+    fun mk(?@, s: ?String) -> Item from s
+
+  obj Of[N: Mk]
+    h: N.Item
+
+  obj Text: Mk
+    k: Int
+
+    fun mk(?@, s: ?String) -> ?String from s
+      s
+
+  obj Box[M]
+    m: M
+
+  fun Box[M: Mk].of(m: ?M, s: ?String) -> Of[M] from m, s
+    Of[M](h: m.mk(s))
+
+  sub main()
+    t = String("a")
+    m = Text(k: 1)
+    r = Box.of(?m, ?t)
+    print(r.h)
+
+test "method bounds, an item: `$plain` of it is each call's", "2 1 12 11 2 1\n2 1 32 21\n22 21 12 11\n1 2\n12 21\n2 1 42 51\n2 12 2 2 32 21 12\n2 12 42\n2"
+  api Mk
+    type Item
+
+    fun mk(?@) -> Item from @
+
+  api Tag
+    fun tag(?@) -> Int
+
+  obj Vi: Mk + Tag
+    s: ?String
+
+    fun mk(?@) -> ?String from @
+      @s
+
+    fun tag(?@) -> Int
+      @s.len
+
+  obj Vs
+    s: ?String
+
+    fun next(!@) -> (?String)?
+      @s
+
+  obj Bag[M]
+    m: M
+
+  fun Bag[M: Mk].kind(?@) -> Int
+    if $plain(M.Item)
+      a = ?@m.mk()
+      b = a
+      _ = ?a
+      _ = ?b
+      return 1
+    2
+
+  fun Bag[M: Mk].of(m: ?M) -> Int
+    _ = m
+    return 1 if $plain(M.Item?)
+    2
+
+  fun Bag[M: Mk].again(?@) -> Int
+    @kind() + 10
+
+  fun Bag[M: Mk].ask(?@) -> Int
+    l: List[M.Item] = List()
+    !l.push(?@m.mk())
+    plain(?l[0])
+
+  fun Bag[M: Mk].two[X: Mk](?@, x: ?X) -> Int
+    _ = x
+    if $plain(M.Item)
+      return 11 if $plain(X.Item) else 12
+    21 if $plain(X.Item) else 22
+
+  fun Bag[M: Iter].next_kind(!@) -> Int
+    _ = !@m.next()
+    1 if $plain(M.Item) else 2
+
+  fun plain[T](x: ?T) -> Int
+    _ = x
+    1 if $plain(T) else 2
+
+  fun through[N: Mk](b: ?Bag[N]) -> Int
+    b.kind() * 10 + b.again()
+
+  obj Pair[A, B]
+    a: A
+    b: B
+
+  fun Pair[A, B: Mk].kinds(?@) -> Int
+    n = 10 if $plain(A) else 20
+    m = 1 if $plain(B.Item) else 2
+    n + m
+
+  obj Shown[M: Mk, M.Item: Print]
+    m: M
+
+    fun kind(?@) -> Int
+      1 if $plain(M.Item) else 2
+
+  fun Shown[M: Tag].tagged(?@) -> Int
+    n = 1 if $plain(M.Item) else 2
+    @m.tag() * 10 + n
+
+  obj Os: Mk + Tag
+    k: Int
+
+    fun mk(?@) -> String
+      String("made text that lives on the heap")
+
+    fun tag(?@) -> Int
+      @k
+
+  obj In: Mk + Tag
+    k: Int
+
+    fun mk(?@) -> Int
+      @k
+
+    fun tag(?@) -> Int
+      @k
+
+  obj Up
+    k: Int
+
+    fun next(!@) -> Int?
+      @k += 1
+      @k
+
+  obj Us
+    k: Int
+
+    fun next(!@) -> String?
+      @k += 1
+      String("the next text, on the heap")
+
+  sub main()
+    s = Bag(m: Os(k: 3))
+    i = Bag(m: In(k: 3))
+    print(s.kind(), i.kind(), s.again(), i.again(), s.ask(), i.ask())
+    print(Bag[Os].of(?s.m), Bag[In].of(?i.m), through(?s), through(?i))
+    print(s.two(?s.m), s.two(?i.m), i.two(?s.m), i.two(?i.m))
+    a = Bag(m: Up(k: 1))
+    b = Bag(m: Us(k: 1))
+    print(!a.next_kind(), !b.next_kind())
+    p = Pair(a: 1, b: Os(k: 1))
+    q = Pair(a: String("held"), b: In(k: 1))
+    print(p.kinds(), q.kinds())
+    x = Shown(m: Os(k: 4))
+    y = Shown(m: In(k: 5))
+    print(x.kind(), y.kind(), x.tagged(), y.tagged())
+    text = String("held")
+    v = Bag(m: Vi(s: ?text))
+    print(v.kind(), v.again(), v.ask(), Bag[Vi].of(?v.m), through(?v), v.two(?i.m), i.two(?v.m))
+    c = Bag(m: Vs(s: ?text))
+    print(!c.next_kind(), Pair(a: 1, b: Vi(s: ?text)).kinds(), Shown(m: Vi(s: ?text)).tagged())
+    t = ?s.kind()&
+    print(>t)
+
+test "method bounds, an item: `$plain` of it is each call's, in another module's method", "2 1 12 11 2 1\n2 1 32 21\n22 21 12 11\n1 2\n12 21\n2 1 42 51\n2 12 2 2 32 21 12\n2 12 42\n2"
+  use lib
+
+  obj Os: lib.Mk + lib.Tag
+    k: Int
+
+    fun mk(?@) -> String
+      String("made text that lives on the heap")
+
+    fun tag(?@) -> Int
+      @k
+
+  obj In: lib.Mk + lib.Tag
+    k: Int
+
+    fun mk(?@) -> Int
+      @k
+
+    fun tag(?@) -> Int
+      @k
+
+  obj Up
+    k: Int
+
+    fun next(!@) -> Int?
+      @k += 1
+      @k
+
+  obj Us
+    k: Int
+
+    fun next(!@) -> String?
+      @k += 1
+      String("the next text, on the heap")
+
+  sub main()
+    s = lib.Bag(m: Os(k: 3))
+    i = lib.Bag(m: In(k: 3))
+    print(s.kind(), i.kind(), s.again(), i.again(), s.ask(), i.ask())
+    print(lib.Bag[Os].of(?s.m), lib.Bag[In].of(?i.m), lib.through(?s), lib.through(?i))
+    print(s.two(?s.m), s.two(?i.m), i.two(?s.m), i.two(?i.m))
+    a = lib.Bag(m: Up(k: 1))
+    b = lib.Bag(m: Us(k: 1))
+    print(!a.next_kind(), !b.next_kind())
+    p = lib.Pair(a: 1, b: Os(k: 1))
+    q = lib.Pair(a: String("held"), b: In(k: 1))
+    print(p.kinds(), q.kinds())
+    x = lib.Shown(m: Os(k: 4))
+    y = lib.Shown(m: In(k: 5))
+    print(x.kind(), y.kind(), x.tagged(), y.tagged())
+    text = String("held")
+    v = lib.Bag(m: lib.Vi(s: ?text))
+    print(v.kind(), v.again(), v.ask(), lib.Bag[lib.Vi].of(?v.m), lib.through(?v), v.two(?i.m), i.two(?v.m))
+    c = lib.Bag(m: lib.Vs(s: ?text))
+    print(!c.next_kind(), lib.Pair(a: 1, b: lib.Vi(s: ?text)).kinds(), lib.Shown(m: lib.Vi(s: ?text)).tagged())
+    t = ?s.kind()&
+    print(>t)
+
+  file "lib.rig"
+    pub api Mk
+      type Item
+
+      fun mk(?@) -> Item from @
+
+    pub api Tag
+      fun tag(?@) -> Int
+
+    pub obj Vi: Mk + Tag
+      pub s: ?String
+
+      pub fun mk(?@) -> ?String from @
+        @s
+
+      pub fun tag(?@) -> Int
+        @s.len
+
+    pub obj Vs
+      pub s: ?String
+
+      pub fun next(!@) -> (?String)?
+        @s
+
+    pub obj Bag[M]
+      pub m: M
+
+    pub fun Bag[M: Mk].kind(?@) -> Int
+      if $plain(M.Item)
+        a = ?@m.mk()
+        b = a
+        _ = ?a
+        _ = ?b
+        return 1
+      2
+
+    pub fun Bag[M: Mk].of(m: ?M) -> Int
+      _ = m
+      return 1 if $plain(M.Item?)
+      2
+
+    pub fun Bag[M: Mk].again(?@) -> Int
+      @kind() + 10
+
+    pub fun Bag[M: Mk].ask(?@) -> Int
+      l: List[M.Item] = List()
+      !l.push(?@m.mk())
+      plain(?l[0])
+
+    pub fun Bag[M: Mk].two[X: Mk](?@, x: ?X) -> Int
+      _ = x
+      if $plain(M.Item)
+        return 11 if $plain(X.Item) else 12
+      21 if $plain(X.Item) else 22
+
+    pub fun Bag[M: Iter].next_kind(!@) -> Int
+      _ = !@m.next()
+      1 if $plain(M.Item) else 2
+
+    pub fun plain[T](x: ?T) -> Int
+      _ = x
+      1 if $plain(T) else 2
+
+    pub fun through[N: Mk](b: ?Bag[N]) -> Int
+      b.kind() * 10 + b.again()
+
+    pub obj Pair[A, B]
+      pub a: A
+      pub b: B
+
+    pub fun Pair[A, B: Mk].kinds(?@) -> Int
+      n = 10 if $plain(A) else 20
+      m = 1 if $plain(B.Item) else 2
+      n + m
+
+    pub obj Shown[M: Mk, M.Item: Print]
+      pub m: M
+
+      pub fun kind(?@) -> Int
+        1 if $plain(M.Item) else 2
+
+    pub fun Shown[M: Tag].tagged(?@) -> Int
+      n = 1 if $plain(M.Item) else 2
+      @m.tag() * 10 + n
+
+test "method bounds, an item: `$plain` of a field declared as one", "22 11 22\n22 11 22\n22 11 22\n22 22 22\n2 1 2 2"
+  api Mk
+    type Item
+
+    fun mk(?@) -> Item from @
+
+  obj Vi: Mk
+    s: ?String
+
+    fun mk(?@) -> ?String from @
+      @s
+
+  obj Of[N: Mk]
+    h: N.Item
+
+    fun own(?@) -> Int
+      if $plain(N.Item)
+        a = @h
+        b = a
+        _ = ?a
+        _ = ?b
+        return 1
+      2
+
+  obj Deep[N: Mk]
+    o: Of[N]
+    l: N.Item?
+
+  fun Deep[N].inner(?@) -> Int
+    @o.own() * 10 + (1 if $plain(Deep[N]) else 2)
+
+  obj Bag[M]
+    m: M
+
+  fun Bag[M: Mk].made(?@) -> Int
+    z = Of[M](h: ?@m.mk())
+    if $plain(M.Item)
+      a = z
+      b = a
+      _ = ?a
+      _ = ?b
+      return 10 + z.own()
+    20 + z.own()
+
+  fun Bag[M: Mk].listed(?@) -> Int
+    l: List[Of[M]] = List()
+    !l.push(Of[M](h: ?@m.mk()))
+    plain(?l[0]) * 10 + plain(?l[0].h)
+
+  fun Bag[M: Mk].deep(?@) -> Int
+    z = Deep[M](o: Of[M](h: ?@m.mk()), l: ?@m.mk())
+    z.inner()
+
+  fun plain[T](x: ?T) -> Int
+    _ = x
+    1 if $plain(T) else 2
+
+  obj Os: Mk
+    k: Int
+
+    fun mk(?@) -> String
+      String("made text that lives on the heap")
+
+  obj In: Mk
+    k: Int
+
+    fun mk(?@) -> Int
+      @k
+
+  obj Lo: Mk
+    k: Int
+
+    fun mk(?@) -> List[Int]
+      List([1, 2, 3])
+
+  obj Near[M]
+    m: M
+
+  fun Near[M: Mk].made(?@) -> Int
+    z = Of[M](h: ?@m.mk())
+    1 if $plain(Of[M]) else z.own()
+
+  sub main()
+    s = Bag(m: Os(k: 3))
+    i = Bag(m: In(k: 3))
+    l = Bag(m: Lo(k: 3))
+    print(s.made(), i.made(), l.made())
+    print(s.listed(), i.listed(), l.listed())
+    print(s.deep(), i.deep(), l.deep())
+    t = String("held")
+    v = Bag(m: Vi(s: ?t))
+    print(v.made(), v.listed(), v.deep())
+    print(Near(m: Os(k: 1)).made(), Near(m: In(k: 1)).made(), Near(m: Lo(k: 1)).made(), Near(m: Vi(s: ?t)).made())
+
+test "method bounds, an item: `$plain` of a field declared as one, in another module", "22 11 22\n22 11 22\n22 11 22\n22 22 22\n2 1 2 2"
+  use lib
+
+  obj Os: lib.Mk
+    k: Int
+
+    fun mk(?@) -> String
+      String("made text that lives on the heap")
+
+  obj In: lib.Mk
+    k: Int
+
+    fun mk(?@) -> Int
+      @k
+
+  obj Lo: lib.Mk
+    k: Int
+
+    fun mk(?@) -> List[Int]
+      List([1, 2, 3])
+
+  obj Near[M]
+    m: M
+
+  fun Near[M: lib.Mk].made(?@) -> Int
+    z = lib.Of[M](h: ?@m.mk())
+    1 if $plain(lib.Of[M]) else z.own()
+
+  sub main()
+    s = lib.Bag(m: Os(k: 3))
+    i = lib.Bag(m: In(k: 3))
+    l = lib.Bag(m: Lo(k: 3))
+    print(s.made(), i.made(), l.made())
+    print(s.listed(), i.listed(), l.listed())
+    print(s.deep(), i.deep(), l.deep())
+    t = String("held")
+    v = lib.Bag(m: lib.Vi(s: ?t))
+    print(v.made(), v.listed(), v.deep())
+    print(Near(m: Os(k: 1)).made(), Near(m: In(k: 1)).made(), Near(m: Lo(k: 1)).made(), Near(m: lib.Vi(s: ?t)).made())
+
+  file "lib.rig"
+    pub api Mk
+      type Item
+
+      fun mk(?@) -> Item from @
+
+    pub obj Vi: Mk
+      pub s: ?String
+
+      pub fun mk(?@) -> ?String from @
+        @s
+
+    pub obj Of[N: Mk]
+      pub h: N.Item
+
+      pub fun own(?@) -> Int
+        if $plain(N.Item)
+          a = @h
+          b = a
+          _ = ?a
+          _ = ?b
+          return 1
+        2
+
+    pub obj Deep[N: Mk]
+      pub o: Of[N]
+      pub l: N.Item?
+
+    pub fun Deep[N].inner(?@) -> Int
+      @o.own() * 10 + (1 if $plain(Deep[N]) else 2)
+
+    pub obj Bag[M]
+      pub m: M
+
+    pub fun Bag[M: Mk].made(?@) -> Int
+      z = Of[M](h: ?@m.mk())
+      if $plain(M.Item)
+        a = z
+        b = a
+        _ = ?a
+        _ = ?b
+        return 10 + z.own()
+      20 + z.own()
+
+    pub fun Bag[M: Mk].listed(?@) -> Int
+      l: List[Of[M]] = List()
+      !l.push(Of[M](h: ?@m.mk()))
+      plain(?l[0]) * 10 + plain(?l[0].h)
+
+    pub fun Bag[M: Mk].deep(?@) -> Int
+      z = Deep[M](o: Of[M](h: ?@m.mk()), l: ?@m.mk())
+      z.inner()
+
+    pub fun plain[T](x: ?T) -> Int
+      _ = x
+      1 if $plain(T) else 2
+
+test "method bounds, an item: `$plain` of it, the function that asks above the method and below it", "2 2 0 0"
+  api Mk
+    type Item
+
+    fun item(?@) -> Item from @
+
+  obj I: Mk
+    n: Int
+
+    fun item(?@) -> Int
+      @n
+
+  obj S: Mk
+    s: String
+
+    fun item(?@) -> String
+      String(?@s, "!")
+
+  obj V[T]
+    x: T
+
+  fun above[M: Mk](m: ?M) -> Int
+    q = m.item()
+    if $plain(M.Item)
+      l = List[M.Item]()
+      !l.push(q)
+      !l.push(q)
+      return l.len
+    _ = ?q
+    0
+
+  fun V[T: Mk].byabove(?@) -> Int
+    above(?@x)
+
+  fun V[T: Mk].bybelow(?@) -> Int
+    below(?@x)
+
+  fun below[M: Mk](m: ?M) -> Int
+    q = m.item()
+    if $plain(M.Item)
+      l = List[M.Item]()
+      !l.push(q)
+      !l.push(q)
+      return l.len
+    _ = ?q
+    0
+
+  sub main()
+    i = V(x: I(n: 1))
+    s = V(x: S(s: "a text long enough for the heap"))
+    print(i.byabove(), i.bybelow(), s.byabove(), s.bybelow())
+
+test "method bounds, an item: `$plain` of it, beside instances whose argument has none", "2 0 true false 3 a text"
+  api Mk
+    type Item
+
+    fun item(?@) -> Item from @
+
+  obj I: Mk
+    n: Int
+
+    fun item(?@) -> Int
+      @n
+
+  obj S: Mk
+    s: String
+
+    fun item(?@) -> String
+      String(?@s, "!")
+
+  obj V[T]
+    x: T
+
+  fun V[T: Mk].byabove(?@) -> Int
+    above(?@x)
+
+  fun above[M: Mk](m: ?M) -> Int
+    q = m.item()
+    if $plain(M.Item)
+      l = List[M.Item]()
+      !l.push(q)
+      !l.push(q)
+      return l.len
+    _ = ?q
+    0
+
+  fun V[T: Mk].direct(?@) -> Bool
+    $plain(T.Item)
+
+  sub main()
+    i = V(x: I(n: 1))
+    s = V(x: S(s: "a text long enough for the heap"))
+    n = V(x: 3)
+    t = V(x: "a text")
+    print(i.byabove(), s.byabove(), i.direct(), s.direct(), n.x, t.x)
+

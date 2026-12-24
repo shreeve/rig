@@ -317,6 +317,8 @@ pub const Args = struct {
     pub const Slot = union(enum) {
         /// A witness a method under bounds takes (`sema.OwnerWitnesses`).
         witness: sema.Witness,
+        /// Its answer to a `$plain`.
+        plain: sema.PlainArg,
         /// The compile-time arguments, one or more.
         ct,
         /// Argument `i`, as written.

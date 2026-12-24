@@ -153,18 +153,41 @@ HOSTS |= {
     "item": (SOURCE + "obj B#[M: Src#]: R#ON\n  c: M\n\n  sub run#(?@)\n    x = ?@c.give#()\n    _ = x\n    BODY(x)\n\n", "B#[Q#]", ["h: B#[Q#] = B#(c: Q#(q: V))"]),
     "added_item": (SOURCE + "add List[M: Src#]: ON\n  sub run#(?@)\n    x = ?@[0].give#()\n    _ = x\n    BODY(x)\n\n", "List[Q#]", ["h: List[Q#] = List()", "!h.push(Q#(q: V))"]),
 }
+# A method under bounds, declared outside its type's body: checked over
+# parameters of its own, which every use must give its type's arguments.
+# `BOUND` is the rule's bound; `E`'s makes the method one with none.
+HELD = "obj O#[E, P]\n  e: E\n  c: P\n\n"
+VIA = "obj B#[P]: R#ON\n  o: O#[Int, P]\n\n  sub run#(?@)\n    "
+UNDER = ("B#[T]", ["h: B#[T] = B#(o: O#(e: 1, c: V))"])
+HOSTS |= {
+    "bounded": (HELD + "sub O#[E: Clone, P: BOUND].deep#(?@)\n  BODY(@c)\n\n" + VIA + "@o.deep#()\n\n", *UNDER),
+    "bounded_static": (HELD + "sub O#[E: Clone, P: BOUND].make#(x: ?P)\n  BODY(x)\n\n" + VIA + "O#[Int, P].make#(?@o.c)\n\n", *UNDER),
+    "bounded_by_type": (HELD + "sub O#[E: Clone, P: BOUND].deep#(?@)\n  BODY(@c)\n\n" + VIA + "O#[Int, P].deep#(?@o)\n\n", *UNDER),
+    "bounded_closure": (HELD + "sub O#[E: Clone, P: BOUND].deep#(?@)\n  f = |?@|\n    BODY(@c)\n  f()\n\n" + VIA + "@o.deep#()\n\n", *UNDER),
+    "bounded_chain": (HELD + "sub O#[E: Clone, P: BOUND].top#(?@)\n  @deep#()\n\nsub O#[E: Clone, P: BOUND].deep#(?@)\n  BODY(@c)\n\n" + VIA + "@o.top#()\n\n", *UNDER),
+    "bounded_generic": (HELD + "sub O#[E: Clone, P: BOUND].deep#[U](?@, u: ?U)\n  _ = u\n  BODY(@c)\n\n" + VIA + "@o.deep#(?@o.e)\n\n", *UNDER),
+    "bounded_own": ("obj O#[E]\n  e: E\n\nsub O#[E: Clone].deep#[U](?@, u: ?U)\n  BODY(u)\n\n" + CALLS + "o = O#(e: 1)\n    o.deep#(?@c)\n\n", *OWN[1:]),
+    "bounded_item": (SOURCE + "obj O#[E, M: Src#]\n  e: E\n  c: M\n\nsub O#[E: Clone, M].deep#(?@)\n  x = ?@c.give#()\n  _ = x\n  BODY(x)\n\nobj B#[M: Src#]: R#ON\n  o: O#[Int, M]\n\n  sub run#(?@)\n    @o.deep#()\n\n", "B#[Q#]", ["h: B#[Q#] = B#(o: O#(e: 1, c: Q#(q: V)))"]),
+}
+# A method whose own bound gives `M` its `Item`, in what it gives or takes.
+GIVEN = SOURCE + "obj O#[E, M]\n  e: E\n  c: M\n\n"
+HOSTS |= {
+    "bounded_gives_item": (GIVEN + "fun O#[E: Clone, M: Src#].grab#(?@) -> ?M.Item from @\n  ?@c.give#()\n\nobj B#[M: Src#]: R#ON\n  o: O#[Int, M]\n\n  sub run#(?@)\n    x = ?@o.grab#()\n    _ = x\n    BODY(x)\n\n", "B#[Q#]", ["h: B#[Q#] = B#(o: O#(e: 1, c: Q#(q: V)))"]),
+    "bounded_takes_item": (GIVEN + "sub O#[E: Clone, M: Src#].deep#(?@, x: ?M.Item)\n  _ = x\n  BODY(x)\n\nobj B#[M: Src#]: R#ON\n  o: O#[Int, M]\n\n  sub run#(?@)\n    @o.deep#(?@o.c.give#())\n\n", "B#[Q#]", ["h: B#[Q#] = B#(o: O#(e: 1, c: Q#(q: V)))"]),
+}
+
 def fits(rule, host):
     """Whether the language has such a cell."""
     if rule in VALUES:
         # A value is no `Self`, element, or item, and a table has a slot.
-        return host in ("own", "enum", "private", "static", "closure", "function", "eq", "print", "next") or host == "added_table" and rule in ("lane_count", "matched_len")
+        return host in ("own", "enum", "private", "static", "closure", "function", "eq", "print", "next") or host.startswith("bounded") and not host.endswith(("_own", "_item")) or host == "added_table" and rule in ("lane_count", "matched_len")
     if host == "added_table":
         return False
     if rule == "not_function" and host == "default":
         return False  # a function type provides no API of a program's own
-    if rule == "view" and host in ("item", "method_default"):
+    if rule == "view" and host in ("item", "method_default", "bounded_item", "bounded_gives_item"):
         return False  # an API of the program's own bounds no associated type; such a default is refused at every type
-    return not (host == "added_item" and RULES[rule][0])  # an addition's header bounds no associated type
+    return not (host in ("added_item", "bounded_takes_item") and RULES[rule][0])  # the brackets of an addition or a method bound no associated type
 
 SEE = "sub see#(o: ?{API})\n  o.METHOD#()\n\n"
 SUPER = "api Z#: R#\n  sub also#(?@)\n    "
@@ -196,7 +219,7 @@ def cell(n, rule, host, route, breaks):
     if host.startswith("added") and host not in ("added_list", "added_table", "added_item"):
         # A type of the same module takes an addition only for a bound.
         bound = bound or ("Sends" if rule == "no_task" else "Clone")
-    param = "U" if host.startswith("method") else "M.Item" if host.endswith("item") else "Self" if host == "default" else "P"
+    param = "U" if host.startswith("method") or host == "bounded_own" else "M.Item" if host.endswith("item") else "Self" if host == "default" else "P"
 
     def expand(m):
         # `@.dup()` is written `@dup()`.
@@ -207,15 +230,19 @@ def cell(n, rule, host, route, breaks):
     also = "api Z#" in needs
     text = text.replace("R#ON", "R# + Z#" if also else "R#").replace(": ON\n", ": Z#\n" if also else ": R#\n")
     text = text.replace("R#SUPER", f"R#: {bound}" if bound else "R#")
+    text = text.replace("P: BOUND", f"P: {bound}" if bound and rule not in VALUES else "P")
     if rule in VALUES:
         text = re.sub(r"(\b[cx]: \??)P\b", r"\1Int", text).replace("[E, P]", "[E, p]").replace("[P]", "[p]").replace("P]", "p]").replace("[P ", "[p ")
+        text = text.replace("obj O#[E, p]", "obj O#[E, p: Int]")
         text = text.replace(".full(c) =>\n", ".full(c) =>\n        _ = c\n")
     if bound:
         # The parameter's bound, where it is declared.
         name = "p" if rule in VALUES else "P"
         text = re.sub(rf"^((?:obj|enum|add|sub) (?:\w|#)+\[{name})\]", rf"\1: {bound}]", text, flags=re.M)
-        text = re.sub(r"^((?: *)sub (?:go|pass)#\[(?:W: G#, )?U)\]", rf"\1: {bound}]", text, flags=re.M)
-        text = re.sub(r"\[M: Src#\](: R#.*\n  c: M)", rf"[M: Src#, M.Item: {bound}]\1", text)
+        text = re.sub(r"^((?: *)sub (?:go|pass|O#\[E: Clone\]\.deep)#\[(?:W: G#, )?U)\]", rf"\1: {bound}]", text, flags=re.M)
+        text = re.sub(r"\[M: Src#\](: R#.*\n  (?:c: M|o: O))", rf"[M: Src#, M.Item: {bound}]\1", text)
+        if host == "bounded_item":
+            text = text.replace("M: Src#]", f"M: Src#, M.Item: {bound}]")
     own = ty.split("[")[0]
     if host == "default" and re.search(rf"^obj {own}(?!\w)", declares, re.M):
         # A type of the program names its APIs on its header.

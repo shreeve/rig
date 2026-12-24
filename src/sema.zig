@@ -404,9 +404,8 @@ pub const ForeignFrame = struct { module: u32, pos: u32, bytes: u64 };
 /// `marked` are those calls of marked `inline` functions land in it, and
 /// so are the last `marked_copies` of the copies. The last `params` types,
 /// after the copies, are a function's parameters as its code copies them
-/// where it is inlined. `bounds` are those of the method it is, or is in,
-/// which an instance must meet to have it (`meetsBounds`).
-pub const Frame = struct { label: []const u8, pos: u32, tys: []const TypeId, names: []const []const u8, copies: u32 = 0, marked: u32 = 0, marked_copies: u32 = 0, params: u32 = 0, module_id: u32 = 0, bounds: []const OwnerBound = &.{} };
+/// where it is inlined.
+pub const Frame = struct { label: []const u8, pos: u32, tys: []const TypeId, names: []const []const u8, copies: u32 = 0, marked: u32 = 0, marked_copies: u32 = 0, params: u32 = 0, module_id: u32 = 0 };
 
 /// What a `Type.stand_in` stands for.
 pub const StandIn = enum {
@@ -1360,29 +1359,43 @@ pub const Field = struct {
     /// Wrap[T: Print].show(?@)`): what each adds, which a call's type
     /// arguments must provide.
     owner_bounds: []const OwnerBound = &.{},
+    /// Such a method's own parameters, which stand for its type's in its
+    /// body (`OwnerMethod`) and in `ty`, its signature: what a use gives
+    /// the type's, it gives them (`methodSubst`).
+    own_params: []const SymbolId = &.{},
 };
 
 /// A bound a method adds to one of its type's parameters (`fun Wrap[T:
 /// Print].show(?@)`): the parameter, by its place among the type's, and
 /// the APIs, built-in and a program's own (docs/design/apis.md, Stage 3,
-/// "Bounds"). Within the method the parameter has its type's bounds and
-/// these (`widenOwnerBounds`); a call's argument for it must provide
-/// them, and passes a witness for each API of a program's own.
+/// "Bounds"). Within the method its own parameter has its type's bounds
+/// and these (`OwnerMethod`); a call's argument for it must provide them,
+/// and passes a witness for each API of a program's own.
 pub const OwnerBound = struct {
     param: u32,
     apis: Apis = .empty,
     user_apis: []const ApiRef = &.{},
 };
 
+/// A method under bounds: what it adds, and parameters of its own, one
+/// for each of its type's, with the type's bounds and its own. Its body
+/// is checked over them, `@` a `Bag[T]` at them, as an addition's is
+/// over the addition's, so its bounds say nothing of the type or of any
+/// other method.
+pub const OwnerMethod = struct { bounds: []const OwnerBound, params: []const SymbolId };
+
 /// The witnesses a call passes a method under bounds (`OwnerBound`), one
-/// per API of a program's own that they reach, after self, which is the
-/// call's first argument when `self_arg` (`Wrap.show(w)`).
+/// for each API of a program's own that its parameters reach and its type's
+/// do not (`handedFor`), and then its answers to `$plain`, after self, which
+/// is the call's first argument when `self_arg` (`Wrap.show(w)`).
 pub const OwnerWitnesses = struct {
-    witnesses: []const Witness,
-    /// The method's bounds, and its type's arguments, which `witnesses`
-    /// are for (`handed.zig` asks).
-    bounds: []const OwnerBound,
+    /// The method's own parameters, and the type's arguments, which they are
+    /// here.
+    params: []const SymbolRef,
     args: []const TypeId,
+    witnesses: []const ArgWitness,
+    /// Once `computePlainBits` has decided which are asked.
+    plain: []const PlainArg = &.{},
     self_arg: bool = false,
 };
 
@@ -1620,18 +1633,34 @@ pub const Handed = union(enum) {
 };
 
 /// The one list of what is handed on for type parameter `param` of module
-/// `ctx`, in its order. The parameters that emit writes, the arguments of
+/// `ctx`, in its order. For a method's own parameter (`OwnerMethod`) it is
+/// what the method takes after self: the rest its body has from the type,
+/// whose parameter it stands for. The parameters that emit writes, the arguments of
 /// every call, type, witness, and default, and what a method takes against
 /// what its API's method takes (`unanswered`) are all read from it.
 pub fn handedFor(ctx: *const SemContext, a: std.mem.Allocator, param: SymbolId) std.mem.Allocator.Error![]const Handed {
-    const named = headerApis(ctx, param);
+    const named: []const ApiRef = if (handedFault(.empty)) &.{} else ctx.symbols.items[param].user_apis;
     // Most parameters: no bound to reach an API by, and nothing asked.
     if (named.len == 0 and ctx.symbols.items[param].assoc.len == 0 and !needsPlainBit(ctx, param)) return &.{};
     var out: std.ArrayList(Handed) = .empty;
     for (try reachedApis(ctx, a, named)) |api| try out.append(a, .{ .table = api });
     if (needsPlainBit(ctx, param)) try out.append(a, .{ .plain = param });
     for (ctx.symbols.items[param].assoc) |assoc| if (needsPlainBit(ctx, assoc)) try out.append(a, .{ .plain = assoc });
-    return out.items;
+    const of = ctx.stands_for.get(param) orelse return out.items;
+    const types = try handedFor(ctx, a, of);
+    var n: usize = 0;
+    for (out.items) |h| {
+        const given = for (types) |t| {
+            if (switch (h) {
+                .table => |api| t == .table and t.table.eql(api),
+                .plain => |b| t == .plain and t.plain == (if (b == param) of else typeAssoc(ctx, b) orelse continue),
+            }) break true;
+        } else false;
+        if (given) continue;
+        out.items[n] = h;
+        n += 1;
+    }
+    return out.items[0..n];
 }
 
 /// Whether the list has fault `f`: the parameter's bounds taken for none
@@ -1797,8 +1826,9 @@ pub fn unwritableBound(ctx: *const SemContext, a: std.mem.Allocator, param: Symb
     const of = sym.assoc_of orelse return null;
     const base = ctx.symbols.items[of.base];
     // The base's bounds as its own declaration writes them.
-    const header = headerBounds(ctx, of.base);
-    if (try assocApiIn(ctx, header, of.api, of.name) == null) if (typeOfParam(ctx, of.base)) |type_sym| {
+    const declared = headerParam(ctx, of.base);
+    const header = ctx.symbols.items[declared];
+    if (try assocApiIn(ctx, header, of.api, of.name) == null) if (typeOfParam(ctx, declared)) |type_sym| {
         if (try namesOne(ctx, try withAssocApi(a, header, of.api), of.api, of.name)) {
             const decl = ctx.symbols.items[type_sym];
             const is_enum = for (decl.fields orelse &.{}) |f| {
@@ -1808,7 +1838,7 @@ pub fn unwritableBound(ctx: *const SemContext, a: std.mem.Allocator, param: Symb
                 .iter => "Iter",
                 .user => |u| try apiName(ctx, u.via),
             };
-            return try a.print("; bound it in its type's header `{s} {s}[{s}, {s}: {s}]`, and take `{s}` off `{s}` in its methods", .{ if (is_enum) "enum" else "obj", decl.name, try headerWith(ctx, a, decl, of.base, of.api), sym.name, bounds, by, base.name });
+            return try a.print("; bound it in its type's header `{s} {s}[{s}, {s}: {s}]`, and take `{s}` off `{s}` in its methods", .{ if (is_enum) "enum" else "obj", decl.name, try headerWith(ctx, a, decl, declared, of.api), sym.name, bounds, by, base.name });
         }
     };
     if (try namesOne(ctx, header, of.api, of.name)) return null;
@@ -1828,7 +1858,10 @@ pub fn unwritableBound(ctx: *const SemContext, a: std.mem.Allocator, param: Symb
         one.apis.remove(.Iter);
         try others.print(a, "{s}`Iter`", .{if (others.items.len > 0) " or " else ""});
     }
-    if (!try namesOne(ctx, one, of.api, of.name)) return if (try assocApart(ctx, sym)) |x| try a.print("; {s}", .{try x.boundFix(ctx, a, sym, bounds)}) else null;
+    // The bound may be the method's own, beside another that its type's header
+    // names: neither the header nor the method's brackets take the one above.
+    const added = declared != of.base and try assocApiIn(ctx, header, of.api, of.name) == null;
+    if (added or !try namesOne(ctx, one, of.api, of.name)) return if (try assocApart(ctx, sym)) |x| try a.print("; {s}", .{try x.boundFix(ctx, a, sym, bounds)}) else null;
     return try a.print("; no bound can be written on it where two bounds of `{s}` name an associated type `{s}`; a body that needs no {s} can say `[{s}: {s}, {s}: {s}]`", .{ base.name, of.name, others.items, base.name, try formatBounds(ctx, a, one, null), sym.name, bounds });
 }
 
@@ -1848,26 +1881,10 @@ fn assocApiName(ctx: *const SemContext, api: AssocApi) std.mem.Allocator.Error![
     };
 }
 
-/// Type parameter `param` with the bounds its own declaration gives it,
-/// without those of the method being checked (`widenOwnerBounds`).
-fn headerBounds(ctx: *const SemContext, param: SymbolId) Symbol {
-    var sym = ctx.symbols.items[param];
-    if (!ownerWidened(ctx, param)) return sym;
-    const params = ctx.symbols.items[typeOfParam(ctx, param) orelse return sym].type_params.?;
-    for (ctx.method_bounds) |b| if (b.param < params.len and params[b.param] == param) {
-        sym.user_apis = sym.user_apis[0 .. sym.user_apis.len - b.user_apis.len];
-        sym.apis = sym.apis.differenceWith(b.apis);
-    };
-    return sym;
-}
-
-/// The APIs of a program's own that `headerBounds` names. A method's
-/// bounds only add to them, so where the parameter names none now, its
-/// declaration names none.
-fn headerApis(ctx: *const SemContext, param: SymbolId) []const ApiRef {
-    const named = ctx.symbols.items[param].user_apis;
-    if (named.len == 0 or handedFault(.empty)) return &.{};
-    return if (ownerWidened(ctx, param)) headerBounds(ctx, param).user_apis else named;
+/// The parameter whose declaration gives `param` the bounds a type's header
+/// writes: the type's own for one of a method under bounds (`stands_for`).
+fn headerParam(ctx: *const SemContext, param: SymbolId) SymbolId {
+    return ctx.stands_for.get(param) orelse param;
 }
 
 /// The generic type of this module that `param` is a parameter of.
@@ -1897,7 +1914,7 @@ fn headerWith(ctx: *const SemContext, a: std.mem.Allocator, decl: Symbol, param:
     var out: std.ArrayList(u8) = .empty;
     const params = decl.type_params orelse &.{};
     for (params, 0..) |p, i| {
-        const own = headerBounds(ctx, p);
+        const own = ctx.symbols.items[p];
         const sym = if (p == param) try withAssocApi(a, own, api) else own;
         const written = if (sym.kind == .generic_param) try formatBounds(ctx, a, sym, null) else try formatTypeIn(ctx, a, sym.ty);
         try out.print(a, "{s}{s}{s}{s}", .{ if (i > 0) ", " else "", sym.name, if (written.len > 0) ": " else "", written });
@@ -1954,7 +1971,16 @@ pub const StatedError = struct {
     /// the error adds to say so (`apis.checkMethodMeets`), and its fix is
     /// a suggestion.
     api: ?[]const u8 = null,
+    /// The method the note after it offers to bound alone (`noteAlone`).
+    alone: ?Alone = null,
 };
+
+/// A method of a generic type that could state for itself what the error
+/// asks of the type: its declaration, the type's, and the bounds.
+const Alone = struct { method: Sexp, type: Sexp, adds: Symbol };
+
+/// Bounds a method states of its type's parameter `param`: those of `adds`.
+pub const ParamBounds = struct { param: SymbolId, adds: Symbol };
 
 /// `sym` with `add` among its bounds: those written and `add`, less one
 /// another implies.
@@ -1993,32 +2019,27 @@ fn reportStatedBound(ctx: *SemContext, at: u32, param: SymbolId, add: ?StatedBou
     const a = ctx.arena.allocator();
     const sym = ctx.symbols.items[param];
     if (!sym.flags.states_bounds) return false;
-    // A type's parameter a method under bounds widens (`fun
-    // Pair[T: Print].same`): the bounds the method's body needs are the
-    // method's to state, in its own brackets.
-    const owner: ?OwnerEntry = if (ownerWidened(ctx, param)) ownerEntryAt(ctx.source, at, sym.name) else null;
-    const decl = if (owner) |o| o.decl else ctx.stated.get(param) orelse return false;
+    const decl = ctx.stated.get(param) orelse return false;
+    if (try boundsMisplaced(ctx, param, at)) return true;
     var shown = if (add) |b| try withBound(a, sym, b) else sym;
     if (add) |b| if (b == .api) {
         (try ctx.symbolMut(param)).apis = shown.apis;
     };
-    const key: u32 = if (owner) |o| o.start else param;
-    const prior = if (owner != null) ctx.owner_stated_errors.get(key) else ctx.stated_errors.get(key);
+    const prior = ctx.stated_errors.get(param);
     // The APIs of its own asked for before, which the symbol does not keep.
     if (prior) |p| for (p.users) |r| {
         shown = try withBound(a, shown, .{ .user = r });
     };
     const users = shown.user_apis[sym.user_apis.len..];
+    shown = try statedHere(ctx, a, param, shown);
     const either = add == null or (if (prior) |p| p.either else false);
     const says = try statedSays(ctx, a, sym.name, shown, either);
     // A `pub` declaration's bounds are a contract with importers this
     // check does not see, which a bound added may break: the writer
     // decides, as where no one bound fits every instance.
     const api_says: ?[]const u8 = if (prior) |p| p.api else null;
-    const kind: fixits.Kind = if (either or api_says != null or std.mem.startsWith(u8, decl, "pub ")) .suggestion else .exact;
+    const kind: fixits.Kind = if (either or api_says != null or std.mem.startsWith(u8, decl, "pub ") or statedByMethod(ctx, param, shown)) .suggestion else .exact;
     const bounds = try formatBounds(ctx, a, shown, null);
-    var entry = sym;
-    if (owner) |o| entry.decl_pos = o.start;
     if (prior) |p| {
         const d = &ctx.diagnostics.items[p.index];
         const seen = for (p.does) |o| {
@@ -2028,74 +2049,117 @@ fn reportStatedBound(ctx: *SemContext, at: u32, param: SymbolId, add: ?StatedBou
         if (!seen) now.does = try std.mem.concat(a, []const u8, &.{ p.does, &.{does} });
         now.users = users;
         now.either = either;
-        try putStatedError(ctx, owner != null, key, now);
+        // The same method asks for more: its note names all of it.
+        if (p.alone) |of| if (add) |bound| if (try methodAt(ctx, a, param, at)) |m| if (ir.get(m.method, .name).src.pos == ir.get(of.method, .name).src.pos) {
+            now.alone = .{ .method = of.method, .type = of.type, .adds = try withBound(a, of.adds, bound) };
+            ctx.diagnostics.items[p.index + 2].message = try aloneSays(ctx, a, param, now.alone.?);
+        };
+        try ctx.putIn(.check, .stated_errors, param, now);
         d.message = try a.print("`{s}` {s}{s}{s}", .{ decl, try joinDoes(a, now.does), says, api_says orelse "" });
-        d.fix = try boundsFix(a, ctx.source, entry, bounds, users.len == 0, kind);
+        d.fix = try boundsFix(a, ctx.source, sym, bounds, users.len == 0, kind);
         return true;
     }
     const n = ctx.diagnostics.items.len;
-    try ctx.err(entry.decl_pos, "`{s}` {s}{s}", .{ decl, does, says });
+    try ctx.err(sym.decl_pos, "`{s}` {s}{s}", .{ decl, does, says });
     if (ctx.diagnostics.items.len <= n) return true;
-    ctx.diagnostics.items[n].fix = try boundsFix(a, ctx.source, entry, bounds, users.len == 0, kind);
-    try putStatedError(ctx, owner != null, key, .{ .index = n, .does = try a.dupe([]const u8, &.{does}), .users = users, .either = either });
+    ctx.diagnostics.items[n].fix = try boundsFix(a, ctx.source, sym, bounds, users.len == 0, kind);
+    const alone: ?Alone = if (add) |bound| if (try methodAt(ctx, a, param, at)) |m| .{
+        .method = m.method,
+        .type = m.type,
+        .adds = try withBound(a, .{ .name = sym.name, .kind = sym.kind, .ty = sym.ty, .decl_pos = sym.decl_pos, .scope = sym.scope }, bound),
+    } else null else null;
+    try ctx.putIn(.check, .stated_errors, param, .{ .index = n, .does = try a.dupe([]const u8, &.{does}), .users = users, .either = either, .alone = alone });
     try ctx.note(at, "here", .{});
+    if (alone) |of| try ctx.note(ir.get(of.method, .name).src.pos, "{s}", .{try aloneSays(ctx, a, param, of)});
     return true;
 }
 
-/// Keep `e` as the error reported for `key`: where a method's entry stands
-/// when `owned` (`owner_stated_errors`), or a type parameter.
-fn putStatedError(ctx: *SemContext, owned: bool, key: u32, e: StatedError) std.mem.Allocator.Error!void {
-    if (owned) try ctx.putIn(.check, .owner_stated_errors, key, e) else try ctx.putIn(.check, .stated_errors, key, e);
+/// Whether `at` is in a method of `param`'s type that was reported for
+/// writing bounds of the type's parameters in its own brackets, in the
+/// type's body (`SemContext.misplaced_bounds`): what it lacks is said.
+pub fn boundsMisplaced(ctx: *const SemContext, param: SymbolId, at: u32) std.mem.Allocator.Error!bool {
+    if (ctx.misplaced_bounds.count() == 0) return false;
+    const node = ctx.generic_types.get(param) orelse return false;
+    for (ir.rest(node, .members)) |m| {
+        if (!m.isKind(.fun) and !m.isKind(.sub)) continue;
+        const span = ctx.span(m);
+        if (at >= span.start and at < span.end) return ctx.misplaced_bounds.contains(ir.get(m, .name).src.pos);
+    }
+    return false;
 }
 
-/// The bracket entry of type parameter `name` in the header of the method
-/// under bounds whose body holds `at` (`fun Pair[T: Print].same`): where
-/// it starts, and the header up to the method's name, which the error
-/// names. Null where the header is not one this finds.
-const OwnerEntry = struct { start: u32, decl: []const u8 };
-
-fn ownerEntryAt(source: []const u8, at: u32, name: []const u8) ?OwnerEntry {
-    if (at > source.len) return null;
-    // The declaration's line: the nearest one above `at` that starts
-    // with `fun ` or `sub ` (after `pub `) and names its type's brackets.
-    var line_end: usize = at;
-    while (true) {
-        const start = if (std.mem.lastIndexOfScalar(u8, source[0..line_end], '\n')) |i| i + 1 else 0;
-        var rest = source[start..];
-        if (std.mem.startsWith(u8, rest, "pub ")) rest = rest[4..];
-        if (std.mem.startsWith(u8, rest, "fun ") or std.mem.startsWith(u8, rest, "sub ")) {
-            const head = start + (source[start..].len - rest.len);
-            const eol = std.mem.indexOfScalarPos(u8, source, head, '\n') orelse source.len;
-            const open = std.mem.indexOfScalarPos(u8, source[0..eol], head, '[') orelse return null;
-            var i = open + 1;
-            var depth: usize = 0;
-            var entry = i;
-            var found: ?u32 = null;
-            while (i < eol) : (i += 1) switch (source[i]) {
-                '[', '(' => depth += 1,
-                ')' => depth -|= 1,
-                ']' => {
-                    if (depth == 0) break;
-                    depth -= 1;
-                },
-                ',' => if (depth == 0) {
-                    entry = i + 1;
-                },
-                else => if (depth == 0 and entry <= i and found == null and source[i] != ' ') {
-                    if (std.mem.startsWith(u8, source[i..eol], name) and (i + name.len >= eol or !(std.ascii.isAlphanumeric(source[i + name.len]) or source[i + name.len] == '_'))) found = @intCast(i);
-                    entry = eol;
-                },
-            };
-            if (i >= eol or i + 1 >= eol or source[i + 1] != '.') return null;
-            var j = i + 2;
-            while (j < eol and (std.ascii.isAlphanumeric(source[j]) or source[j] == '_')) j += 1;
-            const s = found orelse return null;
-            if (boundsEntryEnd(source, s, name) == null) return null;
-            return .{ .start = s, .decl = source[start..j] };
-        }
-        if (start == 0) return null;
-        line_end = start - 1;
+/// Whether a method of the type `param` belongs to states a bound of
+/// `shown` for itself (`OwnerMethod`), which the type's own would repeat.
+fn statedByMethod(ctx: *const SemContext, param: SymbolId, shown: Symbol) bool {
+    var it = ctx.stands_for.iterator();
+    while (it.next()) |e| {
+        if (e.value_ptr.* != param) continue;
+        const own = ctx.symbols.items[e.key_ptr.*];
+        if (own.apis.intersectWith(shown.apis).count() > 0) return true;
+        for (own.user_apis) |o| for (shown.user_apis) |u| if (o.eql(u)) return true;
     }
+    return false;
+}
+
+/// The method of `param`'s type, a type of this module, whose
+/// declaration holds `at`, when bounds of its own may stand on it: not
+/// one an API of the type's header or a loop calls, which are met by the
+/// type's bounds alone. Null elsewhere, as in a field.
+fn methodAt(ctx: *const SemContext, a: std.mem.Allocator, param: SymbolId, at: u32) std.mem.Allocator.Error!?struct { method: Sexp, type: Sexp } {
+    const node = ctx.generic_types.get(param) orelse return null;
+    const m = for (ir.rest(node, .members)) |m| {
+        if (!m.isKind(.fun) and !m.isKind(.sub)) continue;
+        const span = ctx.span(m);
+        if (at >= span.start and at < span.end) break m;
+    } else return null;
+    const name = diag.textOf(ctx.source, ctx.span(ir.get(m, .name)));
+    if (std.mem.eql(u8, name, "next")) return null;
+    const sym = ctx.symbols.items[ctx.symbolOf(ir.get(node, .name)) orelse return null];
+    var it = sym.apis.iterator();
+    while (it.next()) |api| if (apiMethodName(api)) |n| if (std.mem.eql(u8, n, name)) return null;
+    for (sym.user_apis) |r| for (try apiClosure(ctx, a, r)) |api| {
+        for ((apiSymbol(ctx, api) orelse continue).fields orelse &.{}) |f| if (std.mem.eql(u8, f.name, name)) return null;
+    };
+    return .{ .method = m, .type = node };
+}
+
+/// The note that offers to bound a method alone, declared outside its
+/// type's body: `fun Bag[T: Copy].out`.
+fn aloneSays(ctx: *const SemContext, a: std.mem.Allocator, param: SymbolId, of: Alone) std.mem.Allocator.Error![]const u8 {
+    const says: []const u8 = if (ir.get(of.method, .outside) == .nil) "declared outside the type's body: " else "";
+    return a.print("or bound this method alone, {s}`{s}`", .{ says, try aloneForm(ctx, a, of.method, of.type, &.{.{ .param = param, .adds = of.adds }}) });
+}
+
+/// How method `method` of type `of` is declared under bounds of its own,
+/// `bounds`: `fun Bag[T: Copy].out`.
+pub fn aloneForm(ctx: *const SemContext, a: std.mem.Allocator, method: Sexp, of: Sexp, bounds: []const ParamBounds) std.mem.Allocator.Error![]const u8 {
+    const type_sym = ctx.symbols.items[ctx.symbolOf(ir.get(of, .name)).?];
+    var params: std.ArrayList(u8) = .empty;
+    for (type_sym.type_params.?, 0..) |p, n| {
+        if (n > 0) try params.appendSlice(a, ", ");
+        try params.appendSlice(a, ctx.symbols.items[p].name);
+        for (bounds) |b| if (b.param == p) try params.print(a, ": {s}", .{try formatBounds(ctx, a, b.adds, null)});
+    }
+    const name = ir.get(method, .name);
+    return a.print("{s}{s} {s}[{s}].{s}", .{ if (rig.Parser.inNames(ir.get(of, .pubs), name)) "pub " else "", if (method.isKind(.sub)) "sub" else "fun", type_sym.name, params.items, diag.textOf(ctx.source, ctx.span(name)) });
+}
+
+/// `sym`, parameter `param` with the bounds an error shows, less those
+/// its type gives where it is a method's own (`OwnerMethod`): the
+/// method's brackets hold only what it adds.
+fn statedHere(ctx: *const SemContext, a: std.mem.Allocator, param: SymbolId, sym: Symbol) std.mem.Allocator.Error!Symbol {
+    const of = ctx.symbols.items[ctx.stands_for.get(param) orelse return sym];
+    var out = sym;
+    out.apis = sym.apis.differenceWith(of.apis);
+    var users: std.ArrayList(ApiRef) = .empty;
+    for (sym.user_apis) |u| {
+        const given = for (of.user_apis) |g| {
+            if (g.eql(u)) break true;
+        } else false;
+        if (!given) try users.append(a, u);
+    }
+    out.user_apis = users.items;
+    return out;
 }
 
 /// The end of the error that type parameter `name` states its bounds,
@@ -2137,6 +2201,7 @@ pub fn statedError(ctx: *const SemContext, a: std.mem.Allocator, param: SymbolId
     const decl = ctx.stated.get(param) orelse return null;
     var shown = sym;
     shown.apis = strongest(sym.apis.unionWith(adds));
+    shown = try statedHere(ctx, a, param, shown);
     const bounds = try formatBounds(ctx, a, shown, null);
     return .{
         .message = try a.print("`{s}` {s}{s}", .{ decl, try joinDoes(a, does), try boundsSays(a, sym.name, bounds) }),
@@ -2923,7 +2988,7 @@ pub const KeyKind = enum { node, expr, raw };
 pub const ColumnSpec = struct { writer: Pass = .check, key: ?KeyKind = null, kept: bool = false };
 
 /// The maps of `SemContext` outside `Facts` that are columns too.
-const ctx_columns = [_][:0]const u8{ "write_sites", "untakeable", "discards", "call_targets", "inline_calls", "once_captures", "const_ints", "const_floats", "ct_locals", "proven", "proven_if", "flags", "result_bounds", "embed_bytes", "oversized", "stored_views", "stated_errors", "owner_stated_errors", "branch_views", "kept_reported", "closures_reported", "closures_in_error", "uncaptured_reported", "m1_kept" };
+const ctx_columns = [_][:0]const u8{ "write_sites", "untakeable", "discards", "call_targets", "inline_calls", "once_captures", "const_ints", "const_floats", "ct_locals", "proven", "proven_if", "flags", "result_bounds", "embed_bytes", "oversized", "stored_views", "stated_errors", "branch_views", "kept_reported", "closures_reported", "closures_in_error", "uncaptured_reported", "m1_kept" };
 
 /// Every column of the recorder: each map of `Facts`, then each of
 /// `ctx_columns`. A column has one writer pass (`specs`), and every write
@@ -2977,7 +3042,6 @@ pub const specs: std.enums.EnumFieldStruct(Column, ColumnSpec, .{}) = .{
     .oversized = .{ .key = .raw },
     .stored_views = .{ .key = .raw },
     .stated_errors = .{ .key = .raw },
-    .owner_stated_errors = .{ .key = .raw },
     .uncaptured_reported = .{ .key = .raw },
 };
 
@@ -3042,6 +3106,7 @@ const CheckList = enum {
     generic_requirements,
     generic_methods,
     param_calls,
+    stray_calls,
     plain_tests,
     plain_regions,
     text_tables,
@@ -3619,6 +3684,9 @@ pub const FnInstance = struct {
     /// `own`: an addition's method shows its own, and its name the
     /// addition's, its type's (`List[Float].first`). Null for `own`.
     shown: ?u32 = null,
+    /// The generic type whose arguments its own are, for a method under
+    /// bounds (`OwnerMethod`), which its name shows: `Bag[Int].out`.
+    of: ?SymbolRef = null,
 
     /// Its own type parameters and their arguments.
     pub fn ownParams(self: FnInstance) []const SymbolRef {
@@ -4002,23 +4070,17 @@ fn writeWitness(ctx: *const SemContext, a: std.mem.Allocator, w: *std.Io.Writer,
 }
 
 /// `W_T_Shape`: the witness parameter type parameter `sym` takes for
-/// `api`, one its bounds reach (`handedFor`), or one that a method adds
-/// (`ownerTableName`). Where two APIs of one name are reached (`[T: Shape
-/// + geo.Shape]`), each is told apart by its module, `W_T_Shape_m2`, so no
-/// two parameters share a name.
+/// `api`, one its bounds reach (`handedFor`). Where two APIs of one name
+/// are reached (`[T: Shape + geo.Shape]`), each is told apart by its module,
+/// `W_T_Shape_m2`, so no two parameters share a name. A method's own
+/// parameter has its type's tables by the names the type gives them.
 pub fn witnessParamName(ctx: *const SemContext, a: std.mem.Allocator, sym: SymbolId, api: ApiRef) std.mem.Allocator.Error![]const u8 {
+    if (ctx.stands_for.get(sym)) |of| for (try reachedApis(ctx, a, ctx.symbols.items[of].user_apis)) |b| {
+        if (b.eql(api)) return witnessParamName(ctx, a, of, api);
+    };
     const p = ctx.symbols.items[sym];
     const name = (apiSymbol(ctx, api) orelse return "W_unknown").name;
-    const shared = shared: {
-        if (try reachesNamesake(ctx, a, p.user_apis, api, name)) break :shared true;
-        // A method's own bound (`sub Hold[M: geo.Shape].put`), beside its
-        // type's.
-        var own = ctx.owner_bounds.valueIterator();
-        while (own.next()) |bounds| for (bounds.*) |b| {
-            if (try reachesNamesake(ctx, a, b.user_apis, api, name)) break :shared true;
-        };
-        break :shared false;
-    };
+    const shared = try reachesNamesake(ctx, a, p.user_apis, api, name);
     return if (shared) a.print("W_{s}_{s}_m{d}", .{ p.name, name, api.module_id }) else a.print("W_{s}_{s}", .{ p.name, name });
 }
 
@@ -4028,15 +4090,6 @@ fn reachesNamesake(ctx: *const SemContext, a: std.mem.Allocator, named: []const 
         if (std.mem.eql(u8, other.name, name)) return true;
     };
     return false;
-}
-
-/// The witness parameter that a method under bounds on its type's
-/// parameter `sym` (`OwnerBound`) takes for `api`: `witnessParamName`'s,
-/// or one no body names, where the type takes that one itself.
-pub fn ownerTableName(ctx: *const SemContext, a: std.mem.Allocator, sym: SymbolId, api: ApiRef) std.mem.Allocator.Error![]const u8 {
-    const name = try witnessParamName(ctx, a, sym, api);
-    for (try reachedApis(ctx, a, headerApis(ctx, sym))) |r| if (r.eql(api)) return a.print("{s}_again", .{name});
-    return name;
 }
 
 /// The name of the witness of conformance `index` of module
@@ -4144,7 +4197,7 @@ fn writeFactValue(ctx: *const SemContext, a: std.mem.Allocator, w: *std.Io.Write
             if (v.self_arg) try w.writeAll(" self_arg");
             for (v.witnesses) |ow| {
                 try w.writeAll(" witness ");
-                try writeWitness(ctx, a, w, ow);
+                try writeWitness(ctx, a, w, ow.witness);
             }
         },
         *const IntEach => for (int_each, v) |info, x| if (x) |n| try w.print(" {s}{d}={d}", .{ if (info.signed) "I" else "U", info.width(), n }),
@@ -4564,6 +4617,18 @@ pub const PlainBit = union(enum) {
 /// (`needsPlainBit`).
 pub const PlainArg = struct { arg: u32, of: ?AssocOf = null, bit: PlainBit };
 
+/// The associated type of the type's parameter that `assoc`, of a method's
+/// own that stands for it (`stands_for`), is; null where the type has none.
+fn typeAssoc(home: *const SemContext, assoc: SymbolId) ?SymbolId {
+    const mine = home.symbols.items[assoc].assoc_of orelse return null;
+    const of = home.stands_for.get(mine.base) orelse return null;
+    for (home.symbols.items[of].assoc) |x| {
+        const theirs = home.symbols.items[x].assoc_of.?;
+        if (theirs.api.sameApi(mine.api) and std.mem.eql(u8, theirs.name, mine.name)) return x;
+    }
+    return null;
+}
+
 /// `plainLeafRefs` of `ty` as the bit a generic passes on.
 pub fn plainBitOf(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!PlainBit {
     const refs = (try plainLeafRefs(ctx, ty)) orelse return .{ .known = false };
@@ -4590,7 +4655,7 @@ pub fn plainArgs(ctx: *SemContext, params: []const SymbolRef, args: []const Type
             .table => {},
             .plain => |of_sym| if (home.symbols.items[of_sym].assoc_of) |of| {
                 const ty = if (containsPoison(ctx, args[i])) null else (try assocType(ctx, args[i], of.api, of.name)) orelse blk: {
-                    try assocUndecided(ctx, "plainArgs, of what an argument gives an associated type,", home.ref(of_sym), args[i]);
+                    assocUndecided(ctx, "plainArgs, of what an argument gives an associated type,", home.ref(of_sym), args[i]);
                     break :blk null;
                 };
                 try out.append(ctx.arena.allocator(), .{ .arg = @intCast(i), .of = of, .bit = if (ty) |t| try plainBitOf(ctx, t) else .unknown });
@@ -4611,6 +4676,8 @@ fn recordPlainFacts(ctx: *SemContext) std.mem.Allocator.Error!void {
     if (!ctx.uses_plain_bits) return;
     var it = ctx.facts.generic_calls.valueIterator();
     while (it.next()) |call| call.plain = try plainArgs(ctx, call.params, call.type_args);
+    var owned = ctx.facts.owner_witnesses.valueIterator();
+    while (owned.next()) |call| call.plain = try plainArgs(ctx, call.params, call.args);
     for (ctx.conformances.items, 0..) |conf, c| for (conf.members, 0..) |m, k| switch (m.from) {
         .default => |api| {
             const bits = try defaultBits(ctx, conf, api);
@@ -4847,14 +4914,12 @@ fn recordArgsPlain(ctx: *SemContext, params: []const SymbolRef, args: []const Ty
             const of = home.symbols.items[assoc].assoc_of.?;
             if (containsPoison(ctx, args[i])) continue;
             // One not found is left out, so the code that asks of it is
-            // live (`plainKnown`). Where only a method's own bound names
-            // it, an argument that does not meet the bound has none of the
-            // method's code.
-            const ty = (try assocType(ctx, args[i], of.api, of.name)) orelse if (try assocPromised(ctx, home.ref(assoc))) {
+            // live (`plainKnown`).
+            const ty = (try assocType(ctx, args[i], of.api, of.name)) orelse {
                 notEstablished(ctx, "recordArgsPlain, of what an argument gives an associated type,", args[i]);
                 continue;
-            } else null;
-            try ctx.plain_items.put(ctx.allocator, .{ .assoc = home.ref(assoc), .base = args[i] }, if (ty) |t| try isPlain(ctx, t) else false);
+            };
+            try ctx.plain_items.put(ctx.allocator, .{ .assoc = home.ref(assoc), .base = args[i] }, try isPlain(ctx, ty));
         }
     }
 }
@@ -4983,6 +5048,15 @@ pub fn guardLive(ctx: *SemContext, home: *const SemContext, guard: ?[]const Symb
     return true;
 }
 
+/// `guardLive` of the parameters narrowed at `site`, in module `home`.
+fn siteLive(ctx: *SemContext, home: *const SemContext, site: u32, params: []const SymbolRef, args: []const TypeId) std.mem.Allocator.Error!bool {
+    for (home.plain_regions.items) |r| {
+        if (r.module_id != 0 or site < r.start or site >= r.end) continue;
+        if (!try paramPlain(ctx, home.ref(r.param), params, args)) return false;
+    }
+    return true;
+}
+
 /// Whether `param` is plain data where `params` are `args`: true when
 /// the instance does not bind it, or binds it to a type that still holds
 /// a type parameter, which a later instance decides.
@@ -5070,6 +5144,17 @@ fn computePlainBits(ctx: *SemContext) std.mem.Allocator.Error!void {
             },
             .own, .added => {},
         };
+        // A method's own parameter is its type's in the Zig emitted.
+        var own = ctx.stands_for.iterator();
+        while (own.next()) |e| {
+            if (needsPlainBit(ctx, e.key_ptr.*)) changed = (try markPlainBit(ctx, e.value_ptr.*)) or changed;
+            if (needsPlainBit(ctx, e.value_ptr.*)) changed = (try markPlainBit(ctx, e.key_ptr.*)) or changed;
+            // And so is an associated type of it, where its type has that.
+            for (ctx.symbols.items[e.key_ptr.*].assoc) |assoc| if (typeAssoc(ctx, assoc)) |theirs| {
+                if (needsPlainBit(ctx, assoc)) changed = (try markPlainBit(ctx, theirs)) or changed;
+                if (needsPlainBit(ctx, theirs)) changed = (try markPlainBit(ctx, assoc)) or changed;
+            };
+        }
         if (!changed) break;
     }
 }
@@ -5529,7 +5614,7 @@ pub const SemContext = struct {
     untakeable: FastMap(NodeKey, void) = .empty,
     // What the type checker reported once and does not report again: on
     // the trail with the facts, so a check taken back reports it again
-    // (`oversized`, `stated_errors`, and `owner_stated_errors` among them).
+    // (`oversized` and `stated_errors` among them).
     /// Whether a view of each branch (`?(a if c else b)`, or a path from
     /// one) may stand (`viewsBranch`): decided, and reported, once.
     branch_views: FastMap(NodeKey, bool) = .empty,
@@ -5640,9 +5725,16 @@ pub const SemContext = struct {
     /// own -> the witnesses among its arguments (`recordTypeWitnesses`).
     type_witnesses: FastMap(TypeId, []const ArgWitness) = .empty,
     /// Where the name of each method declared under bounds on its type's
-    /// parameters is -> those bounds, as resolve reads them, for the
-    /// method's `Field` (`Field.owner_bounds`).
-    owner_bounds: FastMap(u32, []const OwnerBound) = .empty,
+    /// parameters is -> those bounds and its own parameters.
+    owner_methods: FastMap(u32, OwnerMethod) = .empty,
+    /// Each such parameter -> its type's, which it stands for.
+    stands_for: FastMap(SymbolId, SymbolId) = .empty,
+    /// Where the name is of each method of a generic type's body that was
+    /// reported for bounding the type's parameter (`boundsMisplaced`).
+    misplaced_bounds: FastMap(u32, void) = .empty,
+    /// Each type parameter of a generic type this module declares -> the
+    /// type's declaration (`methodAt`).
+    generic_types: FastMap(SymbolId, Sexp) = .empty,
     /// Each type parameter of a declaration of this module
     /// (`SymbolFlags.states_bounds`) -> the declaration as written, `fun
     /// sum[T]` or `pub fun sum[T]`, as the error that it states its
@@ -5652,9 +5744,6 @@ pub const SemContext = struct {
     /// reported for (`reportStatedBound`) -> that error: one per
     /// parameter, which names all the body does and every bound to write.
     stated_errors: FastMap(SymbolId, StatedError) = .empty,
-    /// The same, for a type's parameter a method under bounds widens, by
-    /// where its entry stands in the method's brackets.
-    owner_stated_errors: FastMap(u32, StatedError) = .empty,
     /// Each API this module declares -> its table's entries, the methods
     /// a call through an object of it reaches (`TableEntry`), from which
     /// emit writes `__rig_table_Shape` (`typecheck.checkApiDecl`).
@@ -5663,11 +5752,6 @@ pub const SemContext = struct {
     /// the declaration as its argument `index`: the parameter has the
     /// built-in bounds of the one it fills (`resolve.TypeResolver.implyBounds`).
     implications: std.ArrayList(struct { param: SymbolId, generic: SymbolRef, index: u32 }) = .empty,
-    /// The type parameters that carry the bounds of the method being
-    /// checked as well as their own (`widenOwnerBounds`).
-    widened: []const SymbolId = &.{},
-    /// The bounds of that method.
-    method_bounds: []const OwnerBound = &.{},
     /// Each bound on an associated type (`[S: Source, S.Item: Ord]`), by
     /// the parameter it is written on, for resolve to give the
     /// associated type once the APIs are known (`resolveAssocBounds`).
@@ -5745,10 +5829,8 @@ pub const SemContext = struct {
     once_captures: FastMap(SymbolId, void) = .empty,
     /// The array types spelled or built in generic declarations, which
     /// each instance checks against `max_value_bytes`; `module_id` is
-    /// the module whose source `pos` is in (0 for this one), and `bounds`
-    /// those of the method that spells it, which an instance must meet to
-    /// have it (`meetsBounds`).
-    generic_arrays: std.ArrayList(struct { ty: TypeId, pos: u32, module_id: u32 = 0, bounds: []const OwnerBound = &.{} }) = .empty,
+    /// the module whose source `pos` is in (0 for this one).
+    generic_arrays: std.ArrayList(struct { ty: TypeId, pos: u32, module_id: u32 = 0 }) = .empty,
     /// The stack values of the generic functions and closures, and of the
     /// generic types' methods, whose sizes depend on their parameters:
     /// each instance checks them against `max_frame_bytes`.
@@ -5777,6 +5859,9 @@ pub const SemContext = struct {
     /// stated by its bounds must state of what the callees do
     /// (`typecheck.checkStatedForwards`).
     param_calls: std.ArrayList(struct { params: []const SymbolRef, args: []const TypeId, pos: u32, body: u32 }) = .empty,
+    /// Calls whose signature, at what they give it, still names a parameter
+    /// of the callee's (`reportStrays`).
+    stray_calls: std.ArrayList(struct { callee: []const u8, param: SymbolRef, pos: u32 }) = .empty,
     reach_set: std.StringHashMapUnmanaged(void) = .empty,
     /// What a call through a bound reaches at the program's instances: a
     /// type parameter, the API, and a method that provides it there -> the
@@ -5935,6 +6020,9 @@ pub const SemContext = struct {
     /// (`typecheck.recordFrameOwners`): the one list every frame count,
     /// `inlining.decide`, and `rig check --facts=frames` read.
     frame_owners: std.ArrayList(FrameOwner) = .empty,
+    /// The place there of each by its root's key, once asked
+    /// (`ownerTreeOf`).
+    owner_at: FastMap(u64, u32) = .empty,
     /// Every call, in the order the walk met them, with its owner.
     frame_calls: std.ArrayList(FrameCall) = .empty,
     /// The names of the constants this module's objects declare
@@ -6099,10 +6187,12 @@ pub const SemContext = struct {
         self.deferred_checks.deinit(self.allocator);
         self.conformances.deinit(self.allocator);
         self.type_witnesses.deinit(self.allocator);
-        self.owner_bounds.deinit(self.allocator);
+        self.owner_methods.deinit(self.allocator);
+        self.stands_for.deinit(self.allocator);
+        self.misplaced_bounds.deinit(self.allocator);
+        self.generic_types.deinit(self.allocator);
         self.stated.deinit(self.allocator);
         self.stated_errors.deinit(self.allocator);
-        self.owner_stated_errors.deinit(self.allocator);
         self.object_tables.deinit(self.allocator);
         self.implications.deinit(self.allocator);
         self.assoc_bound_decls.deinit(self.allocator);
@@ -6165,6 +6255,7 @@ pub const SemContext = struct {
         self.repeat_reaches.deinit(self.allocator);
         self.repeat_instances.deinit(self.allocator);
         self.param_calls.deinit(self.allocator);
+        self.stray_calls.deinit(self.allocator);
         self.reach_set.deinit(self.allocator);
         self.generic_reaches.deinit(self.allocator);
         self.erase_reaches.deinit(self.allocator);
@@ -6206,6 +6297,7 @@ pub const SemContext = struct {
         self.inline_heights.deinit(self.allocator);
         self.inline_calls.deinit(self.allocator);
         self.frame_owners.deinit(self.allocator);
+        self.owner_at.deinit(self.allocator);
         self.frame_calls.deinit(self.allocator);
         self.constant_names.deinit(self.allocator);
         self.call_index.deinit(self.allocator);
@@ -6243,13 +6335,11 @@ pub const SemContext = struct {
     }
 
     fn copyBoundAt(self: *const SemContext, index: usize) bool {
-        inline for (.{ &self.stated_errors, &self.owner_stated_errors }) |map| {
-            var it = map.valueIterator();
-            while (it.next()) |e| if (e.index == index) {
-                for (e.does) |does| if (std.mem.startsWith(u8, does, "copies a `")) return true;
-                return false;
-            };
-        }
+        var it = self.stated_errors.valueIterator();
+        while (it.next()) |e| if (e.index == index) {
+            for (e.does) |does| if (std.mem.startsWith(u8, does, "copies a `")) return true;
+            return false;
+        };
         return false;
     }
 
@@ -6630,7 +6720,7 @@ pub const SemContext = struct {
     /// binds tighter than `and` and `or`.
     fn negated(self: *SemContext, arg: Sexp, text: []const u8) std.mem.Allocator.Error![]const u8 {
         const a = self.arena.allocator();
-        if (arg.isKind(.@"not") and std.mem.startsWith(u8, text, "not")) {
+        if (arg.isKind(.not) and std.mem.startsWith(u8, text, "not")) {
             const rest = std.mem.trimStart(u8, text["not".len..], " \t");
             if (rest.len > 0) return rest;
         }
@@ -7094,6 +7184,21 @@ pub const SemContext = struct {
         const callee = ir.Call.callee(call);
         if (self.instanceOf(callee) == null) return callee;
         return ir.get(callee, .object);
+    }
+
+    /// The frame owner declared at `root` and its closures, which are listed
+    /// right after it, and the index of the first; empty for a compile-time
+    /// function, which is none.
+    pub fn ownerTreeOf(self: *SemContext, root: Sexp) std.mem.Allocator.Error!struct { owners: []const FrameOwner, from: u32 } {
+        const all = self.frame_owners.items;
+        if (self.owner_at.count() != all.len) {
+            try self.owner_at.ensureTotalCapacity(self.allocator, @intCast(all.len));
+            for (all, 0..) |o, i| self.owner_at.putAssumeCapacity(decisionKeyOf(o.root).?, @intCast(i));
+        }
+        const from = self.owner_at.get(decisionKeyOf(root).?) orelse return .{ .owners = &.{}, .from = 0 };
+        var end = from + 1;
+        while (end < all.len) : (end += 1) if ((all[end].parent orelse break) < from) break;
+        return .{ .owners = all[from..end], .from = from };
     }
 
     /// The frame owner a call is in (`frame_owners`): the innermost one
@@ -8209,6 +8314,10 @@ pub const SemContext = struct {
     /// narrowed where it is made (`generic_fn_uses_guard`). One already
     /// recorded keeps only what both narrow.
     pub fn recordFnInstanceGuarded(self: *SemContext, inst: FnInstance, site: u32, in: ?FnRef, guard: ?[]const SymbolId) !bool {
+        if (inst.body) |fun| if (misbound(self, fun, inst.params)) {
+            try reportMisbound(self, inst.name, site);
+            return false;
+        };
         if (!argsHaveTypeVar(self, inst.args)) return self.recordInstanceOf(inst, site, null, false);
         const same: FnInstance.Context = .{};
         for (self.generic_fn_uses.items, self.generic_fn_uses_in.items, 0..) |u, at, i| {
@@ -8245,6 +8354,10 @@ pub const SemContext = struct {
     }
 
     fn recordInstanceOf(self: *SemContext, inst: FnInstance, site: u32, via: ?InstanceRoot, through_api: bool) !bool {
+        if (inst.body) |fun| if (misbound(self, fun, inst.params)) {
+            try reportMisbound(self, inst.name, site);
+            return false;
+        };
         if (self.fn_instance_set.contains(inst)) {
             try self.noteRepeat(inst);
             return false;
@@ -8294,9 +8407,32 @@ pub const SemContext = struct {
 
     /// Record a method the program reaches (`BodyReach`): one over a
     /// body's parameters for each instance of the body, one with every
-    /// type known once. Whether it was new and known.
+    /// type known once. Whether it was new and known. No instance of its
+    /// type checks the parameters of a method under bounds, which are its
+    /// own (`OwnerMethod`), so its reach makes an instance of it too, as a
+    /// call of a generic function does.
     pub fn recordBodyReach(self: *SemContext, r: BodyReach) !bool {
         self.stillExpanding();
+        if (r.erase == null and !r.own) {
+            const home: *const SemContext = if (r.fun.module == self.module_id) self else self.foreign_semas.get(r.fun.module) orelse self;
+            if (home.module_id == r.fun.module and home.owner_methods.contains(r.fun.pos)) {
+                if (misbound(self, r.fun, r.params)) {
+                    try reportMisbound(self, r.method, r.site);
+                    return false;
+                }
+                var inst = try reachInstance(self, r);
+                inst.own = @intCast(r.params.len);
+                inst.body = r.fun;
+                switch (self.types.get(r.recv)) {
+                    .parameterized_nominal => |pn| {
+                        inst.name = r.method;
+                        inst.of = pn.sym;
+                    },
+                    else => inst.shown = 0,
+                }
+                _ = if (argsHaveTypeVar(self, inst.args)) try self.recordFnInstanceIn(inst, r.site, r.in) else try self.recordInstanceOf(inst, r.site, r.via, false);
+            }
+        }
         const a = self.arena.allocator();
         var owned = r;
         owned.params = try a.dupe(SymbolRef, r.params);
@@ -8431,7 +8567,7 @@ pub const SemContext = struct {
 
     fn ownFnInstance(self: *SemContext, inst: FnInstance) !FnInstance {
         const a = self.arena.allocator();
-        return .{ .name = inst.name, .params = try a.dupe(SymbolRef, inst.params), .args = try a.dupe(TypeId, inst.args), .own = inst.own, .body = inst.body, .shown = inst.shown };
+        return .{ .name = inst.name, .params = try a.dupe(SymbolRef, inst.params), .args = try a.dupe(TypeId, inst.args), .own = inst.own, .body = inst.body, .shown = inst.shown, .of = inst.of };
     }
 
     pub fn intern(self: *SemContext, ty: Type) std.mem.Allocator.Error!TypeId {
@@ -8990,6 +9126,7 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     ctx.expanded = true;
     try recordInstancePlain(&ctx);
     try typecheck.checkGenericInstantiations(&ctx);
+    try reportStrays(&ctx);
     try reportUnresolved(&ctx);
     ctx.seal(.check);
     if (self_check) {
@@ -9092,20 +9229,9 @@ fn lose(ctx: *const SemContext, lost: LostAnswer) void {
     if (first.of == null and lost.of != null) t.lost = lost;
 }
 
-/// `undecided` of what argument `base` gives associated type `assoc`. A
-/// method's own bound may be all that names it (`fun Bg[M: Mk].go` of `obj
-/// Bg[M]`): an argument that does not meet that bound gives none, and no
-/// code asks what it is.
-fn assocUndecided(ctx: *const SemContext, comptime place: []const u8, assoc: SymbolRef, base: TypeId) std.mem.Allocator.Error!void {
-    if (try assocPromised(ctx, assoc)) undecided(ctx, .{ .place = place, .ty = base, .of = .{ .assoc = assoc } });
-}
-
-/// Whether the bounds that every argument for associated type `assoc`'s
-/// base meets give it.
-fn assocPromised(ctx: *const SemContext, assoc: SymbolRef) std.mem.Allocator.Error!bool {
-    const home = homeOf(ctx, assoc);
-    const of = home.symbols.items[assoc.sym].assoc_of.?;
-    return try assocApiBy(home, of.base, of.api, of.name) != null;
+/// `undecided` of what argument `base` gives associated type `assoc`.
+fn assocUndecided(ctx: *const SemContext, comptime place: []const u8, assoc: SymbolRef, base: TypeId) void {
+    undecided(ctx, .{ .place = place, .ty = base, .of = .{ .assoc = assoc } });
 }
 
 /// Report the first question that had no answer since the last report, a
@@ -9170,6 +9296,18 @@ fn reportParts(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!void {
     const shown = try formatType(ctx, ty);
     const pos = ctx.instantiation_sites.get(ty) orelse declaredPos(ctx, ctx.types.get(ty).parameterized_nominal.sym);
     try ctx.err(pos, "cannot decide what `{s}` holds, so the program is not built: a field's type is an associated type (`M.Item`) that no argument here is known to give; make that type a type parameter of its own, or, if the argument gives it, please report this", .{shown});
+}
+
+/// A call that left a parameter of its callee's open (`M.Item` of a method
+/// whose own `M` is under a bound) has an error, that of the argument that
+/// gives it no type; with none, the compiler lost it, and the rules saw a
+/// type that holds no view. That is an error in every build.
+fn reportStrays(ctx: *SemContext) std.mem.Allocator.Error!void {
+    if (ctx.hasErrors() or ctx.failed_elsewhere) return;
+    for (ctx.stray_calls.items) |c| {
+        try ctx.err(c.pos, "cannot decide what `{s}` is in this call of `{s}`, so the program is not built: write the type of the argument that gives it, `x: T = ...`, and pass `x`; if that is written, please report this", .{ symbolAt(ctx, c.param).name, c.callee });
+        return;
+    }
 }
 
 /// A type whose fields hold an associated type its argument gives nothing
@@ -9634,7 +9772,7 @@ fn expandFnUses(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: Expand
         // An instance at a renaming of the callee's parameters expands
         // as the callee at its own does, which is kept once.
         if (reached != null and isRenaming(ctx, args)) try ownParamArgs(ctx, use.params, args);
-        const concrete: FnInstance = .{ .name = use.name, .params = use.params, .args = args, .own = use.own, .body = use.body, .shown = use.shown };
+        const concrete: FnInstance = .{ .name = use.name, .params = use.params, .args = args, .own = use.own, .body = use.body, .shown = use.shown, .of = use.of };
         if (reached == null and ctx.uses_plain_bits) {
             if (!try plainBitsAgree(ctx, use.ownParams(), use.ownArgs(), concrete.ownArgs(), item.subst, item.site, try formatFnInstance(ctx, concrete))) return true;
             if (!try argWitnessBitsAgree(ctx, use.params, use.args, args, item.subst, item.site)) return true;
@@ -9768,6 +9906,7 @@ fn expandReaches(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: Expan
                 if (b.module != in.module or b.pos != in.pos) continue;
             } else if (!madeBy(item, in)) continue;
         }
+        if (reached == null and !try siteLive(ctx, e.home, r.site, item.subst.params, item.subst.args)) continue;
         const over = r.recv;
         r.recv = try substituteType(ctx, over, item.subst);
         if (r.own) {
@@ -9996,13 +10135,16 @@ fn checkSelfNesting(ctx: *SemContext) std.mem.Allocator.Error!void {
             else => continue,
         };
         const self_ty: ?TypeId = if (sym.kind == .generic_type) (try makeNominalContext(ctx, @intCast(i))).self_type else null;
-        const own = if (self_ty) |st| typeItem(ctx, st) else null;
-        if (own) |subst| try work.append(ctx.allocator, .{ .subst = subst, .site = sym.decl_pos, .root = .{ .type = self_ty.? }, .of_type = true });
+        const type_item = if (self_ty) |st| typeItem(ctx, st) else null;
+        if (type_item) |subst| try work.append(ctx.allocator, .{ .subst = subst, .site = sym.decl_pos, .root = .{ .type = self_ty.? }, .of_type = true });
         for (sym.fields orelse &.{}) |f| {
             if (!f.is_method) continue;
-            if (try selfSeed(ctx, f.name, outer, f.ty, f.decl_pos)) |item| {
+            // One under bounds is expanded over its own parameters.
+            const at_own = f.own_params.len > 0;
+            if (try selfSeed(ctx, f.name, if (at_own) try ctx.refs(f.own_params) else outer, f.ty, f.decl_pos)) |item| {
                 try work.append(ctx.allocator, item);
-            } else if (own) |subst| {
+            } else if (type_item) |of_type| {
+                const subst = if (at_own) try standIns(ctx, f.own_params, f.own_params) else of_type;
                 // A method of the type at its own parameters, by its body:
                 // what it spells, and the methods it reaches.
                 const fun: FnRef = .{ .module = ctx.module_id, .pos = f.decl_pos };
@@ -10117,6 +10259,10 @@ pub fn formatFnInstance(ctx: *SemContext, inst: FnInstance) std.mem.Allocator.Er
 /// `formatFnInstance` with a caller-chosen allocator.
 pub fn formatFnInstanceIn(ctx: *const SemContext, a: std.mem.Allocator, inst: FnInstance) std.mem.Allocator.Error![]const u8 {
     // A default reached through an API binds only its `Self` (`implInstance`).
+    if (inst.of) |g| {
+        const p: TypePrinter = .{ .ctx = ctx, .a = a };
+        return a.print("{s}.{s}", .{ try p.instance(try p.declared(g), try p.list(inst.args)), inst.name });
+    }
     const n = inst.shown orelse inst.own;
     if (n == 0) return inst.name;
     return a.print("{s}[{s}]", .{ inst.name, try formatTypeList(ctx, a, inst.args[inst.args.len - n ..]) });
@@ -10534,14 +10680,9 @@ fn findAssocFields(ctx: *SemContext) std.mem.Allocator.Error!void {
     var i: SymbolId = 0;
     while (i < ctx.symbols.items.len) : (i += 1) {
         const sym = ctx.symbols.items[i];
+        // The parameters of a method under bounds (`OwnerMethod`) are here
+        // too, with what its bounds give.
         if (sym.kind == .generic_param) try makeAssocs(ctx, scratch.allocator(), i, sym.apis, sym.user_apis);
-        // A method's own bounds give its type's parameters more, and what
-        // holds one is asked about where they are not in force.
-        if (!isTypeDecl(sym)) continue;
-        const params = sym.type_params orelse continue;
-        for (sym.fields orelse &.{}) |f| for (f.owner_bounds) |b| {
-            if (b.param < params.len and params[b.param] != symbol_invalid) try makeAssocs(ctx, scratch.allocator(), params[b.param], b.apis, b.user_apis);
-        };
     }
 }
 
@@ -11846,7 +11987,7 @@ pub fn intFits(ctx: *const SemContext, ty: TypeId, v: Wide) bool {
 pub fn checkArrayBytes(ctx: *SemContext, pos: u32, ty: TypeId) std.mem.Allocator.Error!bool {
     if (containsPoison(ctx, ty)) return true;
     if (containsTypeVar(ctx, ty)) {
-        try ctx.addGeneric(.arrays, .{ .ty = ty, .pos = pos, .bounds = ctx.method_bounds });
+        try ctx.addGeneric(.arrays, .{ .ty = ty, .pos = pos });
         return true;
     }
     if (ctx.quiet > 0) return true;
@@ -12168,7 +12309,8 @@ pub fn instanceHeapStacked(ctx: *SemContext, inst: TypeId) std.mem.Allocator.Err
     const subst: TypeSubst = .{ .params = paramRefs(ctx, pn.sym), .args = pn.args };
     for (sym.fields orelse &.{}) |f| {
         if (!try meetsBounds(ctx, f.owner_bounds, pn.args)) continue;
-        if (f.ty != type_invalid) if (findHeapStacked(ctx, try substituteType(ctx, f.ty, subst))) |found| return found;
+        const at = try methodSubst(ctx, f, if (ctx.owns(pn.sym)) null else pn.sym.module_id, subst);
+        if (f.ty != type_invalid) if (findHeapStacked(ctx, try substituteType(ctx, f.ty, at))) |found| return found;
         for (f.payload orelse &.{}) |pf| {
             if (pf.ty != type_invalid) if (findHeapStacked(ctx, try substituteType(ctx, pf.ty, subst))) |found| return found;
         }
@@ -12978,7 +13120,7 @@ pub fn withAssoc(ctx: *SemContext, params: []const SymbolRef, args: []const Type
             const of = home.symbols.items[assoc].assoc_of.?;
             if (containsPoison(ctx, as.items[i])) continue;
             const ty = (try assocType(ctx, as.items[i], of.api, of.name)) orelse blk: {
-                try assocUndecided(ctx, "withAssoc, of what an argument gives an associated type,", home.ref(assoc), as.items[i]);
+                assocUndecided(ctx, "withAssoc, of what an argument gives an associated type,", home.ref(assoc), as.items[i]);
                 break :blk type_unresolved;
             };
             try ps.append(a, home.ref(assoc));
@@ -13550,10 +13692,13 @@ pub fn argWitnesses(ctx: *SemContext, home: *const SemContext, params: []const S
     var out: std.ArrayList(ArgWitness) = .empty;
     for (params, 0..) |p, i| {
         if (p == symbol_invalid or i >= args.len) continue;
-        for (try reachedApis(home, ctx.arena.allocator(), headerApis(home, p))) |api| {
-            const w = (try witnessFor(ctx, args[i], api)) orelse return null;
-            try out.append(ctx.arena.allocator(), .{ .arg = @intCast(i), .api = api, .witness = w });
-        }
+        for (try handedFor(home, ctx.arena.allocator(), p)) |h| switch (h) {
+            .table => |api| {
+                const w = (try witnessFor(ctx, args[i], api)) orelse return null;
+                try out.append(ctx.arena.allocator(), .{ .arg = @intCast(i), .api = api, .witness = w });
+            },
+            .plain => {},
+        };
     }
     return out.items;
 }
@@ -13592,10 +13737,6 @@ fn recordTypeWitness(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!void 
         if (p != symbol_invalid and home.symbols.items[p].user_apis.len > 0) break true;
     } else false;
     if (!bounded or ctx.type_witnesses.contains(ty) or !writtenHere(ctx, ty)) return;
-    // A type whose parameters carry a method's bounds just now
-    // (`widenOwnerBounds`) takes the witnesses its declaration names,
-    // which the record after that method's check gives it.
-    for (params) |p| if (p != symbol_invalid and ownerWidened(home, p)) return;
     const ws = (try typeWitnesses(ctx, ty)) orelse return;
     try ctx.type_witnesses.put(ctx.allocator, ty, ws);
 }
@@ -13827,12 +13968,8 @@ pub fn assocParam(ctx: *SemContext, base: SymbolId, api: AssocApi, name: []const
 pub fn assocType(ctx: *SemContext, ty: TypeId, api: AssocApi, name: []const u8) std.mem.Allocator.Error!?TypeId {
     switch (ctx.types.get(ty)) {
         .type_var => |p| {
-            const home = homeOf(ctx, p);
-            if (try assocApiBy(home, p.sym, api, name)) |found| return try ctx.intern(.{ .type_var = (try assocParamAt(ctx, p, found, name)) orelse return null });
-            // One a method's own bound gives (`fun Bg[M: Mk].q` of `obj
-            // Bg[M]`), asked of where that bound is not in force. A program
-            // can't name it there (`assocApiOf`).
-            return if (assocMade(home, p.sym, api, name)) |a| try ctx.intern(.{ .type_var = home.ref(a) }) else null;
+            const found = (try assocApiBy(homeOf(ctx, p), p.sym, api, name)) orelse return null;
+            return try ctx.intern(.{ .type_var = (try assocParamAt(ctx, p, found, name)) orelse return null });
         },
         .stand_in => return ty,
         else => {},
@@ -13957,91 +14094,6 @@ pub fn matchAssoc(ctx: *const SemContext, pattern: TypeId, actual: TypeId, targe
     }
 }
 
-/// The bounds of a type's parameters as they stand while a method that
-/// adds to them is checked (`widenOwnerBounds`), to put back after.
-pub const Widened = struct {
-    syms: []const SymbolId = &.{},
-    apis: []const Apis = &.{},
-    user_apis: []const []const ApiRef = &.{},
-    outer: []const SymbolId = &.{},
-    outer_bounds: []const OwnerBound = &.{},
-};
-
-/// While the body of a method under bounds (`fun Wrap[T: Print].show(?@)`)
-/// is checked, each parameter of its type it bounds has its type's bounds
-/// and the method's, so the body does what both name, as any bounded
-/// body does; `restoreOwnerBounds` puts them back. A requirement made on
-/// such a parameter meanwhile is decided at once (`ownerWidened`), never
-/// left for the type's other instances.
-pub fn widenOwnerBounds(ctx: *SemContext, type_params: []const SymbolId, bounds: []const OwnerBound) std.mem.Allocator.Error!Widened {
-    const a = ctx.arena.allocator();
-    var syms: std.ArrayList(SymbolId) = .empty;
-    var apis: std.ArrayList(Apis) = .empty;
-    var users: std.ArrayList([]const ApiRef) = .empty;
-    for (bounds) |b| {
-        if (b.param >= type_params.len) continue;
-        const p = type_params[b.param];
-        if (p == symbol_invalid) continue;
-        const sym = &ctx.symbols.items[p];
-        try syms.append(a, p);
-        try apis.append(a, sym.apis);
-        try users.append(a, sym.user_apis);
-        sym.apis.setUnion(b.apis);
-        sym.user_apis = try std.mem.concat(a, ApiRef, &.{ sym.user_apis, b.user_apis });
-    }
-    const saved: Widened = .{ .syms = syms.items, .apis = apis.items, .user_apis = users.items, .outer = ctx.widened, .outer_bounds = ctx.method_bounds };
-    ctx.widened = try std.mem.concat(a, SymbolId, &.{ ctx.widened, syms.items });
-    ctx.method_bounds = bounds;
-    return saved;
-}
-
-/// A parameter a method under bounds widens (`widenOwnerBounds`), with
-/// its bounds as they stand while the method is resolved.
-pub const WidenedBound = struct { sym: SymbolId, apis: Apis, user_apis: []const ApiRef };
-
-/// The parameters widened now and their bounds, for a check made later
-/// under them (`resolve.DeferredCheck.bounds`, through `rewiden`).
-pub fn snapshotWidened(ctx: *SemContext) std.mem.Allocator.Error![]const WidenedBound {
-    const out = try ctx.arena.allocator().alloc(WidenedBound, ctx.widened.len);
-    for (ctx.widened, out) |p, *b| b.* = .{ .sym = p, .apis = ctx.symbols.items[p].apis, .user_apis = ctx.symbols.items[p].user_apis };
-    return out;
-}
-
-/// Widen the parameters `bounds` names to the bounds it records
-/// (`snapshotWidened`); `restoreOwnerBounds` puts them back.
-pub fn rewiden(ctx: *SemContext, bounds: []const WidenedBound) std.mem.Allocator.Error!Widened {
-    const a = ctx.arena.allocator();
-    const syms = try a.alloc(SymbolId, bounds.len);
-    const apis = try a.alloc(Apis, bounds.len);
-    const users = try a.alloc([]const ApiRef, bounds.len);
-    for (bounds, syms, apis, users) |b, *p, *x, *u| {
-        const sym = &ctx.symbols.items[b.sym];
-        p.* = b.sym;
-        x.* = sym.apis;
-        u.* = sym.user_apis;
-        sym.apis = b.apis;
-        sym.user_apis = b.user_apis;
-    }
-    const saved: Widened = .{ .syms = syms, .apis = apis, .user_apis = users, .outer = ctx.widened, .outer_bounds = ctx.method_bounds };
-    ctx.widened = try std.mem.concat(a, SymbolId, &.{ ctx.widened, syms });
-    return saved;
-}
-
-pub fn restoreOwnerBounds(ctx: *SemContext, w: Widened) void {
-    for (w.syms, w.apis, w.user_apis) |p, apis, users| {
-        ctx.symbols.items[p].apis = apis;
-        ctx.symbols.items[p].user_apis = users;
-    }
-    ctx.widened = w.outer;
-    ctx.method_bounds = w.outer_bounds;
-}
-
-/// Whether type parameter `sym` carries the bounds of the method being
-/// checked (`widenOwnerBounds`).
-pub fn ownerWidened(ctx: *const SemContext, sym: SymbolId) bool {
-    return std.mem.findScalar(SymbolId, ctx.widened, sym) != null;
-}
-
 /// The bounds a method adds to its type's parameters as written, each
 /// with the parameter's name from `type_params` (symbols of `home`):
 /// `T: Print`, `T: Print, U: Shape`.
@@ -14065,28 +14117,19 @@ pub fn ownerBoundsText(ctx: *const SemContext, home: *const SemContext, a: std.m
     return out.items;
 }
 
-/// The witnesses a call of a method under `bounds` passes, its type's
-/// arguments being `args` (of `ctx`): one for each API of a program's own
-/// that a bound reaches (`reachedApis`). Null when an argument does not
-/// provide one, which the call's check reports.
-pub fn ownerWitnesses(ctx: *SemContext, bounds: []const OwnerBound, args: []const TypeId) std.mem.Allocator.Error!?[]const Witness {
-    var out: std.ArrayList(Witness) = .empty;
-    for (bounds) |b| {
-        if (b.param >= args.len) return null;
-        for (try reachedApis(ctx, ctx.arena.allocator(), b.user_apis)) |u| try out.append(ctx.arena.allocator(), (try witnessFor(ctx, args[b.param], u)) orelse return null);
-    }
-    return out.items;
-}
-
 /// The first API of `bound`, one a method adds to a parameter of its type
 /// (`OwnerBound`), that the argument `arg` does not provide; null when it
 /// provides them all. A call of the method is refused by it
 /// (`views.meetsOwnerBounds`), and an instance has no such method
-/// (`meetsBounds`).
-pub fn ownerBoundUnmet(ctx: *SemContext, bound: OwnerBound, arg: TypeId) std.mem.Allocator.Error!?UnmetBound {
+/// (`meetsBounds`). `narrowed`: `$plain` of `arg` has held there, so it
+/// has what a plain value has.
+pub fn ownerBoundUnmet(ctx: *SemContext, bound: OwnerBound, arg: TypeId, narrowed: bool) std.mem.Allocator.Error!?UnmetBound {
     for (bound.user_apis) |u| if (try provides(ctx, arg, u) == null) return .{ .user = u };
     var it = implied(bound.apis).iterator();
-    while (it.next()) |api| if (try lacks(ctx, arg, api)) |lack| return .{ .builtin = .{ .api = api, .lack = lack } };
+    while (it.next()) |api| {
+        if (narrowed and plainApis().contains(api)) continue;
+        if (try lacks(ctx, arg, api)) |lack| return .{ .builtin = .{ .api = api, .lack = lack } };
+    }
     return null;
 }
 
@@ -14100,7 +14143,7 @@ pub const UnmetBound = union(enum) { user: ApiRef, builtin: struct { api: Api, l
 pub fn meetsBounds(ctx: *SemContext, bounds: []const OwnerBound, args: []const TypeId) std.mem.Allocator.Error!bool {
     if (bounds.len == 0) return true;
     for (args) |arg| if (containsPoison(ctx, arg)) return true;
-    for (bounds) |b| if (b.param < args.len and try ownerBoundUnmet(ctx, b, args[b.param]) != null) return false;
+    for (bounds) |b| if (b.param < args.len and try ownerBoundUnmet(ctx, b, args[b.param], false) != null) return false;
     return true;
 }
 
@@ -14816,7 +14859,7 @@ pub fn substituteType(ctx: *SemContext, ty_id: TypeId, subst: TypeSubst) std.mem
     switch (ty) {
         .type_var => |sym| return subst.lookup(sym) orelse (try assocSubst(ctx, sym, subst)) orelse {
             // Left as it is, it would pass for one a later instance binds.
-            if (symbolAt(ctx, sym).assoc_of) |of| if (subst.lookup(homeOf(ctx, sym).ref(of.base))) |base| if (!containsPoison(ctx, base)) try assocUndecided(ctx, "substituteType, of what an argument gives an associated type,", sym, base);
+            if (symbolAt(ctx, sym).assoc_of) |of| if (subst.lookup(homeOf(ctx, sym).ref(of.base))) |base| if (!containsPoison(ctx, base)) assocUndecided(ctx, "substituteType, of what an argument gives an associated type,", sym, base);
             return ty_id;
         },
         .ct_param => |sym| return subst.lookup(sym) orelse ty_id,
@@ -19212,6 +19255,74 @@ pub fn makeNominalContext(ctx: *SemContext, sym_id: SymbolId) std.mem.Allocator.
     }
 }
 
+/// The context of the method of `sym_id` declared at `pos`: one under
+/// bounds has its own parameters, and `@` is the type at them.
+pub fn methodContext(ctx: *SemContext, sym_id: SymbolId, pos: u32) std.mem.Allocator.Error!NominalContext {
+    var n = try makeNominalContext(ctx, sym_id);
+    const own = (ctx.owner_methods.get(pos) orelse return n).params;
+    n.self_type = try substituteType(ctx, n.self_type, try standIns(ctx, n.type_params, own));
+    n.type_params = own;
+    return n;
+}
+
+/// The type parameters the body of the method of `owner` declared at `pos`
+/// (null for no method) is checked over: its own where it is under bounds
+/// (`OwnerMethod`), else its type's.
+pub fn bodyParams(ctx: *const SemContext, owner: SymbolId, pos: ?u32) []const SymbolId {
+    if (pos) |p| if (ctx.owner_methods.get(p)) |o| return o.params;
+    return ctx.symbols.items[owner].type_params orelse &.{};
+}
+
+/// Whether `params`, which a reach or an instance of the method `fun`
+/// binds, are not the ones its body is checked over: a method under bounds
+/// has its own (`OwnerMethod`), and what its body asks of them would be
+/// asked of nothing where the type's stood in their place (`methodSubst`).
+fn misbound(ctx: *const SemContext, fun: FnRef, params: []const SymbolRef) bool {
+    const home: *const SemContext = if (fun.module == ctx.module_id) ctx else ctx.foreign_semas.get(fun.module) orelse return false;
+    const own = (home.owner_methods.get(fun.pos) orelse return false).params;
+    if (params.len < own.len) return true;
+    for (own, params[0..own.len]) |p, given| if (home.ref(p) != given) return true;
+    return false;
+}
+
+/// Report at `site` a reach or an instance of `name` that is `misbound`:
+/// an error in every build, never a check left out. No program is known to
+/// make one.
+fn reportMisbound(ctx: *SemContext, name: []const u8, site: u32) std.mem.Allocator.Error!void {
+    try ctx.err(site, "cannot check this use of `{s}`, which is under bounds of its own: what it gives the parameters they bound is not known, so the program is not built; call it on a value whose type is written, `x: T = ...`, or write the bounds in the brackets of the type's declaration; please report this", .{name});
+}
+
+/// Whether every use of a body of `home` gives its parameter `param` an
+/// argument: one of the body's type, or of a method under bounds that
+/// stands for one. A method's own is bound by its own instances alone.
+pub fn alwaysBound(home: *const SemContext, param: SymbolId) bool {
+    return home.generic_types.contains(param) or home.stands_for.contains(param);
+}
+
+/// The substitution that puts `to`, type parameters and value parameters
+/// of this module, in the places of `from`.
+pub fn standIns(ctx: *SemContext, from: []const SymbolId, to: []const SymbolId) std.mem.Allocator.Error!TypeSubst {
+    const args = try ctx.arena.allocator().alloc(TypeId, to.len);
+    for (to, args) |p, *out| out.* = try ctx.intern(if (ctx.symbols.items[p].kind == .param) .{ .ct_param = ctx.ref(p) } else .{ .type_var = ctx.ref(p) });
+    return .{ .params = try ctx.refs(from), .args = args };
+}
+
+/// The parameters of generic type `gref` at themselves.
+pub fn selfSubst(ctx: *SemContext, gref: SymbolRef) std.mem.Allocator.Error!TypeSubst {
+    return .{ .params = paramRefs(ctx, gref), .args = ctx.types.get(try genericSelfType(ctx, gref)).parameterized_nominal.args };
+}
+
+/// What a call of method `f`, declared in module `module` (null for this
+/// one), binds: its type's arguments `recv`, for its own parameters where
+/// it is under bounds (`OwnerMethod`).
+pub fn methodSubst(ctx: *SemContext, f: Field, module: ?u32, recv: TypeSubst) std.mem.Allocator.Error!TypeSubst {
+    if (f.own_params.len == 0 or f.own_params.len != recv.args.len) return recv;
+    const home: *const SemContext = if (module) |m| ctx.foreign_semas.get(m) orelse return recv else ctx;
+    const params = try ctx.arena.allocator().alloc(SymbolRef, f.own_params.len);
+    for (f.own_params, params) |p, *out| out.* = home.ref(p);
+    return .{ .params = params, .args = recv.args };
+}
+
 /// The type generic `gref` is applied to its own parameters (`Wrap[T]`),
 /// in this module or the one that declares it.
 pub fn genericSelfType(ctx: *SemContext, gref: SymbolRef) std.mem.Allocator.Error!TypeId {
@@ -19341,10 +19452,10 @@ fn methodIn(ctx: *SemContext, peeled: TypeId, name: []const u8) std.mem.Allocato
     for (m.fields[first..]) |f| {
         if (!f.is_method or f.is_drop_method) continue;
         if (!std.mem.eql(u8, f.name, name)) continue;
-        const sub_id = try substituteType(ctx, f.ty, m.subst);
-        const sub = ctx.types.get(sub_id);
+        const subst = try methodSubst(ctx, f, m.module, m.subst);
+        const sub = ctx.types.get(try substituteType(ctx, f.ty, subst));
         if (sub != .function) continue;
-        return .{ .field = f, .self_mode = f.self_mode, .fn_ty = sub.function, .nominal_sym = m.sym, .module = m.module, .subst = m.subst };
+        return .{ .field = f, .self_mode = f.self_mode, .fn_ty = sub.function, .nominal_sym = m.sym, .module = m.module, .subst = subst };
     }
     return null;
 }
@@ -19597,7 +19708,8 @@ const TypePrinter = struct {
             // std.target's enums are named through it (`resolve.addTargetEnum`).
             .nominal => |r| if (r == ctx.builtins.arch or r == ctx.builtins.os or r == ctx.builtins.feature)
                 try a.print("target.{s}", .{symbolAt(ctx, r).name})
-            else if (ctx.owns(r)) ctx.symbols.items[r.sym].name else try p.foreign(r.module_id, r.sym),
+            else
+                try p.declared(r),
             // Another module's generic type is named as this module spells
             // it (`lib.Wrap`).
             .parameterized_nominal => |pn| if (pn.sym == ctx.builtins.box and pn.args.len == 1)
@@ -19605,11 +19717,16 @@ const TypePrinter = struct {
             else if (pn.inline_len > 0)
                 try p.instance(symbolAt(ctx, pn.sym).name, try p.withInline(try p.list(pn.args), try a.print("{d}", .{pn.inline_len})))
             else
-                try p.instance(if (ctx.owns(pn.sym)) ctx.symbols.items[pn.sym.sym].name else try p.foreign(pn.sym.module_id, pn.sym.sym), try p.list(pn.args)),
+                try p.instance(try p.declared(pn.sym), try p.list(pn.args)),
             .type_var, .ct_param => |sym| try p.paramRef(sym),
             .ct_value => |v| try a.print("{d}", .{v.int}),
             .results => |parts| try a.print("({s})", .{try p.list(parts)}),
         };
+    }
+
+    /// Type `r`, spelled the way this module names it.
+    fn declared(p: TypePrinter, r: SymbolRef) std.mem.Allocator.Error![]const u8 {
+        return if (p.ctx.owns(r)) p.ctx.symbols.items[r.sym].name else p.foreign(r.module_id, r.sym);
     }
 
     /// Symbol `sym_id` of another module, spelled the way this module
@@ -22373,12 +22490,13 @@ test "a question about a type with no answer is answered the safe way, and is an
     const am = ctx.types.get(asked).function.ct_syms[0];
     const bits = try plainArgs(ctx, &.{am}, &.{ctx.types.int_id});
     try Stop.refused(ctx, "plainArgs", "cannot decide what `M.Item` is where `M` is `Int`", bits.len == 1 and bits[0].bit == .unknown);
-    // An associated type only a method's own bound names, which `Int` does
-    // not meet: none is lost.
+    // An associated type only a method's own bound names is one of the
+    // method's own parameter, so the type's asks nothing of `Int`, which
+    // does not meet the bound: none is lost.
     const b = ctx.symbols.items[ctx.lookup(module_scope, "Bg").?].type_params.?[0];
-    try std.testing.expect(ctx.symbols.items[b].assoc.len == 1);
+    try std.testing.expect(ctx.symbols.items[b].assoc.len == 0);
     const none = try withAssoc(ctx, &.{ctx.ref(b)}, &.{ctx.types.int_id});
-    try std.testing.expect(t.lost == null and none.args[1] == type_unresolved);
+    try std.testing.expect(t.lost == null and none.args.len == 1);
     // A copy that depends on no parameter.
     const lack = try copyLack(ctx, ctx.types.int_id);
     try Stop.at(t, "copyLack", lack != null);
@@ -24054,21 +24172,19 @@ test "one leaf walk: what a `?` spreads to against what the loan check sees" {
     // slot). A slot alone on
     // its line takes a block form too; any other only a one-line form.
     const forms = [_][]const u8{
-        "(@ if c else #)",                          "(# if c else @)",
-        "(@ ?? #)",                                 "(# ?? @)",
-        "(& catch #)",                              "($ catch @)",
-        "(@?)",                                     "(&!)",
-        "(@ if c else W)",                          "(W ?? @)",
-        "if c\n  @\nelse\n  #",                     "if c\n  #\nelse\n  @",
-        "match n\n  0 => #\n  _ =>\n    @",         "match n\n  0 =>\n    @\n  _ => #",
-        "& catch |e|\n  #",                         "$ catch |e|\n  @",
-        "loop\n  if c\n    break @\n  break #",     "loop\n  if c\n    break #\n  break @",
+        "(@ if c else #)",                                  "(# if c else @)",
+        "(@ ?? #)",                                         "(# ?? @)",
+        "(& catch #)",                                      "($ catch @)",
+        "(@?)",                                             "(&!)",
+        "(@ if c else W)",                                  "(W ?? @)",
+        "if c\n  @\nelse\n  #",                             "if c\n  #\nelse\n  @",
+        "match n\n  0 => #\n  _ =>\n    @",                 "match n\n  0 =>\n    @\n  _ => #",
+        "& catch |e|\n  #",                                 "$ catch |e|\n  @",
+        "loop\n  if c\n    break @\n  break #",             "loop\n  if c\n    break #\n  break @",
         // A label's `break` from a loop inside it; the inner loop's own
         // `break`s give it no value.
-        "$a: loop\n  while c\n    break $a @\n  break #",
-        "loop\n  for i in n\n    break\n  while c\n    break\n  break @",
-        "$a: loop\n  $b: loop\n    break $b\n  break $a @",
-        "loop\n  raw\n    pass\n  break @",
+        "$a: loop\n  while c\n    break $a @\n  break #",   "loop\n  for i in n\n    break\n  while c\n    break\n  break @",
+        "$a: loop\n  $b: loop\n    break $b\n  break $a @", "loop\n  raw\n    pass\n  break @",
     };
     const written = "?(w if c else w)";
     const a = std.testing.allocator;

@@ -3650,6 +3650,49 @@ pub fn namedParams(self: *Checker, nt: Checker.NamedType) []const SymbolRef {
 /// (`body`, for a method) must allow them, are recorded. Null after a
 /// diagnostic that makes the arguments not worth checking.
 pub fn instantiateCall(self: *Checker, f: FunctionType, ct: ?Sexp, args: []const Sexp, info: Checker.ParamInfo, skip: usize, callee: []const u8, pos: u32, self_arg: bool, recv: TypeSubst, body: ?sema.FnRef) Error!?FunctionType {
+    const at = (try signatureAt(self, f, ct, args, info, skip, callee, pos, self_arg, recv, body)) orelse return null;
+    const stray = strayParam(self, at.returns) orelse for (at.params) |p| {
+        if (strayParam(self, p)) |s| break s;
+    } else return at;
+    try self.ctx.add(.stray_calls, .{ .callee = try self.ctx.arena.allocator().dupe(u8, callee), .param = stray, .pos = pos });
+    return at;
+}
+
+/// A parameter `ty` names that no body around this call declares, nor the
+/// type it is in: the callee's own, which the call left unbound. The rules
+/// would read it as a type that holds no view, so a program with one is
+/// refused (`sema.reportStrays`).
+fn strayParam(self: *Checker, ty: TypeId) ?SymbolRef {
+    const ctx = self.ctx;
+    if (!ctx.typeInfo(ty).has_type_var) return null;
+    switch (ctx.types.get(ty)) {
+        .type_var, .ct_param => |p| return if (inScope(self, p)) null else p,
+        else => {},
+    }
+    var it = sema.typeChildren(ctx, ty);
+    while (it.next()) |c| if (strayParam(self, c)) |s| return s;
+    return null;
+}
+
+/// Whether type or value parameter `p`, or the one it is an associated type
+/// of, is one the place being checked may name.
+fn inScope(self: *Checker, p: SymbolRef) bool {
+    const ctx = self.ctx;
+    if (p.sym == sema.symbol_invalid or !ctx.owns(p)) return false;
+    var sym = p.sym;
+    while (ctx.symbols.items[sym].assoc_of) |of| sym = of.base;
+    if (std.mem.findScalar(SymbolId, self.nominal.type_params, sym) != null) return true;
+    switch (ctx.types.get(self.nominal.self_type)) {
+        .type_var => |s| if (s == ctx.ref(sym)) return true,
+        else => {},
+    }
+    var scope: ?sema.ScopeId = self.scope;
+    while (scope) |s| : (scope = ctx.scopes.items[s].parent) if (s == ctx.symbols.items[sym].scope) return true;
+    return false;
+}
+
+/// `instantiateCall`, before what it gives is looked over.
+fn signatureAt(self: *Checker, f: FunctionType, ct: ?Sexp, args: []const Sexp, info: Checker.ParamInfo, skip: usize, callee: []const u8, pos: u32, self_arg: bool, recv: TypeSubst, body: ?sema.FnRef) Error!?FunctionType {
     self.inst_own = .empty;
     self.inst_slots = &.{};
     if (ct) |b| try self.ctx.record(.instances, b, .function);
@@ -5500,13 +5543,14 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
     const home_ctx = if (resolved.module) |m| self.ctx.foreign_semas.get(m) orelse self.ctx else self.ctx;
     info.zoneless = sema.duration.zoneless(home_ctx, resolved.owner, method);
     info.datetime = home_ctx.is_std and std.mem.eql(u8, home_ctx.name, "std.datetime");
-    const f = (try instantiateCall(self, resolved.fn_ty, ct, args, info, 1, method, pos, false, selfArgs(self, obj_ty), StdFormCheck.methodRef(self, resolved.field, resolved.owner_sym, resolved.module))) orelse return skipCall(self, args);
     // The type's parameters are bound by the object self
     // reaches, through views, handles, and boxes, as the method was
     // found.
-    try StdFormCheck.noteMethodTarget(self, resolved.field, resolved.owner_sym, resolved.module, selfArgs(self, sema.unwrapAccess(self.ctx, obj_ty)), sema.unwrapAccess(self.ctx, obj_ty), pos);
+    const recv = selfArgs(self, sema.unwrapAccess(self.ctx, obj_ty));
+    if (!try ViewCheck.meetsOwnerBounds(self, resolved.field, resolved.owner_sym, resolved.module, recv.args, pos, false)) return skipCall(self, args);
+    const f = (try instantiateCall(self, resolved.fn_ty, ct, args, info, 1, method, pos, false, try sema.methodSubst(self.ctx, resolved.field, resolved.module, selfArgs(self, obj_ty)), StdFormCheck.methodRef(self, resolved.field, resolved.owner_sym, resolved.module))) orelse return skipCall(self, args);
+    try StdFormCheck.noteMethodTarget(self, resolved.field, resolved.owner_sym, resolved.module, recv, sema.unwrapAccess(self.ctx, obj_ty), pos);
     if (!try ViewCheck.meetsNeeds(self, resolved.field, resolved.nominal_sym, resolved.args, pos, args)) return skipCall(self, args);
-    if (!try ViewCheck.meetsOwnerBounds(self, resolved.field, resolved.owner_sym, resolved.module, selfArgs(self, sema.unwrapAccess(self.ctx, obj_ty)).args, pos, false)) return skipCall(self, args);
     if (sema.isGenericFn(self.ctx, resolved.fn_ty)) try StdFormCheck.noteCallee(self, f);
     const rest: FunctionType = .{
         .params = f.params[1..],

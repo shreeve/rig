@@ -149,9 +149,7 @@ fn ownerFrame(ctx: *SemContext, m: *const lowering.Module, index: u32) Error!voi
     }
     parts.params = @intCast(params.items.len);
     for (tys) |ty| if (sema.containsTypeVar(ctx, ty)) {
-        var method = owner;
-        while (method.parent) |i| method = ctx.frame_owners.items[i];
-        try ctx.addGeneric(.frames, .{ .label = owner.label, .pos = owner.pos, .tys = tys, .names = names, .copies = parts.copies, .marked = parts.marked, .marked_copies = parts.marked_copies, .params = parts.params, .bounds = if (method.member) ctx.owner_bounds.get(method.pos) orelse &.{} else &.{} });
+        try ctx.addGeneric(.frames, .{ .label = owner.label, .pos = owner.pos, .tys = tys, .names = names, .copies = parts.copies, .marked = parts.marked, .marked_copies = parts.marked_copies, .params = parts.params });
         ctx.frame_owners.items[index].per_instance = true;
         return;
     };

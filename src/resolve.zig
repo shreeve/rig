@@ -125,12 +125,9 @@ pub fn resolveFlattened(ctx: *SemContext, def: Sexp, nominal_sym: SymbolId, flat
         _ = try tr.resolveFunction(def, sema.symbol_invalid);
         return;
     }
-    tr.nominal = try sema.makeNominalContext(ctx, nominal_sym);
     const mpos = ir.get(def, .name).src.pos;
-    const owner_bounds = ctx.owner_bounds.get(mpos) orelse &.{};
-    const widened = try sema.widenOwnerBounds(ctx, ctx.symbols.items[nominal_sym].type_params orelse &.{}, owner_bounds);
+    tr.nominal = try sema.methodContext(ctx, nominal_sym, mpos);
     const fn_ty = try tr.resolveFunction(def, nominal_sym);
-    sema.restoreOwnerBounds(ctx, widened);
     const params = ir.get(def, .params);
     for (@constCast(ctx.symbols.items[nominal_sym].fields orelse &.{})) |*f| {
         if (!f.is_method or f.decl_pos != mpos) continue;
@@ -198,6 +195,10 @@ const SymbolResolver = struct {
     /// The generic parameters of the generic type whose members are
     /// being walked.
     type_params: []const SymbolId = &.{},
+    /// The parameters `misplacedBounds` reported, by where they are.
+    misplaced: sema.FastMap(u32, void) = .empty,
+    /// The type whose method is about to be walked (`ownerBounds`).
+    owner: Sexp = .nil,
     /// Parameters and locals whose clash with a module-level
     /// declaration is checked after the whole module is walked.
     pending_shadows: std.ArrayList(PendingShadow) = .empty,
@@ -584,8 +585,12 @@ const SymbolResolver = struct {
         self.pub_decl = false;
         const prev = try self.enter(node, .function);
         defer self.scope = prev;
+        const owner = self.owner;
+        self.owner = .nil;
+        if (owner != .nil and !node.isKind(.drop_decl)) try self.ownerBounds(node, owner, public);
         const tparams = sema.tparamsOf(node);
         const bounds = if (node.isKind(.fun) or node.isKind(.sub)) ir.get(node, .bounds) else Sexp.nil;
+        if (owner != .nil and tparams != .nil) try self.misplacedBounds(node, owner, tparams, bounds);
         try self.bindParams(tparams, .compile_time, .nil, &.{}, bounds);
         try self.bindParams(ir.get(node, .params), .run_time, tparams, &.{}, .nil);
         if (tparams != .nil) {
@@ -743,7 +748,7 @@ const SymbolResolver = struct {
             // (`typecheck.flattenGroups`).
             if (sema.groupFieldOf(p) != null or p.isKind(.group_param)) {} else if (self.ctx.scopes.items[self.scope].kind == .lambda) {
                 try self.checkShadowingThroughLambda(name_node);
-            } else {
+            } else if (!self.misplaced.contains(pos)) {
                 try self.checkShadowsDeclaration(name_node, "parameter");
             }
             // A bare name among compile-time parameters is a type
@@ -886,6 +891,7 @@ const SymbolResolver = struct {
         }
         try self.ctx.setTypeParams(id, try self.ctx.arena.allocator().dupe(SymbolId, ids.items));
         try self.markStated(node, params, ids.items, public);
+        for (ids.items) |pid| try self.ctx.generic_types.put(self.ctx.allocator, pid, node);
         const header = try self.headerApis(node);
         self.ctx.symbols.items[id].apis = header.apis;
         self.ctx.symbols.items[id].user_apis = header.user;
@@ -1179,9 +1185,10 @@ const SymbolResolver = struct {
     /// of a `pub` type is named `pub` in the error that one does not.
     fn walkMembers(self: *SymbolResolver, node: Sexp, type_pub: bool) Error!void {
         for (ir.rest(node, .members)) |m| {
-            if (m.isKind(.fun) or m.isKind(.sub)) try self.ownerBounds(m);
             if (m.isKind(.fun) or m.isKind(.sub) or m.isKind(.drop_decl)) {
                 self.pub_decl = type_pub and rig.Parser.inNames(ir.get(node, .pubs), rig.Parser.memberName(m));
+                self.owner = node;
+                defer self.owner = .nil;
                 try self.walkFun(m);
             }
         }
@@ -1200,10 +1207,11 @@ const SymbolResolver = struct {
         }
     }
 
-    /// The bounds a method declared outside its type's body adds to the
-    /// type's parameters (`fun Wrap[T: Print].show(?@)`), recorded for its
-    /// `Field` (`SemContext.owner_bounds`).
-    fn ownerBounds(self: *SymbolResolver, decl: Sexp) Error!void {
+    /// The bounds a method declared outside its type's body, `type_node`,
+    /// adds to the type's parameters (`fun Wrap[T: Print].show(?@)`), and
+    /// the parameters of its own that have them, declared in its scope
+    /// (`sema.OwnerMethod`).
+    fn ownerBounds(self: *SymbolResolver, decl: Sexp, type_node: Sexp, public: bool) Error!void {
         const name = ir.get(decl, .name);
         if (name != .src) return;
         // The type's parameters as the method names them, in order, each
@@ -1223,7 +1231,67 @@ const SymbolResolver = struct {
             if (b.apis.count() == 0 and b.user.len == 0) continue;
             try out.append(self.ctx.arena.allocator(), .{ .param = @intCast(i), .apis = b.apis, .user_apis = b.user });
         }
-        if (out.items.len > 0) try self.ctx.owner_bounds.put(self.ctx.allocator, name.src.pos, out.items);
+        if (out.items.len == 0) return;
+        const a = self.ctx.arena.allocator();
+        const tparams = self.type_params;
+        // A type written without parameters was reported with its method.
+        if (tparams.len != i) return;
+        const own = try a.alloc(SymbolId, tparams.len);
+        const head = try oneLine(a, if (public) "pub " else "", diag.textBetween(self.ctx.source, self.ctx.startOf(decl), self.ctx.span(name).end));
+        i = 0;
+        for (params.items()) |entry| {
+            if (entry.isKind(.assoc_bound)) continue;
+            defer i += 1;
+            const leaf = if (entry == .src) entry else ir.get(entry, .name);
+            const of = self.ctx.symbols.items[tparams[i]];
+            const value = of.kind == .param;
+            const id = (try self.declare(leaf, of.kind, .{ .comptime_known = value })) orelse return;
+            own[i] = id;
+            try self.ctx.stands_for.put(self.ctx.allocator, id, tparams[i]);
+            if (value) continue;
+            const sym = &self.ctx.symbols.items[id];
+            sym.apis = of.apis;
+            sym.user_apis = of.user_apis;
+            for (out.items) |b| if (b.param == i) {
+                sym.apis.setUnion(b.apis);
+                sym.user_apis = try std.mem.concat(a, sema.ApiRef, &.{ of.user_apis, b.user_apis });
+            };
+            sym.flags.states_bounds = true;
+            try self.ctx.stated.put(self.ctx.allocator, id, head);
+            try self.noteAssocBounds(ir.get(type_node, .bounds), leaf, id);
+        }
+        try self.ctx.owner_methods.put(self.ctx.allocator, name.src.pos, .{ .bounds = out.items, .params = own });
+    }
+
+    /// Report a method of the body of generic type `type_node` that writes
+    /// bounds of the type's parameters in its own brackets, where it would
+    /// declare others of their names (`fun out[T: Copy](?@)`).
+    fn misplacedBounds(self: *SymbolResolver, decl: Sexp, type_node: Sexp, tparams: Sexp, bounds: Sexp) Error!void {
+        if (ir.get(decl, .outside) != .nil) return;
+        const a = self.ctx.arena.allocator();
+        var adds: std.ArrayList(sema.ParamBounds) = .empty;
+        var first: Sexp = .nil;
+        for (tparams.items()) |p| {
+            if (p != .src) continue;
+            const written = rig.Parser.boundsIn(bounds, p);
+            if (written.len == 0 or self.boundNamesType(written) != null) continue;
+            const name = identAt(self.ctx.source, p) orelse continue;
+            const of = for (self.type_params) |t| {
+                const sym = self.ctx.symbols.items[t];
+                if (sym.kind == .generic_param and std.mem.eql(u8, sym.name, name)) break t;
+            } else continue;
+            const b = try self.boundsOf(p, written);
+            if (b.apis.count() == 0 and b.user.len == 0) continue;
+            var sym = self.ctx.symbols.items[of];
+            sym.apis = b.apis;
+            sym.user_apis = b.user;
+            try adds.append(a, .{ .param = of, .adds = sym });
+            if (first == .nil) first = p;
+            try self.misplaced.put(a, p.src.pos, {});
+        }
+        if (first == .nil) return;
+        try self.ctx.misplaced_bounds.put(self.ctx.allocator, ir.get(decl, .name).src.pos, {});
+        try self.ctx.errAt(first, "`{s}` is a type parameter of `{s}`, which a method in the type's body cannot bound: declare the method outside it, `{s}`", .{ adds.items[0].adds.name, identAt(self.ctx.source, ir.get(type_node, .name)) orelse "", try sema.aloneForm(self.ctx, a, decl, type_node, adds.items) });
     }
 
     fn walkSet(self: *SymbolResolver, node: Sexp) Error!void {
@@ -1810,11 +1878,6 @@ fn resolveVariantsEarly(ctx: *SemContext, decl: Sexp) Error!void {
 /// that needs its own value.
 pub fn ensureCtSig(ctx: *SemContext, id: SymbolId) Error!bool {
     const f = ctx.ct.funs.getPtr(id) orelse return false;
-    // Asked for from a method's signature or body, it is under no bound of
-    // that method.
-    const method_bounds = ctx.method_bounds;
-    defer ctx.method_bounds = method_bounds;
-    ctx.method_bounds = &.{};
     switch (f.sig) {
         .done => return f.sig_ok,
         .open => {
@@ -1847,10 +1910,6 @@ pub fn ensureCtSig(ctx: *SemContext, id: SymbolId) Error!bool {
 /// time (`cteval.checkBody`). False when it cannot be run.
 pub fn ensureCtFun(ctx: *SemContext, id: SymbolId) Error!bool {
     const f = ctx.ct.funs.getPtr(id) orelse return false;
-    // As in `ensureCtSig`.
-    const method_bounds = ctx.method_bounds;
-    defer ctx.method_bounds = method_bounds;
-    ctx.method_bounds = &.{};
     switch (f.body) {
         .done => return f.ok,
         .open => {
@@ -1918,6 +1977,25 @@ fn checkUseNames(ctx: *SemContext) Error!void {
     }
 }
 
+/// The entry of parameter `name` in the brackets that open at `open`, as
+/// written (`T: Copy`); null where they have none, or are not brackets.
+fn bracketEntry(src: []const u8, open: usize, name: []const u8) ?[]const u8 {
+    if (open >= src.len or src[open] != '[') return null;
+    var i = open + 1;
+    while (i < src.len) {
+        while (i < src.len and src[i] == ' ') i += 1;
+        const word = for (src[i..], i..) |c, j| {
+            if (!std.ascii.isAlphanumeric(c) and c != '_') break src[i..j];
+        } else return null;
+        const end = sema.boundsEntryEnd(src, @intCast(i), word) orelse return null;
+        if (std.mem.eql(u8, word, name)) return src[i..end];
+        i = std.mem.findScalarPos(u8, src, end, ',') orelse return null;
+        if (std.mem.trim(u8, src[end..i], " \t").len > 0) return null;
+        i += 1;
+    }
+    return null;
+}
+
 /// Why each method declared outside a body names no type it can join
 /// (`Parser.attachMethods` attached every one that does): a method is a
 /// member of an `obj` or `enum` of its own module, named with the
@@ -1968,12 +2046,16 @@ fn checkDetachedMethods(ctx: *SemContext, tree: Sexp) Error!void {
             continue;
         }
         var names: std.ArrayList(u8) = .empty;
+        // As written, each with the bounds the method gives it.
+        var given: std.ArrayList(u8) = .empty;
         for (tparams.items(), 0..) |tp, i| {
-            if (i > 0) try names.appendSlice(ctx.arena.allocator(), ", ");
-            try names.appendSlice(ctx.arena.allocator(), sema.paramName(src, tp) orelse "_");
+            const pname = sema.paramName(src, tp) orelse "_";
+            for ([_]*std.ArrayList(u8){ &names, &given }) |out| if (i > 0) try out.appendSlice(ctx.arena.allocator(), ", ");
+            try names.appendSlice(ctx.arena.allocator(), pname);
+            try given.appendSlice(ctx.arena.allocator(), bracketEntry(src, sema.srcPos(owner, 0) + tname.len, pname) orelse pname);
         }
         const params = names.items;
-        try ctx.errAt(owner, "write `{s} {s}[{s}].{s}`: a method names its type's parameters as `{s} {s}[{s}]` declares them", .{ kw, tname, params, name, keyword, tname, params });
+        try ctx.errAt(owner, "write `{s} {s}[{s}].{s}`: a method names its type's parameters as `{s} {s}[{s}]` declares them", .{ kw, tname, given.items, name, keyword, tname, params });
     }
 }
 
@@ -2301,12 +2383,7 @@ pub fn checkDeclarations(ctx: *SemContext) Error!void {
 fn meetsBounds(ctx: *SemContext, c: DeferredCheck.Asked) Error!bool {
     const pn = ctx.types.get(c.ty).parameterized_nominal;
     if (sema.symbolAt(ctx, pn.sym).type_params == null) return true;
-    const met = blk: {
-        const widened = try sema.rewiden(ctx, c.widened);
-        defer sema.restoreOwnerBounds(ctx, widened);
-        break :blk try sema.checkBounds(ctx, sema.paramRefs(ctx, pn.sym), pn.args, c.pos, .{ .type = c.ty });
-    };
-    // Past the bounds a method adds, which its type's namers do not have.
+    const met = try sema.checkBounds(ctx, sema.paramRefs(ctx, pn.sym), pn.args, c.pos, .{ .type = c.ty });
     if (!met) try impliedFixpoint(ctx);
     return met;
 }
@@ -2315,7 +2392,7 @@ fn meetsBounds(ctx: *SemContext, c: DeferredCheck.Asked) Error!bool {
 pub const DeferredCheck = union(enum) {
     /// `[N]T` spelled at `at`, with `T` spelled at `node`; `ty` is the
     /// array type, when its size is still to be checked.
-    array: struct { node: Sexp, elem: TypeId, at: Sexp, ty: ?TypeId, bounds: []const sema.OwnerBound },
+    array: struct { node: Sexp, elem: TypeId, at: Sexp, ty: ?TypeId },
     /// `List[T]`, `^T`, `Cell[T]`, or `Signal[T]` spelled at `pos`.
     builtin: struct { pos: u32, sym: SymbolId, args: []const TypeId },
     /// An instance of a generic type the program declares, spelled at
@@ -2323,23 +2400,20 @@ pub const DeferredCheck = union(enum) {
     instance_stacking: struct { pos: u32, ty: TypeId },
     /// A generic instance spelled at `pos` inside a generic declaration
     /// while declarations are resolved: its arguments meet its bounds by
-    /// the declaration's, asked once every implied bound is known, under
-    /// the bounds a method there adds (`widened`; `TypeResolver.instanceOf`).
+    /// the declaration's, or those of a method under bounds of its own,
+    /// asked once every implied bound is known (`TypeResolver.instanceOf`).
     bounds: Asked,
     /// `*fun(...) -> R`, with the function type spelled at `node`.
     /// A type spelled at `node` that stands at `home`, where a value
     /// holding a Cell may not (`sema.misplaced`).
     cell_home: struct { node: Sexp, ty: TypeId, home: sema.Home },
 
-    const Asked = struct { pos: u32, ty: TypeId, widened: []const sema.WidenedBound };
+    const Asked = struct { pos: u32, ty: TypeId };
 };
 
 fn runCheck(ctx: *SemContext, check: DeferredCheck) Error!void {
     switch (check) {
         .array => |c| {
-            const prev = ctx.method_bounds;
-            defer ctx.method_bounds = prev;
-            ctx.method_bounds = c.bounds;
             if (c.ty) |ty| if (!try sema.checkArrayBytes(ctx, ctx.startOf(c.at), ty)) return;
             // `[N]T` in a generic type: every instance must supply plain
             // data for the parameters the element holds.
@@ -4449,12 +4523,19 @@ pub const TypeResolver = struct {
             try self.ctx.err(mpos, "`{s}.{s}` is a method the compiler implements on `{s}`; the prelude declares only methods `{s}` does not have", .{ o.shown(), mname, o.shown(), o.shown() });
             return;
         };
-        // A method under bounds on its type's parameters
-        // (`SemContext.owner_bounds`) names types its bounds allow.
-        const owner_bounds = self.ctx.owner_bounds.get(mpos) orelse &.{};
-        const widened = try sema.widenOwnerBounds(self.ctx, self.ctx.symbols.items[nominal_sym].type_params orelse &.{}, owner_bounds);
+        // A method under bounds on its type's parameters is resolved over
+        // its own (`sema.OwnerMethod`), which allow what its bounds do.
+        const own = self.ctx.owner_methods.get(mpos);
+        const outer = self.nominal;
+        if (own) |o| {
+            const tparams = self.ctx.symbols.items[nominal_sym].type_params.?;
+            for (o.params, tparams, 0..) |p, t, i| {
+                self.ctx.symbols.items[p].ty = self.ctx.symbols.items[t].ty;
+                try self.ctx.implications.append(self.ctx.allocator, .{ .param = p, .generic = self.ctx.ref(nominal_sym), .index = @intCast(i) });
+            }
+            self.nominal = try sema.methodContext(self.ctx, nominal_sym, mpos);
+        }
         const fn_ty = try self.resolveFunction(node, nominal_sym);
-        sema.restoreOwnerBounds(self.ctx, widened);
         const marked = rig.markerOf(node) == .@"inline";
         if (marked) try self.ctx.inline_decls.put(self.ctx.allocator, mpos, node);
         const params = ir.get(node, .params);
@@ -4471,6 +4552,7 @@ pub const TypeResolver = struct {
             self.classifySelf(fn_ty)
         else
             .none;
+        self.nominal = outer;
         const is_constant = node.isKind(.fun) and params == .nil and ir.get(node, .tparams) == .nil;
         if (is_constant) try self.ctx.constant_names.put(self.ctx.allocator, mname, {});
         try fields.append(self.ctx.allocator, .{
@@ -4479,13 +4561,16 @@ pub const TypeResolver = struct {
             .decl_pos = mpos,
             .is_method = true,
             .is_constant = is_constant,
-            .owner_bounds = owner_bounds,
+            .owner_bounds = if (own) |o| o.bounds else &.{},
+            .own_params = if (own) |o| o.params else &.{},
             .is_pub = is_pub,
             .outside = (node.isKind(.fun) or node.isKind(.sub)) and ir.get(node, .outside) != .nil,
             .inline_marked = marked,
             .self_mode = self_mode,
         });
-        try self.methodParams(&fields.items[fields.items.len - 1], params);
+        const f = &fields.items[fields.items.len - 1];
+        f.ty = fn_ty;
+        try self.methodParams(f, params);
     }
 
     /// Reject method `node` when it is named `drop` and takes only self: it
@@ -4839,7 +4924,7 @@ pub const TypeResolver = struct {
                         // large is poison.
                         const ready = self.ctx.contents_ready;
                         if (ready and !try sema.checkArrayBytes(self.ctx, self.ctx.startOf(sexp), ty)) return t.invalid_id;
-                        try self.checkWhenResolved(.{ .array = .{ .node = elem_node, .elem = elem, .at = sexp, .ty = if (ready) null else ty, .bounds = self.ctx.method_bounds } });
+                        try self.checkWhenResolved(.{ .array = .{ .node = elem_node, .elem = elem, .at = sexp, .ty = if (ready) null else ty } });
                         return ty;
                     },
                     .fun_type => {
@@ -5475,7 +5560,7 @@ pub const TypeResolver = struct {
             if (sym.type_params) |tps| {
                 try self.implyBounds(gref, tps, inst.args);
                 if (!self.ctx.contents_ready) {
-                    try self.ctx.deferred_checks.append(self.ctx.allocator, .{ .bounds = .{ .pos = pos, .ty = ty, .widened = try sema.snapshotWidened(self.ctx) } });
+                    try self.ctx.deferred_checks.append(self.ctx.allocator, .{ .bounds = .{ .pos = pos, .ty = ty } });
                 } else _ = try sema.checkBounds(self.ctx, sema.paramRefs(self.ctx, gref), inst.args, pos, .{ .type = ty });
             }
             _ = try self.ctx.addUse(ty, self.body, pos);

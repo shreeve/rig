@@ -1586,11 +1586,14 @@ pub fn meetsOwnerBounds(self: *Checker, m: Field, owner: sema.Symbol, module: ?u
     for (args, 0..) |arg, i| try inst_text.print(a, "{s}{s}", .{ if (i > 0) ", " else "", try self.tyName(arg) });
     try inst_text.print(a, "].{s}", .{m.name});
     const inst = inst_text.items;
-    for (m.owner_bounds) |b| {
+    for (try goneOnBounds(self, m, module)) |b| {
         if (b.param >= tparams.len) continue;
         const arg = args[b.param];
         const pname = home.symbols.items[tparams[b.param]].name;
         const shown = try self.tyName(arg);
+        // In `if $plain(T)` a `T` has what a plain value has.
+        const narrowed = try sema.copiesNarrowed(self.ctx, arg, pos, a);
+        if (narrowed and b.user_apis.len == 0 and sema.plainApis().supersetOf(sema.implied(b.apis))) continue;
         // A type parameter not checked by its bounds, which each
         // instance decides; a generic declaration's is checked by its
         // bounds, below.
@@ -1603,7 +1606,7 @@ pub fn meetsOwnerBounds(self: *Checker, m: Field, owner: sema.Symbol, module: ?u
             try self.err(pos, "`{s}` needs `{s}`, and `{s}` has no bound: a call reaches a method under a bound only where the bounds of its type's arguments give it; write `[{s}: {s}]`", .{ inst, needed, psym.name, psym.name, needed[std.mem.find(u8, needed, ": ").? + 2 ..] });
             return false;
         }
-        const unmet = (try sema.ownerBoundUnmet(self.ctx, b, arg)) orelse continue;
+        const unmet = (try sema.ownerBoundUnmet(self.ctx, b, arg, narrowed)) orelse continue;
         if (unmet == .user) {
             const u = unmet.user;
             const uname = try sema.apiName(self.ctx, u);
@@ -1620,9 +1623,34 @@ pub fn meetsOwnerBounds(self: *Checker, m: Field, owner: sema.Symbol, module: ?u
         } else try self.err(pos, "`{s}` needs `{s}: {s}`, and `{s}` {s}{s}", .{ inst, pname, @tagName(api), shown, sema.cannotDo(api), try sema.lackDetail(self.ctx, a, arg, api, lack) });
         return false;
     }
-    const ws = (try sema.ownerWitnesses(self.ctx, m.owner_bounds, args)) orelse return false;
-    if (ws.len > 0) if (self.expect.current_call) |call| try self.ctx.record(.owner_witnesses, call, .{ .witnesses = ws, .bounds = m.owner_bounds, .args = args, .self_arg = self_arg });
+    const ws = (try sema.argWitnesses(self.ctx, home, m.own_params, args)) orelse return false;
+    if (self.expect.current_call) |call| {
+        const params = try a.alloc(sema.SymbolRef, m.own_params.len);
+        for (m.own_params, params) |p, *out| out.* = home.ref(p);
+        try self.ctx.record(.owner_witnesses, call, .{ .params = params, .args = args, .witnesses = ws, .self_arg = self_arg });
+    }
     return true;
+}
+
+/// The bounds a call of method `m` is checked against: the ones it
+/// declares, and each its body was reported for not stating, with which
+/// the check goes on as though written (`sema.reportStatedBound`).
+fn goneOnBounds(self: *Checker, m: Field, module: ?u32) Error![]const sema.OwnerBound {
+    if (module != null) return m.owner_bounds;
+    const a = self.ctx.arena.allocator();
+    var out: std.ArrayList(sema.OwnerBound) = .empty;
+    for (m.own_params, 0..) |p, i| {
+        if (!self.ctx.stated_errors.contains(p)) continue;
+        if (out.items.len == 0) try out.appendSlice(a, m.owner_bounds);
+        const apis = self.ctx.symbols.items[p].apis;
+        for (out.items) |*b| {
+            if (b.param == i) {
+                b.apis = b.apis.unionWith(apis);
+                break;
+            }
+        } else try out.append(a, .{ .param = @intCast(i), .apis = apis });
+    }
+    return if (out.items.len > 0) out.items else m.owner_bounds;
 }
 
 /// The one diagnostic of a form that writes copies of a value it

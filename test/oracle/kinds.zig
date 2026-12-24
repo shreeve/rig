@@ -58,7 +58,7 @@ pub const Kinds = struct {
     /// but rejected. Null where what it holds could not be read.
     fn holdsUncopied(self: *Kinds, held: Held) ?bool {
         for (held.out.items) |v| {
-            const bounds = v.bounds(self.ctx);
+            const bounds = self.boundsOfVar(v);
             if (bounds.count() > 0 and !bounds.contains(.Copy)) return true;
         }
         return if (held.unread == null) false else null;
@@ -75,6 +75,9 @@ pub const Kinds = struct {
     /// the body for; each instance is checked against what the body
     /// does with it.
     generic: bool = false,
+    /// In a generic body, what the types its declaration names ask of its
+    /// type parameters (`Lowerer.askedBounds`).
+    asked: std.AutoHashMapUnmanaged(sema.SymbolId, sema.Apis) = .empty,
     /// A generic body checked as at an instance whose types may hold
     /// views (`Lowerer.strict`).
     strict: bool = false,
@@ -181,7 +184,7 @@ pub const Kinds = struct {
         const narrowed = try self.allNarrowed(ty);
         if (self.generic and !narrowed) switch (ctx.types.get(ty)) {
             .type_var => |sym| {
-                const bounds = sema.implied(sema.symbolAt(ctx, sym).apis);
+                const bounds = self.boundsOf(sym);
                 if (bounds.count() > 0) {
                     const copy = bounds.contains(.Copy);
                     // An associated type's value views its base only at
@@ -211,7 +214,7 @@ pub const Kinds = struct {
         // holds an `E` or nothing, so a bare use of it is a use of an `E`
         // (SPEC "Generic bodies").
         const by_bounds: ?Kind = if (self.generic and !narrowed) switch (ctx.types.get(ty)) {
-            .optional => |inner| if (boundedVar(ctx, inner)) (try self.of(inner)).kind else null,
+            .optional => |inner| if (self.boundedVar(inner)) (try self.of(inner)).kind else null,
             else => null,
         } else null;
         // Read from the declared fields too: a value the compiler takes
@@ -253,16 +256,89 @@ pub const Kinds = struct {
         };
         return info;
     }
+
+    /// Whether `ty` is a type parameter with bounds, or an optional of
+    /// one, which its bounds classify (SPEC "Generic bodies").
+    fn boundedVar(self: *Kinds, ty: TypeId) bool {
+        return switch (self.ctx.types.get(ty)) {
+            .type_var => |sym| self.boundsOf(sym).count() > 0,
+            .optional => |inner| self.boundedVar(inner),
+            else => false,
+        };
+    }
+
+    /// The built-in bounds of type parameter `ref`, in the body: those it
+    /// states and those the types its declaration names ask (`asked`).
+    pub fn boundsOf(self: *const Kinds, ref: sema.SymbolRef) sema.Apis {
+        const stated = statedBounds(self.ctx, ref);
+        if (!self.ctx.owns(ref)) return stated;
+        return stated.unionWith(self.asked.get(ref.sym) orelse .empty);
+    }
+
+    /// The bounds of what `Held` found: a type parameter's (`boundsOf`), or
+    /// those stated of an associated type.
+    pub fn boundsOfVar(self: *const Kinds, v: Held.Var) sema.Apis {
+        return if (v.path.len == 0) self.boundsOf(v.root) else v.bounds(self.ctx);
+    }
 };
 
-/// Whether `ty` is a type parameter with bounds, or an optional of one,
-/// which its bounds classify (SPEC "Generic bodies").
-fn boundedVar(ctx: *const SemContext, ty: TypeId) bool {
-    return switch (ctx.types.get(ty)) {
-        .type_var => |sym| sema.implied(sema.symbolAt(ctx, sym).apis).count() > 0,
-        .optional => |inner| boundedVar(ctx, inner),
-        else => false,
-    };
+/// The built-in bounds type parameter `ref` states: those written, and
+/// those the APIs written build on (`api Small: Copy`).
+pub fn statedBounds(ctx: *const SemContext, ref: sema.SymbolRef) sema.Apis {
+    const sym = sema.symbolAt(ctx, ref);
+    const home = sema.homeOf(ctx, ref);
+    var out = sym.apis;
+    for (sym.user_apis) |u| apiNames(home, u, &out, 0);
+    return sema.implied(out);
+}
+
+const SeenParams = std.AutoHashMapUnmanaged(struct { sema.SymbolRef, usize }, void);
+
+/// The built-in bounds the types `tys` ask of type parameter `param`
+/// (SPEC "Implied bounds"): those of each parameter of a generic type it
+/// fills, stated or asked in turn by that type's own fields. A `Signal`
+/// asks nothing, and an API of a program's own is never implied.
+pub fn askedBy(a: std.mem.Allocator, ctx: *const SemContext, tys: []const TypeId, param: sema.SymbolRef) std.mem.Allocator.Error!sema.Apis {
+    var seen: SeenParams = .empty;
+    defer seen.deinit(a);
+    var out: sema.Apis = .empty;
+    for (tys) |ty| try askedIn(a, ctx, ty, param, &out, &seen);
+    return sema.implied(out);
+}
+
+/// The built-in bounds the fields of generic type `of` ask of its
+/// parameter `i`.
+pub fn askedByFields(a: std.mem.Allocator, ctx: *const SemContext, of: sema.SymbolRef, i: usize) std.mem.Allocator.Error!sema.Apis {
+    var seen: SeenParams = .empty;
+    defer seen.deinit(a);
+    var out: sema.Apis = .empty;
+    try askedOfParam(a, ctx, of, i, &out, &seen);
+    return sema.implied(out);
+}
+
+fn askedOfParam(a: std.mem.Allocator, ctx: *const SemContext, of: sema.SymbolRef, i: usize, out: *sema.Apis, seen: *SeenParams) std.mem.Allocator.Error!void {
+    if (of == ctx.builtins.signal or (try seen.getOrPut(a, .{ of, i })).found_existing) return;
+    const home = sema.homeOf(ctx, of);
+    const sym = home.symbols.items[of.sym];
+    const params = sym.type_params orelse return;
+    if (i >= params.len) return;
+    out.setUnion(home.symbols.items[params[i]].apis);
+    for (sym.fields orelse &.{}) |*f| {
+        for (sema.dataFields(f)) |d| try askedIn(a, home, d.ty, home.ref(params[i]), out, seen);
+    }
+}
+
+fn askedIn(a: std.mem.Allocator, ctx: *const SemContext, ty: TypeId, param: sema.SymbolRef, out: *sema.Apis, seen: *SeenParams) std.mem.Allocator.Error!void {
+    if (!ctx.typeInfo(ty).has_type_var) return;
+    switch (ctx.types.get(ty)) {
+        .parameterized_nominal => |pn| for (pn.args, 0..) |arg, i| switch (ctx.types.get(arg)) {
+            .type_var => |p| if (p == param) try askedOfParam(a, ctx, pn.sym, i, out, seen),
+            else => {},
+        },
+        else => {},
+    }
+    var parts = sema.typeChildren(ctx, ty);
+    while (parts.next()) |part| try askedIn(a, ctx, part, param, out, seen);
 }
 
 /// A closure, a function value, or a view of one (Core §7). A stack
