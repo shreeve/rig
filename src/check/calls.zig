@@ -207,7 +207,7 @@ pub fn noteReadOnly(self: *Checker, member: Sexp, f: Field, owner: sema.Symbol, 
     if (member == .nil or !f.read_only) return;
     const m = module orelse return;
     if (m == self.ctx.module_id) return;
-    const foreign = self.ctx.foreign_semas.get(m) orelse return;
+    const foreign = sema.moduleAt(self.ctx, m) orelse return;
     // An imported type is named as checkVisible names it.
     const owner_name = try qualifiedOwner(self, foreign, owner);
     try self.ctx.record(.read_only_fields, member, .{ .field = f.name, .owner = owner_name, .module = foreign.name });
@@ -334,7 +334,7 @@ inline fn mayNameMaker(name: []const u8) bool {
 fn makerSpelled(self: *Checker, owner: sema.Symbol, name: []const u8, module: ?u32, pos: u32) Error!void {
     if (self.ctx.is_std) return;
     const m = module orelse return;
-    const foreign = self.ctx.foreign_semas.get(m) orelse return;
+    const foreign = sema.moduleAt(self.ctx, m) orelse return;
     if (!foreign.is_std) return;
     // A generic type of another module is named as this one spells it,
     // `shared.Map`: the type's own name is the last part.
@@ -373,7 +373,7 @@ pub fn checkVisible(self: *Checker, f: Field, owner: sema.Symbol, module: ?u32, 
     if (f.is_pub or f.is_variant) return;
     const m = module orelse return;
     if (m == self.ctx.module_id) return;
-    const foreign = self.ctx.foreign_semas.get(m) orelse return;
+    const foreign = sema.moduleAt(self.ctx, m) orelse return;
     const tname = try qualifiedOwner(self, foreign, owner);
     if (f.is_method) {
         const types = foreign.types;
@@ -1494,10 +1494,9 @@ pub fn foreignSymbol(self: *Checker, module_sym: SymbolId, name: []const u8, pos
         try self.err(pos, "module `{s}` was not loaded", .{module_name});
         return null;
     };
-    if (self.ctx.foreign_semas.get(origin) == null) return null;
+    const foreign = sema.otherModule(self.ctx, origin) orelse return null;
     var used = name;
     const found = if (self.ctx.foreignMemberAsWritten(module_sym, name)) |f| asForeign(f) else found: {
-        const foreign = self.ctx.foreign_semas.get(origin).?;
         const hint = try sema.stdMemberHint(self.ctx, foreign, name, module_name);
         // A member std renamed exactly is read as its new name.
         if (self.ctx.renamedMember(module_sym, name)) |r| {
@@ -3139,7 +3138,7 @@ pub fn trailingParam(self: *Checker, args: []const Sexp, params: []const TypeId,
 /// declared in module `module` (null for this one), given `args` after
 /// self. False after a diagnostic.
 pub fn stdArgChecks(self: *Checker, module: ?u32, owner: []const u8, method: []const u8, args: []const Sexp, pos: u32) Error!bool {
-    const home = if (module) |m| self.ctx.foreign_semas.get(m) orelse self.ctx else self.ctx;
+    const home = if (module) |m| sema.moduleAt(self.ctx, m) orelse self.ctx else self.ctx;
     // A spread's fields are field reads, which these checks of written
     // arguments read nothing of; `checkArgs` checks the spread
     // (docs/design/options.md, section 4).
@@ -3402,7 +3401,7 @@ pub fn checkCalendarAdd(self: *Checker, method: []const u8, args: []const Sexp) 
 /// `checkArgs` has given them: an increment is an `Int`, not an
 /// optional nor `none`, which the declared `Int?` lets through.
 pub fn stdArgTypes(self: *Checker, module: ?u32, owner: []const u8, method: []const u8, args: []const Sexp) Error!void {
-    const home = if (module) |m| self.ctx.foreign_semas.get(m) orelse self.ctx else self.ctx;
+    const home = if (module) |m| sema.moduleAt(self.ctx, m) orelse self.ctx else self.ctx;
     switch (sema.stdArgCheck(home, owner, method) orelse return) {
         .calendar_add, .maker_takes_one, .aad => {},
         .unit_increment, .clock_increment, .day_increment, .timestamp_increment => for (args) |a| {
@@ -5017,7 +5016,7 @@ pub fn everyFieldDefaulted(fields: []const Field) bool {
 /// `file.File`).
 pub fn checkConstructible(self: *Checker, sym: sema.Symbol, fields: []const Field, module: ?u32, pos: u32, empty: bool) Error!void {
     const m = module orelse return;
-    const foreign = self.ctx.foreign_semas.get(m) orelse return;
+    const foreign = sema.moduleAt(self.ctx, m) orelse return;
     if (foreign.is_std and self.ctx.is_std) return;
     var private: std.ArrayList(u8) = .empty;
     defer private.deinit(self.ctx.allocator);
@@ -5540,7 +5539,7 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
     }
     if (!try stdArgChecks(self, resolved.module, resolved.owner, method, args, pos)) return skipCall(self, args);
     var info = methodParams(resolved.field, true, resolved.source);
-    const home_ctx = if (resolved.module) |m| self.ctx.foreign_semas.get(m) orelse self.ctx else self.ctx;
+    const home_ctx = if (resolved.module) |m| sema.moduleAt(self.ctx, m) orelse self.ctx else self.ctx;
     info.zoneless = sema.duration.zoneless(home_ctx, resolved.owner, method);
     info.datetime = home_ctx.is_std and std.mem.eql(u8, home_ctx.name, "std.datetime");
     // The type's parameters are bound by the object self

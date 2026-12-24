@@ -2507,6 +2507,31 @@ pub fn moduleCtx(ctx: *const SemContext, module: ?u32) *const SemContext {
     return if (module) |m| ctx.foreign_semas.get(m).? else ctx;
 }
 
+/// Another module of the program, by its id. Each module is in the one map
+/// before any that uses it is checked, so it is always found. Were it not,
+/// some of those that ask would leave a check out, or give a type nothing
+/// explains, so it is an error in every build (`undecided`).
+/// 0 is no module: where it stands for this one, the caller answers
+/// first; for no body, `bodyHome` does.
+pub fn otherModule(ctx: *const SemContext, id: u32) ?*SemContext {
+    if (ctx.foreign_semas.get(id)) |m| return m;
+    undecided(ctx, .{ .place = "otherModule", .ty = ctx.types.invalid_id, .of = .module });
+    return null;
+}
+
+/// Module `id` of the program, `ctx` itself or another (`otherModule`).
+pub fn moduleAt(ctx: *const SemContext, id: u32) ?*const SemContext {
+    return if (id == ctx.module_id) ctx else otherModule(ctx, id);
+}
+
+/// The module that holds the body of `fun`; null for a reach of no body
+/// (`BodyReach.erase`, `BodyReach.own`), which names module 0. A module
+/// checked alone has that id itself.
+pub fn bodyHome(ctx: *const SemContext, fun: FnRef) ?*const SemContext {
+    if (fun.module == 0 and ctx.module_id != 0) return null;
+    return moduleAt(ctx, fun.module);
+}
+
 /// The symbol `ref` names, in this module or another.
 pub fn symbolAt(ctx: *const SemContext, ref: SymbolRef) *const Symbol {
     return &homeOf(ctx, ref).symbols.items[ref.sym];
@@ -8425,8 +8450,8 @@ pub const SemContext = struct {
     pub fn recordBodyReach(self: *SemContext, r: BodyReach) !bool {
         self.stillExpanding();
         if (r.erase == null and !r.own) {
-            const home: *const SemContext = if (r.fun.module == self.module_id) self else self.foreign_semas.get(r.fun.module) orelse self;
-            if (home.module_id == r.fun.module and home.owner_methods.contains(r.fun.pos)) {
+            const home = bodyHome(self, r.fun);
+            if (home != null and home.?.owner_methods.contains(r.fun.pos)) {
                 if (misbound(self, r.fun, r.params)) {
                     try reportMisbound(self, r.method, r.site);
                     return false;
@@ -9209,8 +9234,9 @@ pub const LostAnswer = struct {
     place: []const u8,
     ty: TypeId,
     /// `undecided`: what argument `ty` gives this associated type, what `ty`
-    /// holds, or what declares it. An error in every build.
-    of: ?union(enum) { assoc: SymbolRef, parts, decl } = null,
+    /// holds, what declares it, or, of no type, a module of the program
+    /// (`otherModule`). An error in every build.
+    of: ?union(enum) { assoc: SymbolRef, parts, decl, module } = null,
 };
 
 /// `place` asks what `ty` is or holds and finds nothing that says, which no
@@ -9261,6 +9287,7 @@ pub fn reportLost(ctx: *SemContext) std.mem.Allocator.Error!void {
     switch (of) {
         .parts => try reportParts(ctx, lost.ty),
         .decl => try ctx.err(0, "cannot find the declaration of a type of another module (`{s}`), so the program is not built; please report this", .{shown}),
+        .module => try ctx.err(0, "cannot find a module that this program uses, so the program is not built; please report this", .{}),
         .assoc => |assoc| {
             const home = homeOf(ctx, assoc);
             const item = home.symbols.items[assoc.sym].name;
@@ -9349,6 +9376,8 @@ fn reportUnresolved(ctx: *SemContext) std.mem.Allocator.Error!void {
 /// Debug and test builds only.
 fn checkTypedClean(ctx: *SemContext, tree: Sexp) std.mem.Allocator.Error!void {
     if (ctx.hasErrors() or ctx.failed_elsewhere) return;
+    // `reportLost` says why.
+    if (ctx.program_types.lost) |lost| if (lost.of != null) return;
     if (typedInvalid(ctx, tree)) |e| try ctx.errAt(e, "internal error: `{s}` is typed `invalid`, and no error says why", .{diag.textOf(ctx.source, ctx.span(e))});
 }
 
@@ -19278,7 +19307,7 @@ pub fn bodyParams(ctx: *const SemContext, owner: SymbolId, pos: ?u32) []const Sy
 /// has its own (`OwnerMethod`), and what its body asks of them would be
 /// asked of nothing where the type's stood in their place (`methodSubst`).
 fn misbound(ctx: *const SemContext, fun: FnRef, params: []const SymbolRef) bool {
-    const home: *const SemContext = if (fun.module == ctx.module_id) ctx else ctx.foreign_semas.get(fun.module) orelse return false;
+    const home = bodyHome(ctx, fun) orelse return false;
     const own = (home.owner_methods.get(fun.pos) orelse return false).params;
     if (params.len < own.len) return true;
     for (own, params[0..own.len]) |p, given| if (home.ref(p) != given) return true;
@@ -19317,7 +19346,7 @@ pub fn selfSubst(ctx: *SemContext, gref: SymbolRef) std.mem.Allocator.Error!Type
 /// it is under bounds (`OwnerMethod`).
 pub fn methodSubst(ctx: *SemContext, f: Field, module: ?u32, recv: TypeSubst) std.mem.Allocator.Error!TypeSubst {
     if (f.own_params.len == 0 or f.own_params.len != recv.args.len) return recv;
-    const home: *const SemContext = if (module) |m| ctx.foreign_semas.get(m) orelse return recv else ctx;
+    const home: *const SemContext = if (module) |m| moduleAt(ctx, m) orelse return recv else ctx;
     const params = try ctx.arena.allocator().alloc(SymbolRef, f.own_params.len);
     for (f.own_params, params) |p, *out| out.* = home.ref(p);
     return .{ .params = params, .args = recv.args };
@@ -22454,7 +22483,7 @@ test "a question about a type with no answer is answered the safe way, and is an
                 return error.TestUnexpectedResult;
             };
             types.lost = null;
-            try std.testing.expectEqualStrings(place, lost.place[0..std.mem.findScalar(u8, lost.place, ',') orelse lost.place.len]);
+            try std.testing.expectEqualStrings(place, lost.place[0 .. std.mem.findScalar(u8, lost.place, ',') orelse lost.place.len]);
             try std.testing.expect(safe);
         }
     };
@@ -22484,6 +22513,18 @@ test "a question about a type with no answer is answered the safe way, and is an
     try Stop.undeclared(ctx, "isCompound", !isCompound(ctx, nowhere));
     try Stop.undeclared(ctx, "namedNoneOf", namedNoneOf(ctx, nowhere) == null);
     try Stop.undeclared(ctx, "isDurationType", !isDurationType(ctx, nowhere));
+    // A module that is not there, whichever way it is asked for.
+    const gone = struct {
+        fn gone(c: *SemContext, asked_of: []const u8, answered: bool) !void {
+            errdefer std.debug.print("{s} does not stop at a module that is not there\n", .{asked_of});
+            return Stop.refused(c, "otherModule", "cannot find a module that this program uses", answered);
+        }
+    }.gone;
+    try gone(ctx, "otherModule", otherModule(ctx, 99) == null);
+    try gone(ctx, "moduleAt", moduleAt(ctx, 99) == null);
+    try gone(ctx, "bodyHome", bodyHome(ctx, .{ .module = 99, .pos = 0 }) == null);
+    try gone(ctx, "misbound", !misbound(ctx, .{ .module = 99, .pos = 0 }, &.{}));
+    try std.testing.expect(moduleAt(ctx, ctx.module_id) == ctx and t.lost == null);
     // A type argument, and what it gives an associated type, whose
     // `$plain` nothing recorded.
     const q = ctx.lookup(module_scope, "Q").?;
@@ -22578,6 +22619,41 @@ test "a question lost after a module's last report is reported with the next mod
     var second = try check(a, source, try p2.parseProgram(), .{ .types = &types, .module_id = 2, .modules = &modules });
     defer second.deinit();
     try std.testing.expect(second.hasErrors() and types.lost == null);
+}
+
+test "a use of a module that is not there stops the build, whatever it names" {
+    const a = std.testing.allocator;
+    var types: program.Types = try .init(a);
+    defer types.deinit(a);
+    const source = "pub obj P\n  x: Int\n\npub fun one() -> Int\n  1\n";
+    var p1 = parser.Parser.init(a, source);
+    defer p1.deinit();
+    var first = try check(a, source, try p1.parseProgram(), .{ .types = &types, .module_id = 1 });
+    defer first.deinit();
+    try std.testing.expect(!first.hasErrors());
+    var modules: ModuleMap = .empty;
+    defer modules.deinit(a);
+    try modules.ensureUnusedCapacity(a, 1);
+    modules.putAssumeCapacity(1, &first);
+    const imports: []const ImportEntry = &.{.{ .local_name = "one", .sema = &first, .module_id = 1 }};
+    for ([_][]const u8{
+        "use one\n\npub fun two() -> Int\n  one.one()\n",
+        "use one\n\npub sub two(p: ?one.P)\n  _ = p\n",
+    }) |uses| for ([_]bool{ true, false }) |there| {
+        modules.items.items[1] = if (there) &first else null;
+        var p2 = parser.Parser.init(a, uses);
+        defer p2.deinit();
+        var second = try check(a, uses, try p2.parseProgram(), .{ .types = &types, .module_id = 2, .modules = &modules, .imports = imports });
+        defer second.deinit();
+        // A reach of no body asks for no module.
+        try std.testing.expect(bodyHome(&second, .{ .module = 0, .pos = 0 }) == null and types.lost == null);
+        if (there) {
+            try std.testing.expect(!second.hasErrors());
+        } else {
+            try std.testing.expectEqual(1, second.diagnostics.items.len);
+            try std.testing.expectStringStartsWith(second.diagnostics.items[0].message, "cannot find a module that this program uses");
+        }
+    };
 }
 
 test "an associated type not found is an error in every build, in a generic body's types too" {

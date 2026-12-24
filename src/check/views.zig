@@ -1573,7 +1573,7 @@ pub fn isEmbedCall(self: *Checker, bytes: Sexp) bool {
 pub fn meetsOwnerBounds(self: *Checker, m: Field, owner: sema.Symbol, module: ?u32, args: []const TypeId, pos: u32, self_arg: bool) Error!bool {
     if (m.owner_bounds.len == 0) return true;
     const a = self.ctx.arena.allocator();
-    const home: *const SemContext = if (module) |id| self.ctx.foreign_semas.get(id) orelse self.ctx else self.ctx;
+    const home: *const SemContext = if (module) |id| sema.moduleAt(self.ctx, id) orelse self.ctx else self.ctx;
     const home_sym = owner;
     const tparams = home_sym.type_params orelse &.{};
     if (args.len < tparams.len) {

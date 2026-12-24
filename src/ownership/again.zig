@@ -499,7 +499,7 @@ pub fn checkReaches(self: *Checker) Error!void {
     defer reported.deinit(self.gpa);
     for (ctx.body_reaches.items) |reach| {
         if (reported.contains(reach.site)) continue;
-        const home: *const sema.SemContext = if (reach.fun.module == ctx.module_id) ctx else ctx.foreign_semas.get(reach.fun.module) orelse continue;
+        const home = sema.bodyHome(ctx, reach.fun) orelse continue;
         for (if (home == ctx) self.plain_reqs.items else home.plainReqs()) |r| {
             const body = r.again orelse continue;
             if (r.module_id != 0) continue;
@@ -550,7 +550,7 @@ pub fn assertAsked(self: *Checker) Error!void {
 /// a call of one with others besides makes the instance that binds all.
 fn isReach(ctx: *const sema.SemContext, inst: sema.FnInstance) bool {
     const fun = inst.body orelse return false;
-    const home: *const sema.SemContext = if (fun.module == ctx.module_id) ctx else ctx.foreign_semas.get(fun.module) orelse return false;
+    const home = sema.bodyHome(ctx, fun) orelse return false;
     const own = home.owner_methods.get(fun.pos) orelse return false;
     return inst.params.len == own.params.len;
 }
@@ -563,7 +563,7 @@ fn assertAskedOf(self: *Checker, params: []const sema.SymbolRef, subst: sema.Typ
     const ctx = self.sema;
     for (subst.args) |t| if (ctx.typeInfo(t).has_type_var or sema.containsPoison(ctx, t)) return;
     if (params.len == 0) return;
-    const home = if (fun) |f| (if (f.module == ctx.module_id) ctx else ctx.foreign_semas.get(f.module) orelse return) else sema.homeOf(ctx, params[params.len - 1]);
+    const home = if (fun) |f| sema.bodyHome(ctx, f) orelse return else sema.homeOf(ctx, params[params.len - 1]);
     for (if (home == ctx) self.plain_reqs.items else home.plainReqs()) |r| {
         const body = r.again orelse continue;
         if (r.module_id != 0 and r.module_id != home.module_id) continue;
