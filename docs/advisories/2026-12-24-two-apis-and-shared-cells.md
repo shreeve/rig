@@ -26,7 +26,8 @@ Where the two declare a method of one name, the compiler held the type's method
 against the API named first, and never against the other. A call through the
 other then relied on a promise nobody had checked. With the two APIs named on
 the header itself, `obj X: First + Second`, both were always checked, but for the
-questions about `$plain` (part 4).
+questions about `$plain` (part 4). It is the same where the type gets `Both` from an
+`add`, `add Int: Both`, or through another API, `api Top: Both`.
 
 ### 1. The method's result views more than the second API says
 
@@ -355,11 +356,13 @@ sanitizer, but this is no proof that a program is then safe: only 0.7.11 checks 
 - **A Cell that tasks share (part 3):** make its type a plain enum: `b` in place of
   `b()`, no type parameter, and an enum in place of an error set.
 - **An API built on two that each declare a method of one name (parts 1 and 2):** name
-  the two on the type's header in its place, `obj X: First + Second`. 0.7.10 then holds
-  against both what the method's result views, what the method keeps, how it takes its
-  values, whether it runs a closure once, and the types, and rejects one that does not
-  meet both. It does not do so for every question about `$plain`: follow the last point
-  too. Where a function needs an `X` as a `Both`, this can't be written: upgrade.
+  the two on the type's header, or on the `add`, in its place, `obj X: First + Second`.
+  The same goes for an API that builds on such a one: name what is under it. 0.7.10
+  then holds against both what the method's result views, what the method keeps, how
+  it takes its values, whether it runs a closure once, and the types, and rejects one
+  that does not meet both. It does not do so for every question about `$plain`: follow
+  the last point too. Where a function needs an `X` as a `Both`, this can't be
+  written: upgrade.
 - **Bounds (parts 4 and 5):** write a method's bounds in one order everywhere: in every API that
   declares it, in the type's own method, and in one an `add` gives. The same goes for
   the bounds on associated types.
