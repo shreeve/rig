@@ -251,6 +251,7 @@ pub fn checkExprStmt(self: *Checker, stmt: Sexp) Error!void {
             const shown = CallCheck.sourceText(self, stmt);
             return self.errAt(stmt, "this statement gives the results `{s}`, which own what they must release, and does not use them; bind each (`{s} = {s}`), or drop them now with `_ = {s}`", .{ try self.tyName(ty), try resultNames(self, parts.len), shown, shown });
         }
+        if (sema.losesError(self.ctx, ty)) return self.errAt(stmt, "this statement makes a `{s}`, whose error would be lost, and does not use it; name it (`t = ...`), and wait for it, `>t!`, or move it into a place that keeps it", .{try self.tyName(ty)});
         try self.errAt(stmt, "this statement makes a `{s}`, which owns what it must release, and does not use it; bind it (`x = ...`), drop it now with `_ = ...`, or move it into a place that keeps it", .{try self.tyName(ty)});
     }
 }

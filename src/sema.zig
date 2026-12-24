@@ -2949,6 +2949,11 @@ pub const Facts = struct {
     /// Variant pattern node -> what it tests of each payload field, in
     /// field order (`PayloadTest`).
     payload_tests: FastMap(NodeKey, []const PayloadTest) = .empty,
+    /// The type of each payload field a variant pattern gives no name, left
+    /// out or written `_`, in field order: for `_?` what the optional field
+    /// holds, and `type_invalid` for one it names or tests holds `none`.
+    /// Absent where it names each.
+    payload_unnamed: FastMap(NodeKey, []const TypeId) = .empty,
     /// Variant pattern node -> the value each payload field is tested
     /// against, in field order, `.nil` for a field it does not test
     /// so (`SemContext.payloadValues`).
@@ -4170,6 +4175,10 @@ fn writeFactValue(ctx: *const SemContext, a: std.mem.Allocator, w: *std.Io.Write
     }
     if (comptime std.mem.eql(u8, name, "types") or std.mem.eql(u8, name, "payload_fields") or std.mem.eql(u8, name, "string_nums") or std.mem.eql(u8, name, "splats") or std.mem.eql(u8, name, "const_makers"))
         return w.print(" {s}", .{try formatTypeIn(ctx, a, v)});
+    if (comptime std.mem.eql(u8, name, "payload_unnamed")) {
+        for (v) |ty| try w.print(" {s}", .{if (ty == type_invalid) "_" else try formatTypeIn(ctx, a, ty)});
+        return;
+    }
     if (comptime std.mem.eql(u8, name, "scopes")) return w.print(" scope {d}", .{v});
     if (comptime std.mem.eql(u8, name, "task_joins")) return w.writeAll(if (v) " values" else " nothing");
     switch (V) {
@@ -5413,6 +5422,11 @@ pub const Fact = union(enum) {
     frees: SymbolId,
     /// It is a task or a set of tasks that can fail (`losesError`).
     fails: SymbolId,
+    /// It is what a call that can fail gives (`Int!`), so a task that gives it
+    /// can fail. A second line: no type parameter is one (`fallibleArgsPass`),
+    /// so only a build with `RIG_SELF_CHECK_FALLIBLE` set to `all` meets it
+    /// (test/cli/fallible_args.sh).
+    fallible: SymbolId,
     /// It is plain data, so code only a `$plain` of it guards is compiled.
     compiled: SymbolId,
     /// It is not plain data, so the `else` of a `$plain` of it is compiled.
@@ -5436,9 +5450,14 @@ pub const BodyFailure = struct {
 
     pub const Note = struct { pos: u32, message: []const u8 };
 
-    /// The name that holds the task, and whether `<name` at the end of its
-    /// scope would throw it away.
-    pub const Lost = struct { name: []const u8, discard: bool };
+    /// The name that holds the task, where it loses it, at the end of its
+    /// scope, there on some paths only, or before that, at a value written over
+    /// it or an early way out, and whether `<name` there would throw it away.
+    pub const Lost = struct {
+        name: []const u8,
+        where: enum { end, some_paths, earlier },
+        discard: bool,
+    };
 };
 
 /// A generic body some instance may break a rule of (`BodyAgain`), by its
@@ -8252,6 +8271,12 @@ pub const SemContext = struct {
     /// Whether alternatives `pattern` bind names (`armPayloadBindings`).
     pub fn altsBind(self: *const SemContext, pattern: Sexp) bool {
         return pattern.isKind(.alt_pattern) and self.armPayloadBindings(pattern).len > 0;
+    }
+
+    /// The type of each payload field of the variant `pattern` it gives no
+    /// name (`Facts.payload_unnamed`).
+    pub fn payloadUnnamed(self: *const SemContext, pattern: Sexp) []const TypeId {
+        return self.facts.payload_unnamed.get(nodeKey(pattern) orelse return &.{}) orelse &.{};
     }
 
     /// The test of each payload field of the variant `pattern`

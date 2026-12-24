@@ -147,7 +147,9 @@ test "sets drop cancels", seeds: 20, '''
   fun run(early: Bool) -> Int!
     ts = Tasks[Int!]()
     !ts.add(slow()&)
-    return 0 if early
+    if early
+      <ts
+      return 0
     xs = >ts!
     xs.len
 

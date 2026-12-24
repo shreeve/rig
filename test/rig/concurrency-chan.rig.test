@@ -1058,7 +1058,9 @@ test "chan select end before and after", seeds: 20, timeout: 10, "25 7"
   b = 0
   match task.select(done: ?u.on_end(), late: time.after(10))!
     .done => b = >u!
-    .late => print("late")
+    .late =>
+      <u
+      print("late")
   print(a, b)
 
 test "chan select end never", seeds: 20, timeout: 10, "late -1"
@@ -1098,7 +1100,9 @@ test "chan select end of a failing task", seeds: 20, timeout: 10, '''
     t = half(x)&
     match task.select(done: ?t.on_end(), late: time.after(1))!
       .done => >t!
-      .late => -2
+      .late =>
+        <t
+        -2
 
   print(pick(4) catch -1)
   x = pick(3) catch |e|

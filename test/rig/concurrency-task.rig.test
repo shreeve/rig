@@ -1798,6 +1798,8 @@ test "task in a generic body read where it stands", '''
     if !xs.pop() as t
       if !m.remove(1) as u
         print("waited for", >t catch 0, >u catch 0)
+      else
+        <t
     if <p.o as t
       a = <p.a
       print("waited for", >t catch 0, >a catch 0)
@@ -1909,6 +1911,1704 @@ test "task in a generic body that loses no error", '''
     !s.push(half(4)&)
     if !s.pop() as p
       print("popped", >p catch 0)
+
+fail "task fallible lost on some paths", "12:3: the task `y1` can fail, and some path drops it where its scope ends without waiting", "14:12: `y1` is waited for here, but not on every path", "18:3: the task `y2` can fail, and some path drops it where its scope ends without waiting", "21:17: `y2` is waited for here, but not on every path", "24:3: the task `y3` can fail, and some path drops it where its scope ends without waiting", "26:6: `y3` is waited for here, but not on every path", "33:3: the task `y4` can fail, and some path drops it where its scope ends without waiting", "36:14: `y4` is waited for here, but not on every path", "41:3: the task `y5` can fail, and some path drops it where its scope ends without waiting", "46:14: `y5` is waited for here, but not on every path", "53:5: the task `y6` can fail, and some path drops it where its scope ends without waiting", "55:14: `y6` is waited for here, but not on every path", "60:7: the task `y7` can fail, and some path drops it where its scope ends without waiting", "62:14: `y7` is waited for here, but not on every path", "65:3: the task `y8` can fail, and some path drops it where its scope ends without waiting", "66:21: `y8` is waited for here, but not on every path", "69:3: the task `y9` can fail, and some path drops it where its scope ends without waiting", "70:20: `y9` is waited for here, but not on every path", "73:3: the task `y10` can fail, and some path drops it where its scope ends without waiting", "74:16: `y10` is waited for here, but not on every path", "77:3: the task `y11` can fail, and some path drops it where its scope ends without waiting", "79:12: `y11` is waited for here, but not on every path", "85:3: the task `y12` can fail, and some path drops it where its scope ends without waiting", "87:12: `y12` is waited for here, but not on every path", "92:3: the task `y13` can fail, and some path drops it where its scope ends without waiting", "95:14: `y13` is moved here, but not on every path", "99:3: the task `y14` can fail, and some path drops it where its scope ends without waiting", "101:6: `y14` is dropped here, but not on every path", "104:17: the task `y15` can fail, and some path drops it where its scope ends without waiting", "106:12: `y15` is waited for here, but not on every path", "109:3: the tasks of `y16` can fail, and some path drops them where its scope ends without waiting", "112:13: `y16` is waited for here, but not on every path", "116:5: the task `y17` can fail, and some path drops it where its scope ends without waiting", "118:14: `y17` is waited for here, but not on every path", "123:3: the task `y18` can fail, and some path drops it where its scope ends without waiting", "125:21: `y18` is waited for here, but not on every path", "the task `y1` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost there: wait for it there too, `>y1!`, or throw it away there, `<y1`", "the tasks of `y16` can fail, and some path drops them where its scope ends without waiting for them, so their errors would be lost there: wait for them there too, `>y16!`, or throw them away there, `<y16`", "124:70: the task `y18` can fail, and this `return` drops it without waiting for it", errors: 19
+  use std.task
+  use std.time
+
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  sub one_branch(n: Int)
+    y1 = f(1)&
+    if n > 0
+      print(>y1 catch -1)
+    print("left")
+
+  sub one_arm(n: Int)
+    y2 = f(1)&
+    match n
+      0 => print("zero")
+      _ => print(>y2 catch -1)
+
+  sub one_side_of_a_value(n: Int)
+    y3 = f(1)&
+    k = if n > 0
+      >y3 catch -1
+    else
+      0
+    print(k)
+
+  # The loop may end without its `break`.
+  sub before_a_break(n: Int)
+    y4 = f(1)&
+    for i in 0..n
+      if i == 3
+        print(>y4 catch -1)
+        break
+    print("left")
+
+  sub before_a_break_of_while(n: Int)
+    y5 = f(1)&
+    i = 0
+    while i < n
+      i += 1
+      if i == 3
+        print(>y5 catch -1)
+        break
+    print("left")
+
+  # Made anew in each round, and dropped where the round ends.
+  sub in_a_round(n: Int)
+    for i in 0..n
+      y6 = f(i)&
+      if i == 1
+        print(>y6 catch -1)
+
+  sub an_item(n: Int)
+    l = List[Task[Int!]]()
+    !l.push(f(1)&)
+    for y7 in <l
+      if n > 0
+        print(>y7 catch -1)
+
+  sub right_of_and(n: Int)
+    y8 = f(1)&
+    print(n > 0 and (>y8 catch -1) == 1)
+
+  sub right_of_or(n: Int)
+    y9 = f(1)&
+    print(n > 0 or (>y9 catch -1) == 1)
+
+  sub right_of_a_default(n: Int?)
+    y10 = f(1)&
+    print(n ?? (>y10 catch -1))
+
+  sub in_a_handler(n: Int)
+    y11 = f(1)&
+    k = f(n) catch |_|
+      print(>y11 catch -1)
+      0
+    print(k)
+
+  # The compiler does not compare the two conditions.
+  sub the_same_question_twice(n: Int)
+    y12 = f(1)&
+    if n > 0
+      print(>y12 catch -1)
+    if n <= 0
+      print("left")
+
+  sub given_away(n: Int)
+    y13 = f(1)&
+    l = List[Task[Int!]]()
+    if n > 0
+      !l.push(<y13)
+    print(l.len)
+
+  sub thrown_away(n: Int)
+    y14 = f(1)&
+    if n > 0
+      <y14
+    print("left")
+
+  sub a_parameter(y15: Task[Int!], n: Int)
+    if n > 0
+      print(>y15 catch -1)
+
+  sub a_set(n: Int)
+    y16: Tasks[Int!] = Tasks()
+    !y16.add(f(0)&)
+    if n > 0
+      print((>y16 catch List[Int]()).len)
+
+  sub in_a_closure(n: Int)
+    g = |k: Int|
+      y17 = f(1)&
+      if k > 0
+        print(>y17 catch -1)
+      print("left")
+    g(n)
+
+  sub selected()
+    y18 = f(1)&
+    match task.select(done: ?y18.on_end(), late: time.after(10)) catch return
+      .done => print(>y18 catch -1)
+      .late => print("late")
+
+  sub main()
+    one_branch(0)
+    one_arm(0)
+    one_side_of_a_value(0)
+    before_a_break(0)
+    before_a_break_of_while(0)
+    in_a_round(0)
+    an_item(0)
+    right_of_and(0)
+    right_of_or(0)
+    right_of_a_default(1)
+    in_a_handler(0)
+    the_same_question_twice(0)
+    given_away(0)
+    thrown_away(0)
+    a_parameter(f(1)&, 0)
+    a_set(0)
+    in_a_closure(0)
+    selected()
+
+test "task fallible handled on every path", seeds: 20, '''
+  thrown away
+  loop -1
+  no hit
+  end -1
+  end -1
+  passed 0
+  false true
+  last -1
+  waited -1
+  arm -1
+  loop -1
+  hit -1
+  round 0
+  end -1
+  passed -1
+  false true
+  first -1
+  last 0
+  item -1
+  set 1
+  sure 1
+'''
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  sub both_branches(n: Int)
+    y = f(1)&
+    if n > 0
+      print("waited", >y catch -1)
+    else
+      <y
+      print("thrown away")
+
+  sub all_arms(n: Int)
+    y = f(1)&
+    match n
+      0 => _ = <y.cancel() catch 0
+      _ => print("arm", >y catch -1)
+
+  # `loop` ends only by its `break`.
+  sub before_the_break_of_loop(n: Int)
+    y = f(1)&
+    k = n
+    loop
+      k += 1
+      if k > 3
+        print("loop", >y catch -1)
+        break
+
+  sub after_the_loop(n: Int)
+    y = f(1)&
+    hit = false
+    for i in 0..n
+      if i == 3
+        hit = true
+        break
+    if hit
+      print("hit", >y catch -1)
+    else
+      <y
+      print("no hit")
+
+  # Before each way out of its scope but an error's.
+  sub leaves_early(n: Int)
+    y = f(1)&
+    if n > 5
+      <y
+      return
+    for i in 0..n
+      z = f(i)&
+      if i == 1
+        <z
+        continue
+      if i == 2
+        <z
+        break
+      print("round", >z catch -1)
+    print("end", >y catch -1)
+
+  fun passes_on(n: Int) -> Int!
+    y = f(0)&
+    k = f(n)!
+    k + >y!
+
+  sub waited_first(n: Int)
+    y = f(1)&
+    v = >y catch -1
+    print(n > 0 and v == 1, n > 0 or v == -1)
+
+  sub made_again(n: Int)
+    y = f(1)&
+    if n > 0
+      print("first", >y catch -1)
+      y = f(0)&
+    print("last", >y catch -1)
+
+  sub given_away(n: Int)
+    y = f(1)&
+    l = List[Task[Int!]]()
+    if n > 0
+      !l.push(<y)
+    else
+      <y
+    for t in <l
+      print("item", >t catch -1)
+
+  sub a_set(n: Int)
+    ts: Tasks[Int!] = Tasks()
+    !ts.add(f(0)&)
+    if n > 0
+      print("set", (>ts catch List[Int]()).len)
+    else
+      <ts
+
+  fun sure(n: Int) -> Int
+    n
+
+  # It has no error to lose.
+  sub cannot_fail(n: Int)
+    y = sure(1)&
+    if n > 0
+      print("sure", >y)
+
+  sub main()
+    for n in 0..2
+      both_branches(n)
+      all_arms(n)
+      before_the_break_of_loop(n)
+      after_the_loop(n * 4)
+      leaves_early(n * 6)
+      leaves_early(n * 3)
+      print("passed", passes_on(n) catch -1)
+      waited_first(n)
+      made_again(n)
+      given_away(n)
+      a_set(n)
+      cannot_fail(n)
+
+fail "task fallible lost on some paths of a generic body", "`eat[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped on some paths where its scope ends without being waited for, so its error would be lost there: throw it away there, `<x`, or wait for it before the call, and pass what it gives", "`x` is dropped here, but not on every path", "`Q[Task[Int!]].put` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped on some paths where its scope ends without being waited for, so its error would be lost there: throw it away there, `<x`, or wait for it before the call", "`Ea[Task[Int!]].eq` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped on some paths where its scope ends without being waited for, so its error would be lost there. Rig calls `eq` by itself, so it is checked where the type is made, used or not: throw it away on each path that still holds it, `<y`, or wait for the task first, and make the type of what it gives", "`y` is dropped here, but not on every path", errors: 3
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  sub eat[T](x: T, n: Int)
+    if n > 0
+      <x
+    print("eaten")
+
+  obj Q[T]
+    n: Int
+
+    sub put(?@, x: T)
+      if @n > 0
+        <x
+
+  obj Ea[T]: Eq
+    n: Int
+    l: List[T]
+
+    fun eq(?@, other: ?Ea[T]) -> Bool
+      z = List[T]()
+      if !z.pop() as y
+        if @n > 3
+          <y
+      @n == other.n
+
+  sub main()
+    eat(f(1)&, 0)
+    q = Q[Task[Int!]](n: 0)
+    q.put(f(1)&)
+    e = Ea[Task[Int!]](n: 1, l: List())
+    print(e.n)
+
+test "task fallible handled on every path of a generic body", seeds: 20, '''
+  given back -1
+  true
+  eaten
+  eaten
+'''
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  # On each path thrown away, or given back.
+  fun pick[T](x: T, n: Int) -> T?
+    if n > 0
+      <x
+    else
+      return <x
+    none
+
+  # At an `Int` there is no error to lose.
+  sub eat[T](x: T, n: Int)
+    if n > 0
+      <x
+    print("eaten")
+
+  sub main()
+    if pick(f(1)&, 0) as t
+      print("given back", >t catch -1)
+    print(pick(f(1)&, 1) == none)
+    eat(3, 0)
+    eat(String("text"), 0)
+
+fail "task fallible lost on some paths of a method with a bound of its own", "26:5: `Bag[Task[Int!]].hold` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped on some paths where its scope ends without being waited for, so its error would be lost there: throw it away there, `<x`, or wait for it before the call, and pass what it gives", "27:5: `Bag[Task[Int!]].leave` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: a `return` drops `x` without waiting for it, so its error would be lost: throw it away before the `return`, `<x`, or wait for it before the call, and pass what it gives", errors: 2
+  # The bound stands on the method, outside the type's body, and says
+  # nothing about the error a `T` may hold.
+
+  error Parity
+    odd
+
+  fun half(x: Int) -> Int!
+    return Parity.odd if x % 2 == 1
+    x / 2
+
+  obj Bag[T]
+    n: Int
+
+  sub Bag[T: Sends].hold(?@, x: T, c: Bool)
+    if c
+      _ = <x
+    else
+      print("held", @n)
+
+  sub Bag[T: Sends].leave(?@, x: T, c: Bool)
+    return if c
+    _ = <x
+
+  sub main()
+    b = Bag[Task[Int!]](n: 1)
+    b.hold(half(9)&, false)
+    b.leave(half(9)&, true)
+
+test "task fallible handled on every path of a method with a bound of its own", seeds: 20, '''
+  left 1
+  kept 1
+  held 2
+'''
+  error Parity
+    odd
+
+  fun half(x: Int) -> Int!
+    return Parity.odd if x % 2 == 1
+    x / 2
+
+  fun whole(x: Int) -> Int
+    x
+
+  obj Bag[T]
+    n: Int
+
+  # On each path thrown away.
+  sub Bag[T: Sends].leave(?@, x: T, c: Bool)
+    if c
+      _ = <x
+      print("left", @n)
+      return
+    _ = <x
+    print("kept", @n)
+
+  # A `Task[Int]` has no error to lose.
+  sub Bag[T: Sends].hold(?@, x: T, c: Bool)
+    if c
+      _ = <x
+    else
+      print("held", @n)
+
+  sub main()
+    b = Bag[Task[Int!]](n: 1)
+    b.leave(half(9)&, true)
+    b.leave(half(9)&, false)
+    d = Bag[Task[Int]](n: 2)
+    d.hold(whole(9)&, false)
+
+fail "task fallible only viewed", "34:3: the task `y1` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "38:3: the task `y2` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "42:3: the task `y3` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "47:3: the task `y4` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "52:3: the task `y5` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "57:3: the task `y6` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "61:3: the task `y7` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "66:3: the task `y8` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "71:3: the tasks of `y9` can fail, and they are dropped where its scope ends without being waited for, so their errors would be lost", "75:3: the task `y10` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost", "77:12: `y10` is waited for here, but not on every path", "67:47: the task `y8` can fail, and this `return` drops it without waiting for it", errors: 11
+  use std.task
+
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  sub look(t: ?Task[Int!])
+    _ = t
+    print("looks")
+
+  sub poke(t: !Task[Int!])
+    _ = ?t
+    print("pokes")
+
+  sub see[T](x: ?T)
+    _ = x
+    print("sees")
+
+  sub keep[T](x: T, n: Int)
+    if n > 0
+      _ = ?x
+    print("keeps")
+
+  obj H
+    t: ?Task[Int!]
+
+  sub more(ts: !Tasks[Int!])
+    !ts.add(f(0)&)
+
+  sub passed(n: Int)
+    y1 = f(n)&
+    look(?y1)
+
+  sub passed_to_write(n: Int)
+    y2 = f(n)&
+    poke(!y2)
+
+  sub in_a_local(n: Int)
+    y3 = f(n)&
+    v = ?y3
+    look(v)
+
+  sub in_a_closure(n: Int)
+    y4 = f(n)&
+    g = |?y4| look(y4)
+    g()
+
+  sub to_a_generic(n: Int)
+    y5 = f(n)&
+    see(?y5)
+
+  # `T` is the view, which the body may let go; the task is still here.
+  sub as_a_generic_type(n: Int)
+    y6 = f(n)&
+    keep(?y6, 1)
+
+  sub in_an_object(n: Int)
+    y7 = f(n)&
+    h = H(t: ?y7)
+    look(h.t)
+
+  sub selected(n: Int)
+    y8 = f(n)&
+    match task.select(done: ?y8.on_end()) catch return
+      .done => print("ended")
+
+  sub added_to(n: Int)
+    y9: Tasks[Int!] = Tasks()
+    more(!y9)
+
+  sub on_one_path(n: Int)
+    y10 = f(n)&
+    if n > 0
+      print(>y10 catch -1)
+    else
+      look(?y10)
+
+  sub main()
+    passed(0)
+    passed_to_write(0)
+    in_a_local(0)
+    in_a_closure(0)
+    to_a_generic(0)
+    as_a_generic_type(0)
+    in_an_object(0)
+    selected(0)
+    added_to(0)
+    on_one_path(0)
+
+test "task fallible viewed, whose viewer owes nothing", seeds: 20, '''
+  looks
+  pokes
+  looks
+  looks
+  sees
+  keeps
+  keeps
+  looks
+  looks
+  -1
+  looks
+  pokes
+  0
+  1
+'''
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  sub look(t: ?Task[Int!])
+    _ = t
+    print("looks")
+
+  sub poke(t: !Task[Int!])
+    _ = ?t
+    print("pokes")
+
+  sub see[T](x: ?T)
+    _ = x
+    print("sees")
+
+  sub keep[T](x: T, n: Int)
+    if n > 0
+      _ = ?x
+    print("keeps")
+
+  obj H
+    t: ?Task[Int!]
+
+  sub more(ts: !Tasks[Int!])
+    !ts.add(f(0)&)
+
+  sub each(l: ?List[Task[Int!]], n: Int)
+    for t in l
+      if n > 0
+        look(t)
+
+  sub each_to_write(l: !List[Task[Int!]])
+    for t in !l
+      poke(!t)
+
+  fun same(t: ?Task[Int!]) -> ?Task[Int!] from t
+    t
+
+  sub main()
+    y = f(1)&
+    look(?y)
+    poke(!y)
+    v = ?y
+    look(v)
+    g = |?y| look(y)
+    g()
+    see(?y)
+    keep(?y, 0)
+    keep(?y, 1)
+    h = H(t: ?y)
+    look(h.t)
+    look(same(?y))
+    print(>y catch -1)
+    l = List[Task[Int!]]()
+    !l.push(f(0)&)
+    each(?l, 1)
+    each_to_write(!l)
+    for t in <l
+      print(>t catch -1)
+    ts: Tasks[Int!] = Tasks()
+    more(!ts)
+    print((>ts catch List[Int]()).len)
+
+fail "task fallible in a `defer`", "13:9: a `defer` body cannot move or drop `y1`; it runs when the scope exits", "18:9: a `defer` body cannot move or drop `y2`; it runs when the scope exits", "24:10: a `defer` body cannot move or drop `y3`; it runs when the scope exits", "30:11: a `defer` body cannot move or drop `y4`; it runs when the scope exits", "28:3: the task `y4` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost", "30:12: `y4` is dropped here, but not on every path", "35:3: the task `y5` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "40:3: the task `y6` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "47:12: a `defer` body cannot move or drop `y7`; it runs when the scope exits", "47:13: cannot drop `y7` after it was moved", "49:8: `y7` was waited for here; a wait takes what it waits for, so it waits once", "53:5: the task `y8` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "59:5: the task `y9` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost", "61:14: `y9` is waited for here, but not on every path", "41:3: the task `y6` can fail, and this `return` drops it without waiting for it", errors: 12
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  sub look(t: ?Task[Int!])
+    _ = t
+
+  sub thrown_away()
+    y1 = f(1)&
+    defer <y1
+    print(1)
+
+  sub waited_for()
+    y2 = f(1)&
+    defer print(>y2 catch -1)
+    print(2)
+
+  sub given_away()
+    y3 = f(1)&
+    l = List[Task[Int!]]()
+    defer !l.push(<y3)
+    print(3)
+
+  sub in_a_branch(n: Int)
+    y4 = f(1)&
+    if n > 0
+      defer <y4
+      print(4)
+
+  # What only views the task leaves it to its scope.
+  sub viewed()
+    y5 = f(1)&
+    defer look(?y5)
+    print(5)
+
+  sub viewed_after_a_way_out(n: Int)
+    y6 = f(1)&
+    return if n > 5
+    defer look(?y6)
+    print(6)
+
+  fun on_failure(n: Int) -> Int!
+    y7 = f(1)&
+    errdefer <y7
+    k = f(n)!
+    k + >y7!
+
+  sub made_there()
+    defer
+      y8 = f(1)&
+      look(?y8)
+    print(8)
+
+  sub made_there_on_some_paths(n: Int)
+    defer
+      y9 = f(1)&
+      if n > 0
+        print(>y9 catch -1)
+    print(9)
+
+  sub main()
+    thrown_away()
+    waited_for()
+    given_away()
+    in_a_branch(1)
+    viewed()
+    viewed_after_a_way_out(0)
+    print(on_failure(0) catch -1)
+    made_there()
+    made_there_on_some_paths(0)
+
+test "task fallible in a `defer` that handles its own", seeds: 20, '''
+  body
+  deferred, thrown away
+  body
+  deferred -1
+  deferred -1
+  bye
+  waited -1
+  bye
+  looks
+  0
+  looks
+  -1
+'''
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  sub look(t: ?Task[Int!])
+    _ = t
+    print("looks")
+
+  sub made_there(n: Int)
+    defer
+      y = f(1)&
+      if n > 0
+        print("deferred", >y catch -1)
+      else
+        <y
+        print("deferred, thrown away")
+    return if n > 1
+    print("body")
+
+  sub beside_one(n: Int)
+    y = f(1)&
+    defer print("bye")
+    if n > 0
+      print("waited", >y catch -1)
+    else
+      <y
+
+  # Passed on by hand, so that the task is dropped where one reads it.
+  fun passed_on(n: Int) -> Int!
+    y = f(0)&
+    look(?y)
+    k = f(n) catch |e|
+      <y
+      return <e
+    k + >y!
+
+  sub main()
+    for n in 0..3
+      made_there(n)
+    beside_one(0)
+    beside_one(1)
+    print(passed_on(0) catch -1)
+    print(passed_on(1) catch -1)
+
+fail "task fallible written over", "10:3: the task `y1` can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first, `>y1!`, or throw it away, `<y1`", "16:5: the task `y2` can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first, `>y2!`, or throw it away, `<y2`", "23:3: the task `y3` can fail, and some path still holds it where this writes over it, so its error would be lost there: wait for it there too, `>y3!`, or throw it away there, `<y3`", "22:12: `y3` is waited for here, but not on every path", "29:3: the tasks of `y4` can fail, and this writes over them without waiting for them, so their errors would be lost: wait for them first, `>y4!`, or throw them away, `<y4`", "34:3: the task `y5` views can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first where it is held, since a view cannot", "39:3: the task `y6` views can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first where it is held, since a view cannot", "45:5: the task `y7` views can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first where it is held, since a view cannot", "51:5: the task `y8` views can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first where it is held, since a view cannot", "55:3: the task `y9` can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first, `>y9!`, or throw it away, `<y9`", errors: 9
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  sub at_once()
+    y1 = f(1)&
+    y1 = f(0)&
+    print(>y1 catch -1)
+
+  sub in_a_loop()
+    y2 = f(1)&
+    for i in 0..2
+      y2 = f(i)&
+    print(>y2 catch -1)
+
+  sub where_one_path_holds_it(n: Int)
+    y3 = f(1)&
+    if n > 0
+      print(>y3 catch -1)
+    y3 = f(0)&
+    print(>y3 catch -1)
+
+  sub a_set()
+    y4: Tasks[Int!] = Tasks()
+    !y4.add(f(1)&)
+    y4 = Tasks()
+    print((>y4 catch List[Int]()).len)
+
+  # The one that only views the task cannot wait for it.
+  sub through_a_parameter(y5: !Task[Int!])
+    y5 = f(0)&
+
+  sub through_a_local()
+    t = f(1)&
+    y6 = !t
+    y6 = f(0)&
+    print(>t catch -1)
+
+  sub in_a_closure()
+    y7 = f(1)&
+    g = |!y7|
+      y7 = f(0)&
+    g()
+    print(>y7 catch -1)
+
+  sub each_of_a_list(l: !List[Task[Int!]])
+    for y8 in !l
+      y8 = f(0)&
+
+  fun before_an_error(n: Int) -> Int!
+    y9 = f(1)&
+    y9 = f(f(n)!)&
+    >y9!
+
+  sub main()
+    at_once()
+    in_a_loop()
+    where_one_path_holds_it(0)
+    a_set()
+    t = f(1)&
+    through_a_parameter(!t)
+    print(>t catch -1)
+    through_a_local()
+    in_a_closure()
+    l = List[Task[Int!]]()
+    each_of_a_list(!l)
+    print(before_an_error(0) catch -1)
+
+test "task fallible written over once it is handled", seeds: 20, '''
+  -1
+  next 0
+  0
+  0
+  -1
+  0
+  -1
+  0
+  -1 0
+  2
+'''
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  fun g(n: Int) -> Int
+    n
+
+  fun next(t: Task[Int!]) -> Task[Int!]
+    print("next", >t catch -1)
+    f(0)&
+
+  sub on_some_paths(n: Int)
+    y = f(1)&
+    if n > 0
+      print(>y catch -1)
+    else
+      <y
+    y = f(0)&
+    print(>y catch -1)
+
+  sub main()
+    y = f(1)&
+    print(>y catch -1)
+    y = f(1)&
+    <y
+    y = f(1)&
+    y = f(1 + (>y catch -1))&
+    y = next(<y)
+    for i in 0..2
+      print(>y catch -1)
+      y = f(i)&
+    print(>y catch -1)
+    on_some_paths(0)
+    on_some_paths(1)
+    # A view that comes to view another task writes over none.
+    a = f(1)&
+    b = f(0)&
+    v = ?a
+    v = ?b
+    _ = v
+    print(>a catch -1, >b catch -1)
+    # A task that cannot fail loses nothing.
+    z = g(1)&
+    z = g(2)&
+    print(>z)
+
+fail "task fallible written over in a generic body", "`last[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is written over without being waited for, so its error would be lost: throw it away first, `<x`, or wait for it before the call, and pass what it gives", "`put[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: what `x` views is written over without being waited for, so its error would be lost: wait for it before the call, and pass what it gives", "`either[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is written over without being waited for, so its error would be lost: throw it away first, `<x`, or wait for it before the call, and pass what it gives", "19:6: `x` is dropped here, but not on every path", errors: 3
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  sub last[T](a: T, b: T)
+    x = <a
+    x = <b
+    <x
+
+  sub put[T](x: !T, y: T)
+    x = <y
+
+  sub either[T](a: T, b: T, n: Int)
+    x = <a
+    if n > 0
+      <x
+    x = <b
+    <x
+
+  sub main()
+    last(f(1)&, f(0)&)
+    a = f(1)&
+    put(!a, f(0)&)
+    print(>a catch -1)
+    either(f(1)&, f(0)&, 1)
+
+test "task fallible written over in a generic body once it is handled", seeds: 20, '''
+  last
+  over
+  over
+  0 -1
+'''
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  sub last[T](a: T, b: T)
+    x = <a
+    <x
+    x = <b
+    <x
+    print("last")
+
+  sub put[T](x: !T, y: T)
+    old = swap(!x, <y)
+    <old
+
+  sub over[T](a: T, b: T)
+    x = <a
+    x = <b
+    _ = ?x
+    print("over")
+
+  sub main()
+    last(f(1)&, f(0)&)
+    a = f(1)&
+    put(!a, f(0)&)
+    # Here `T` is a view, whose end is not the task's, or no task that can fail.
+    b = f(1)&
+    over(?a, ?b)
+    over(1, 2)
+    print(>a catch -1, >b catch -1)
+
+fail "task fallible still held at a way out", "13:3: the task `y1` can fail, and this `return` drops it without waiting for it", "18:7: the task `y18` can fail, and this `?` drops it without waiting for it", "24:3: the task `y2` can fail, and this `return` drops it without waiting for it", "29:5: the task `y3` can fail, and this `return` drops it without waiting for it", "35:5: the task `y4` can fail, and this `break` drops it without waiting for it", "41:5: the task `y5` can fail, and this `continue` drops it without waiting for it", "48:5: the task `y6` can fail, and this `continue` drops it without waiting for it", "55:7: the task `y7` can fail, and this `break` drops it without waiting for it", "62:3: the task `y8` can fail, and some path still holds it where this `return` drops it", "61:12: `y8` is waited for here, but not on every path", "67:3: the tasks of `y9` can fail, and this `return` drops them without waiting for them", "73:3: the task `y10` can fail, and this `return` drops it without waiting for it", "73:3: the task `y11` can fail, and this `return` drops it without waiting for it", "77:3: the task `y12` can fail, and this `return` drops it without waiting for it", "83:5: the task `y13` can fail, and this `return` drops it without waiting for it", "91:7: the task `y14` can fail, and this `break` drops it without waiting for it", "98:70: the task `y15` can fail, and this `return` drops it without waiting for it", "105:10: the task `y16` can fail, and this `return` drops it without waiting for it", "111:20: the task `y19` can fail, and it is dropped where this condition fails, without being waited for", "119:15: the task `f(1)&` can fail, and it is made before `n?` leaves, which drops it without waiting for it", "126:5: the task `y17` can fail, and this `return` drops it without waiting for it", errors: 20
+  use std.task
+  use std.time
+
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  sub at_a_return(n: Int)
+    y1 = f(1)&
+    return if n > 5
+    print(>y1 catch -1)
+
+  fun at_a_none(n: Int?) -> Int?
+    y18 = f(1)&
+    k = n?
+    k + (>y18 catch 0)
+
+  # The last statement is a way out as any other.
+  fun at_the_last_return(n: Int) -> Int
+    y2 = f(n)&
+    return 3
+
+  fun at_an_error(n: Int) -> Int!
+    y3 = f(1)&
+    if n > 5
+      return E.bad
+    >y3!
+
+  sub at_a_break(n: Int)
+    for i in 0..n
+      y4 = f(i)&
+      break if i == 2
+      print(>y4 catch -1)
+
+  sub at_a_continue(n: Int)
+    for i in 0..n
+      y5 = f(i)&
+      continue if i == 1
+      print(>y5 catch -1)
+
+  sub at_a_step(n: Int)
+    i = 0
+    while i < n : i += 1
+      y6 = f(i)&
+      continue if i == 1
+      print(>y6 catch -1)
+
+  sub out_of_two_loops(n: Int)
+    $outer: for i in 0..n
+      y7 = f(i)&
+      for j in 0..n
+        break $outer if j == 1
+      print(>y7 catch -1)
+
+  sub on_one_path(n: Int)
+    y8 = f(1)&
+    if n > 0
+      print(>y8 catch -1)
+    return
+
+  sub a_set(n: Int)
+    y9: Tasks[Int!] = Tasks()
+    !y9.add(f(0)&)
+    return if n > 5
+    print((>y9 catch List[Int]()).len)
+
+  sub two_of_them(n: Int)
+    y10 = f(1)&
+    y11 = f(0)&
+    return if n > 5
+    print(>y10 catch -1, >y11 catch -1)
+
+  sub a_parameter(y12: Task[Int!], n: Int)
+    return if n > 5
+    print(>y12 catch -1)
+
+  sub in_a_closure(n: Int)
+    g = |k: Int|
+      y13 = f(1)&
+      return 0 if k > 5
+      >y13 catch -1
+    print(g(n))
+
+  sub in_a_defer(n: Int)
+    defer
+      for i in 0..n
+        y14 = f(i)&
+        break if i == 1
+        print(>y14 catch -1)
+    return if n > 5
+    print("left")
+
+  sub selected()
+    y15 = f(1)&
+    match task.select(done: ?y15.on_end(), late: time.after(10)) catch return
+      .done => print(>y15 catch -1)
+      .late => <y15
+
+  sub in_an_arm(n: Int)
+    y16 = f(1)&
+    match n
+      0 => return
+      _ => print(>y16 catch -1)
+
+  # The next part of the condition fails, with `y19` taken out.
+  sub at_a_condition(n: Int)
+    o: Task[Int!]? = f(1)&
+    if <o as y19 and n > 5
+      print(>y19 catch -1)
+
+  fun adds(t: Task[Int!], n: Int) -> Int
+    n + (>t catch 0)
+
+  # The first argument is made, and the second leaves.
+  fun beside_an_argument(n: Int?) -> Int?
+    adds(f(1)&, n?)
+
+  obj D
+    n: Int
+
+    drop(!@)
+      y17 = f(@n)&
+      return if @n > 5
+      <y17
+
+  sub main()
+    at_a_return(0)
+    print(at_a_none(0) ?? -1, at_the_last_return(0), at_an_error(0) catch -1)
+    at_a_break(0)
+    at_a_continue(0)
+    at_a_step(0)
+    out_of_two_loops(0)
+    on_one_path(0)
+    a_set(0)
+    two_of_them(0)
+    a_parameter(f(1)&, 0)
+    in_a_closure(0)
+    in_a_defer(0)
+    selected()
+    in_an_arm(0)
+    at_a_condition(0)
+    print(beside_an_argument(0) ?? -1)
+    d = D(n: 0)
+    print(d.n)
+
+test "task fallible handled before a way out", seeds: 20, '''
+  result 0 -1
+  itself -1
+  outside -1
+  closure 0 -1
+  then -1
+  first -1
+  passed 0 -1
+  none 2 -1
+  body -1
+  sure 1
+'''
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  fun sure(n: Int) -> Int
+    n
+
+  # The wait is what the `return` gives, or the task is.
+  fun its_result(n: Int) -> Int!
+    y = f(n)&
+    return >y!
+
+  fun itself(n: Int) -> Task[Int!]
+    y = f(n)&
+    return y if n > 0
+    <y
+    f(0)&
+
+  # The loop is left, and not the task's scope.
+  sub outside_the_loop(n: Int)
+    y = f(1)&
+    for i in 0..n
+      continue if i == 0
+      break if i == 1
+    print("outside", >y catch -1)
+
+  sub outside_the_closure(n: Int)
+    y = f(1)&
+    g = |k: Int|
+      return 0 if k > 0
+      1
+    print("closure", g(n), >y catch -1)
+
+  sub waited_first(n: Int)
+    y = f(1)&
+    if n > 0
+      print("first", >y catch -1)
+      return
+    print("then", >y catch -1)
+
+  # An error that passes on drops the task, which cancels it.
+  fun passes_on(n: Int) -> Int!
+    y = f(0)&
+    k = f(n)!
+    k + >y!
+
+  fun gives_none(o: Int?) -> Int?
+    y = f(1)&
+    k = o ?? 0
+    if o == none
+      <y
+      return none
+    k + (>y catch 0)
+
+  sub in_the_body(n: Int)
+    o: Task[Int!]? = f(1)&
+    if <o as y
+      if n > 0
+        print("body", >y catch -1)
+      else
+        <y
+
+  # It has no error to lose.
+  sub cannot_fail(n: Int)
+    y = sure(1)&
+    return if n > 0
+    print("sure", >y)
+
+  sub main()
+    print("result", its_result(0) catch -1, its_result(1) catch -1)
+    y = itself(1)
+    print("itself", >y catch -1)
+    outside_the_loop(3)
+    outside_the_closure(1)
+    waited_first(0)
+    waited_first(1)
+    print("passed", passes_on(0) catch -1, passes_on(1) catch -1)
+    print("none", gives_none(2) ?? -1, gives_none(none) ?? -1)
+    in_the_body(0)
+    in_the_body(1)
+    cannot_fail(0)
+    cannot_fail(1)
+
+fail "task fallible of a type parameter's result", "84:3: argument 1 would make `T` of `at_the_end` an `Int!`; a type parameter stands for a value, never for a value or an error: declare `Task[T!]` where `at_the_end` declares `Task[T]`", "85:3: argument 1 would make `T` of `on_one_path` an `Int!`; a type parameter stands for a value, never for a value or an error: declare `Task[T!]` where `on_one_path` declares `Task[T]`", "87:3: argument 1 would make `T` of `a_set` an `Int!`; a type parameter stands for a value, never for a value or an error: declare `Tasks[T!]` where `a_set` declares `Tasks[T]`", "88:3: argument 1 would make `T` of `put_in_a_set` an `Int!`; a type parameter stands for a value, never for a value or an error: declare `Task[T!]` where `put_in_a_set` declares `Task[T]`", "89:3: argument 1 would make `T` of `over` an `Int!`; a type parameter stands for a value, never for a value or an error: declare `Task[T!]` where `over` declares `Task[T]`", "91:3: argument 1 would make `T` of `over_a_view` an `Int!`; a type parameter stands for a value, never for a value or an error: declare `!Task[T!]` where `over_a_view` declares `!Task[T]`", "93:3: argument 1 would make `T` of `at_a_return` an `Int!`; a type parameter stands for a value, never for a value or an error: declare `Task[T!]` where `at_a_return` declares `Task[T]`", "95:3: argument 1 would make `T` of `at_a_break` an `Int!`; a type parameter stands for a value, never for a value or an error: declare `List[Task[T!]]` where `at_a_break` declares `List[Task[T]]`", "96:3: argument 1 would make `T` of `taken` an `Int!`; a type parameter stands for a value, never for a value or an error: declare `Task[T!]?` where `taken` declares `Task[T]?`", "97:3: argument 1 would make `T` of `of_a_copy` an `Int!`; a type parameter stands for a value, never for a value or an error: declare `Task[T!]` where `of_a_copy` declares `Task[T]`", "98:3: argument 1 would make `T` of `of_plain` an `Int!`; a type parameter stands for a value, never for a value or an error: declare `Task[T!]` where `of_plain` declares `Task[T]`", "99:3: argument 1 would make `T` of `passed_on` an `Int!`; a type parameter stands for a value, never for a value or an error: declare `Task[T!]` where `passed_on` declares `Task[T]`", "100:3: argument 1 would make `T` of `to_a_bare_one` an `Int!`; a type parameter stands for a value, never for a value or an error: declare `Task[T!]` where `to_a_bare_one` declares `Task[T]`", "101:3: argument 1 would make `T` of `unnamed` an `Int!`; a type parameter stands for a value, never for a value or an error: declare `Task[T!]` where `unnamed` declares `Task[T]`", "102:7: argument 1 would make `T` of `B` an `Int!`; a type parameter stands for a value, never for a value or an error: declare `Task[T!]` where `B` declares `Task[T]`", "105:11: argument 1 would make `T` of `given` an `Int!`; a type parameter stands for a value, never for a value or an error: declare `Task[T!]` where `given` declares `Task[T]`", errors: 16
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  sub at_the_end[T](t: Task[T])
+    print("held")
+
+  sub on_one_path[T](t: Task[T], n: Int)
+    if n > 0
+      <t
+    print("held")
+
+  sub a_set[T](ts: Tasks[T])
+    print("held")
+
+  sub put_in_a_set[T](t: Task[T])
+    ts: Tasks[T] = Tasks()
+    !ts.add(<t)
+
+  sub over[T](a: Task[T], b: Task[T])
+    x = <a
+    x = <b
+    <x
+
+  sub over_a_view[T](a: !Task[T], b: Task[T])
+    a = <b
+
+  sub at_a_return[T](t: Task[T], n: Int)
+    return if n > 5
+    <t
+
+  sub at_a_break[T](l: List[Task[T]], n: Int)
+    for t in <l
+      break if n > 5
+      <t
+
+  sub taken[T](o: Task[T]?)
+    if <o as t
+      print("held")
+
+  # What copies may be given with an error too.
+  sub of_a_copy[T: Copy](t: Task[T])
+    print("held")
+
+  sub of_plain[T: Copy + Owned](t: Task[T])
+    print("held")
+
+  # The other passes it on, and the body it goes to drops it.
+  sub passed_on[T](t: Task[T])
+    at_the_end(<t)
+
+  sub to_any[T](x: T)
+    print("held")
+
+  sub to_a_bare_one[T](t: Task[T])
+    to_any(<t)
+
+  sub unnamed[T](t: Task[T])
+    _ = back(<t)
+
+  fun back[T](t: Task[T]) -> Task[T]
+    <t
+
+  obj B[T]
+    t: Task[T]
+
+    sub put(?@, u: Task[T])
+      print("held")
+
+    sub put_any[U](?@, u: Task[U])
+      print("held")
+
+  api P
+    sub given[T](?@, t: Task[T])
+      print("held")
+
+  obj Q: P
+    n: Int
+
+  sub main()
+    at_the_end(f(0)&)
+    on_one_path(f(0)&, 1)
+    ts: Tasks[Int!] = Tasks()
+    a_set(<ts)
+    put_in_a_set(f(0)&)
+    over(f(0)&, f(1)&)
+    t = f(0)&
+    over_a_view(!t, f(1)&)
+    <t
+    at_a_return(f(0)&, 0)
+    l = List[Task[Int!]]()
+    at_a_break(<l, 0)
+    taken(f(0)&)
+    of_a_copy(f(0)&)
+    of_plain(f(0)&)
+    passed_on(f(0)&)
+    to_a_bare_one(f(0)&)
+    unnamed(f(0)&)
+    b = B(t: f(0)&)
+    b.put(f(0)&)
+    b.put_any(f(0)&)
+    Q(n: 1).given(f(0)&)
+
+  # What each body would do with an `Int!` as its `T`:
+  # test/cli/fallible_args.sh.
+
+test "task fallible of a type parameter's result, handled", seeds: 20, '''
+  thrown away
+  thrown away
+  0
+  viewed
+  0
+  held
+  all
+  1
+  viewed
+  -1
+  all
+'''
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  fun sure(n: Int) -> Int
+    n
+
+  sub thrown_away[T](t: Task[T!], n: Int)
+    if n > 0
+      <t
+      return
+    <t
+    print("thrown away")
+
+  sub thrown_away_sure[T](t: Task[T], n: Int)
+    if n > 0
+      <t
+      return
+    <t
+    print("thrown away")
+
+  fun its_result[T](t: Task[T]) -> T
+    >t
+
+  fun itself[T](t: Task[T!]) -> Task[T!]
+    <t
+
+  sub viewed[T](t: ?Task[T!])
+    _ = t
+    print("viewed")
+
+  # Dropped where its scope ends, with no error to lose.
+  sub held[T](t: Task[T], n: Int)
+    return if n > 0
+    print("held")
+
+  sub all_of[T](l: List[Task[T!]], n: Int)
+    for t in <l
+      <t
+      break if n > 0
+    print("all")
+
+  sub main()
+    for n in 0..2
+      thrown_away(f(n)&, n)
+      thrown_away_sure(sure(n)&, n)
+      print(its_result(sure(n)&))
+      y = itself(f(n)&)
+      viewed(?y)
+      print(>y catch -1)
+      held(sure(n)&, n)
+      l = List[Task[Int!]]()
+      !l.push(f(n)&)
+      !l.push(f(0)&)
+      all_of(<l, n)
+
+fail "task fallible with no name", "33:7: the task `f(1)&` can fail, and it is dropped by `_ =` without being waited for", "34:7: the task `make()` can fail, and it is dropped by `_ =` without being waited for", "35:7: the tasks of `many()` can fail, and the set is dropped by `_ =` without being waited for", "36:3: the task `_` takes can fail, and it is dropped at once without being waited for", "38:15: the task `f(1)&` can fail, and it is dropped where its statement ends without being waited for", "39:12: the task `make()` can fail, and it is dropped where its statement ends without being waited for", "41:23: the task `make()` can fail, and it is dropped where its statement ends without being waited for", "43:16: the task `make()` can fail, and it is dropped where its statement ends without being waited for", "46:9: the task `make()` can fail, and it is dropped by `_ =` without being waited for", "47:3: `viewed_there[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `g()` is dropped where its statement ends without being waited for", "48:3: `discarded[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `g()` is dropped by `_ =` without being waited for", errors: 11
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  fun make() -> Task[Int!]
+    f(1)&
+
+  fun many() -> Tasks[Int!]
+    ts: Tasks[Int!] = Tasks()
+    !ts.add(f(1)&)
+    ts
+
+  fun two() -> (Task[Int!], Int)
+    return f(1)&, 2
+
+  fun look(t: ?Task[Int!]) -> Bool
+    _ = t
+    true
+
+  sub look_any[T](t: ?T)
+    _ = t
+
+  sub viewed_there[T](g: ?fun() -> T)
+    look_any(?g())
+
+  sub discarded[T](g: ?fun() -> T)
+    _ = g()
+
+  sub main()
+    _ = f(1)&
+    _ = make()
+    _ = many()
+    _, n = two()
+    print(n)
+    print(look(?f(1)&))
+    if look(?make())
+      print("looked")
+    k = n > 5 and look(?make())
+    print(k)
+    g = || look(?make())
+    print(g())
+    defer
+      _ = make()
+    viewed_there(?make)
+    discarded(?make)
+
+fail "task fallible that a pattern gives no name", "52:13: the task `_` takes can fail, and it is dropped at once without being waited for", "57:7: the task `_` takes can fail, and it is dropped at once without being waited for", "59:10: the task `_` takes can fail, and it is dropped at once without being waited for", "61:7: the task `_` takes can fail, and it is dropped at once without being waited for", "63:7: the task `_` takes can fail, and it is dropped at once without being waited for", "67:15: the task `_` takes can fail, and it is dropped at once without being waited for", "70:12: the task `_` takes can fail, and it is dropped at once without being waited for", "73:21: the task `_` takes can fail, and it is dropped at once without being waited for", "79:5: a task `.one(:n)` gives no name can fail, and it is dropped at once without being waited for", "82:17: a task `.one(:n)` gives no name can fail, and it is dropped at once without being waited for", "85:5: a task `.one` gives no name can fail, and it is dropped at once without being waited for", "88:5: a task `.one` gives no name can fail, and it is dropped at once without being waited for", "90:17: a task `.one(:n)` gives no name can fail, and it is dropped at once without being waited for", "92:5: a task `.some(_?)` gives no name can fail, and it is dropped at once without being waited for", "96:8: the task `_` takes can fail, and it is dropped at once without being waited for", "100:3: `each[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `_` is dropped at once without being waited for", "101:3: `inside[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `_` is dropped at once without being waited for", "102:3: `part[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: what `.one(:n)` gives no name is dropped at once without being waited for", errors: 18
+  error E
+    bad
+
+  enum Held
+    one(n: Int, t: Task[Int!])
+    two(k: Int)
+
+  enum Maybe
+    some(o: Task[Int!]?)
+
+  enum Any[T]
+    one(n: Int, x: T)
+    two
+
+  obj Steps
+    n: Int
+
+    fun next(!@) -> Task[Int!]?
+      return none if @n == 0
+      @n -= 1
+      f(@n)&
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  fun held() -> Held
+    Held.one(n: 2, t: f(1)&)
+
+  fun may() -> Task[Int!]?
+    f(1)&
+
+  fun both() -> List[Task[Int!]]
+    l = List[Task[Int!]]()
+    !l.push(f(1)&)
+    !l.push(f(0)&)
+    l
+
+  sub each[T](l: List[T])
+    for _ in <l
+      print("each")
+
+  sub inside[T](o: T?)
+    if <o as _
+      print("inside")
+
+  sub part[T](a: Any[T])
+    match <a
+      .one(:n) => print(n)
+      .two => print("two")
+
+  sub ignored(_: Task[Int!])
+    print("ignored")
+
+  sub looped()
+    l = both()
+    for _ in <l
+      print("one")
+    for i, _ in both()
+      print(i)
+    for _ in [f(1)&, f(0)&]
+      print("made")
+    for _ in Steps(n: 2)
+      print("step")
+
+  sub bound(n: Int)
+    if may() as _ and n > 0
+      print("some")
+    o = may()
+    if <o as _
+      print("moved")
+    l = both()
+    while !l.pop() as _
+      print("popped")
+    <l
+
+  sub matched()
+    match held()
+      .one(:n) => print(n)
+      .two(k) => print(k)
+    h = held()
+    if <h matches .one(:n)
+      print(n)
+    match held()
+      .one => print("one")
+      .two => print("two")
+    match held()
+      .one, .two => print("either")
+    match held()
+      .two(k: n), .one(:n) => print(n)
+    match Maybe.some(o: may())
+      .some(_?) => print("some")
+      .some(none) => print("none")
+
+  sub closed()
+    g = |_: Task[Int!]| print("closed")
+    g(f(1)&)
+
+  sub main()
+    each(both())
+    inside(may())
+    part(Any[Task[Int!]].one(n: 1, x: f(1)&))
+    ignored(f(1)&)
+    looped()
+    bound(1)
+    matched()
+    closed()
+
+test "task fallible in a pattern, viewed or named", seeds: 20, '''
+  a view of each
+  a view of each
+  a view of each
+  a view of each
+  -1
+  0
+  a view
+  -2
+  2
+  2
+  each
+  inside
+  5
+  a view of some
+  -3
+  7
+'''
+  error E
+    bad
+
+  enum Held
+    one(n: Int, t: Task[Int!])
+    two(k: Int)
+
+  enum Maybe
+    some(o: Task[Int!]?)
+
+  enum Any[T]
+    one(n: Int, x: T)
+    two
+
+  obj Steps
+    n: Int
+
+    fun next(!@) -> Task[Int!]?
+      return none if @n == 0
+      @n -= 1
+      f(@n)&
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  fun held() -> Held
+    Held.one(n: 2, t: f(1)&)
+
+  fun may() -> Task[Int!]?
+    f(1)&
+
+  fun both() -> List[Task[Int!]]
+    l = List[Task[Int!]]()
+    !l.push(f(1)&)
+    !l.push(f(0)&)
+    l
+
+  sub each[T](l: List[T])
+    for _ in <l
+      print("each")
+
+  sub inside[T](o: T?)
+    if <o as _
+      print("inside")
+
+  sub part[T](a: Any[T])
+    match <a
+      .one(:n) => print(n)
+      .two => print("two")
+
+  sub main()
+    l = both()
+    for _ in l
+      print("a view of each")
+    for _ in ?l
+      print("a view of each")
+    for x in <l
+      print(>x catch -1)
+    for x in both()
+      <x
+    o = may()
+    if o as _
+      print("a view")
+    if <o as t
+      print(>t catch -2)
+    h = held()
+    match h
+      .one(:n) => print(n)
+      .two(k) => print(k)
+    match <h
+      .one(:n, :t) =>
+        print(n)
+        <t
+      .two(k) => print(k)
+    ns = List[Int]()
+    !ns.push(3)
+    each(<ns)
+    inside(4)
+    part(Any[Int].one(n: 5, x: 6))
+    match Maybe.some(o: may())
+      .some(r?) => <r
+      .some(none) => print("none")
+    m = Maybe.some(o: may())
+    match m
+      .some(_?) => print("a view of some")
+      .some(none) => print("none")
+    match <m
+      .some(r?) => print(>r catch -3)
+      .some(none) => print("none")
+    b = both()
+    part(Any[?Task[Int!]].one(n: 7, x: ?b[0]))
+    <b
+
+test "task fallible with no name, thrown away or waited for", seeds: 20, '''
+  -1
+  2 -1
+  true
+'''
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  fun sure(n: Int) -> Int
+    n
+
+  fun make() -> Task[Int!]
+    f(1)&
+
+  fun two() -> (Task[Int!], Int)
+    return f(1)&, 2
+
+  fun look(t: ?Task[Int]) -> Bool
+    _ = t
+    true
+
+  sub main()
+    # `<` throws a task away, with a name or without.
+    <make()
+    y = make()
+    _ = <y
+    print(make().cancel() catch -1)
+    y2, n = two()
+    print(n, >y2 catch -1)
+    # These have no error to lose.
+    _ = sure(1)&
+    print(look(?sure(1)&))
+
+fail "task fallible with no name as a statement", "11:3: this statement makes a `Task[Int!]`, whose error would be lost, and does not use it; name it (`t = ...`), and wait for it, `>t!`, or move it into a place that keeps it", errors: 1
+  error E
+    bad
+
+  fun make() -> Task[Int!]
+    f()&
+
+  fun f() -> Int!
+    return E.bad
+
+  sub main()
+    make()
 
 fail "task fallible lost in a method Rig calls by itself", "`Ea[Task[Int!]].eq` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped where its scope ends without being waited for, so its error would be lost. Rig calls `eq` by itself, so it is checked where the type is made, used or not: throw it away with `<y` where that scope ends, or wait for the task first, and make the type of what it gives", "`Oa[Task[Int!]].order` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped where its scope ends without being waited for, so its error would be lost. Rig calls `order` by itself, so it is checked where the type is made, used or not: throw it away with `<y` where that scope ends, or wait for the task first, and make the type of what it gives", "`Ha[Task[Int!]].hash_into` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped where its scope ends without being waited for, so its error would be lost. Rig calls `hash_into` by itself, so it is checked where the type is made, used or not: throw it away with `<y` where that scope ends, or wait for the task first, and make the type of what it gives", "`Pa[Task[Int!]].print` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped where its scope ends without being waited for, so its error would be lost. Rig calls `print` by itself, so it is checked where the type is made, used or not: throw it away with `<y` where that scope ends, or wait for the task first, and make the type of what it gives", errors: 4
   # Each is checked where its type is made, though nothing here compares,

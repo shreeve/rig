@@ -172,7 +172,7 @@ pub fn walkFun(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, params: Se
     try walked;
     if (top) try noteWalked(self, root, name);
     if (top and self.items_seen.items.len > 0) try generic.walkItemInstances(self, root, name, tparams, params, returns, body);
-    if (tvars) |tv| if (self.errors_found == found) try again.record(self, again_body, tv, self.plain_reqs.items.len > reqs, open);
+    if (tvars) |tv| if (self.errors_found == found) try again.record(self, again_body, tv, self.plain_reqs.items.len > reqs and again.anyOpen(self.sema, tv), open);
 }
 
 pub fn walkFunOnce(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, params: Sexp, returns: Sexp, body: Sexp) Error!void {
@@ -297,6 +297,7 @@ pub fn bindParam(self: *Checker, p: Sexp) Error!void {
         // Written `f: once ?fun() -> T`, as the function's origins record.
         .once = self.func.binding_params and index < @bitSizeOf(sema.ParamMask) and self.func.origins.once & sema.paramBit(index) != 0,
     }, .{});
+    if (ty) |t| if (std.mem.eql(u8, types.text(self, name_node), "_")) try exits.checkUnnamed(self, name_node, t, .bound);
     // Views handed in by the caller: an external loan on the param
     // itself marks them as returnable and conflict-free. It is a
     // write loan when the param holds a write view, as `!T` or
@@ -537,7 +538,10 @@ pub fn walkList(self: *Checker, ex: lowered.Expr, kind: Tag) Error!Value {
             .@"catch" => walkCatch(self, ex),
             .@"??" => walkNullish(self, ex),
             .propagate, .propagate_none => walkPropagate(self, ex),
-            .call => walkCall(self, ex),
+            .call => blk: {
+                try exits.checkMadeBefore(self, ir.Call.args(sexp));
+                break :blk walkCall(self, ex);
+            },
             // A destructure's target takes its result's loans.
             .result_part => self.part_value,
             .member, .index, .inst => if (self.sema.instanceOf(sexp) != null) .{} else walkMember(self, ex),
@@ -546,6 +550,7 @@ pub fn walkList(self: *Checker, ex: lowered.Expr, kind: Tag) Error!Value {
                 break :blk walkConsumedE(self, lowered.operand(self, ex, 1), .argument);
             },
             .array => blk: {
+                try exits.checkMadeBefore(self, ir.Array.elems(sexp));
                 var v: Value = .{};
                 for (0..ir.Array.elems(sexp).len) |i| {
                     if (self_check) expectRole(self, lowered.operand(self, ex, i), .{ .sink = .element });
@@ -1986,6 +1991,7 @@ pub fn keepViewTemps(self: *Checker, temps_start: usize, v: Value) Error!Value {
 /// it before that part (`beforeParts`).
 pub fn holdTemp(self: *Checker, node: Sexp, v: Value) Error!Value {
     const pos = notes.startOf(self, node);
+    if (types.exprType(self, node)) |ty| try exits.checkUnnamed(self, node, ty, .statement);
     const lv = tempOf(self, node);
     const id = if (liveTemp(self, node, lv)) |id| blk: {
         self.valueMade(&self.vars.items[id]);
@@ -2191,7 +2197,11 @@ pub fn walkSet(self: *Checker, node: Sexp, set_steps: []const lir.Step) Error!vo
     // The target takes the value where the store runs.
     if (set_steps.len > 0) live.atStep(self, &set_steps[set_steps.len - 1]);
 
-    if (std.mem.eql(u8, name, "_")) return;
+    if (std.mem.eql(u8, name, "_")) {
+        // `_ = <t` throws `t` away, as `<t` does.
+        if (!expr.isKind(.move)) if (types.exprType(self, expr)) |ty| try exits.checkUnnamed(self, expr, ty, .discarded);
+        return;
+    }
 
     switch (kind) {
         .shadow => try bindNew(self, target, false, if (is_lambda) expr else .nil, value),
@@ -2283,6 +2293,7 @@ pub fn reassign(self: *Checker, id: VarId, pos: u32, value: Value, repoints: boo
     try rules.checkAssignable(self, id, pos);
     if (self.diagnostics.items.len != before and self.quiet == 0) return;
     const v = self.vars.items[id];
+    try exits.checkOverwritten(self, id, pos, v.ref == .write and !repoints);
     if (v.kind == .capture and v.ref == .write) {
         // Assigning a captured write view writes into the value it
         // views.
@@ -3169,6 +3180,7 @@ pub fn walkDestructure(self: *Checker, e: lowered.Expr) Error!void {
     for (targets, held, parts, 0..) |t, *h, part, k| {
         h.* = t.isKind(.set) or k >= tys.len or try generic.dropReads(self, null, tys[k], true);
         if (h.*) kept = try self.valueUnion(kept, part);
+        if (!t.isKind(.set) and k < tys.len) try exits.checkUnnamed(self, t, tys[k], .result);
     }
     const pos = notes.startOf(self, node);
     const id = try self.addVar(.{ .name = "the call's results", .decl = pos, .ty = types.exprType(self, value), .kind = .hidden }, .{ .loans = kept.loans });
@@ -3793,6 +3805,8 @@ pub fn walkPropagate(self: *Checker, ex: lowered.Expr) Error!Value {
         const at = self.point;
         defer self.point = at;
         live.atFailure(self, ex);
+        // What `e?` passes on is no error, so one it drops is lost unseen.
+        if (node.isKind(.propagate_none)) try exits.checkGivenUp(self, node, "?");
         _ = try exits.exitTo(self, .{ .exit = .{ .propagate = node.isKind(.propagate) } });
     }
     return v;
@@ -3888,6 +3902,7 @@ pub fn walkReturn(self: *Checker, e: lowered.Expr) Error!void {
     // `return a, b`: each part leaves the function as `return x`
     // does, left to right.
     if (value.isKind(.results)) {
+        try exits.checkMadeBefore(self, ir.Results.values(value));
         const tys: []const TypeId = if (self.func.ret_ty) |r| sema.resultsOf(self.sema, r) orelse &.{} else &.{};
         for (0..lowered.operandCount(value_e)) |i| {
             const ty: ?TypeId = if (i < tys.len) tys[i] else null;
@@ -3895,6 +3910,7 @@ pub fn walkReturn(self: *Checker, e: lowered.Expr) Error!void {
         }
     } else if (value != .nil) result = try walkReturnValueE(self, value_e, null);
     live.atJump(self, lowered.stepsIn(self, e));
+    try exits.checkGivenUp(self, node, "return");
     _ = try exits.exitTo(self, .{ .exit = .{ .@"return" = value != .nil and mayFail(self, value) }, .result = result.loans });
     self.reachable = false;
 }
@@ -4077,7 +4093,9 @@ pub fn walkConditionParts(self: *Checker, cond: lowered.Expr, body: Sexp, fail: 
                 try v.each(lowered.operand(v.c, e, 1));
                 return;
             }
+            const before: u32 = @intCast(v.c.vars.items.len);
             try walkConditionPart(v.c, e, v.body);
+            if (v.fail.to) |to| try exits.checkUnbound(v.c, to.vars, before, e.node);
             const saved = v.c.loop;
             defer v.c.loop = saved;
             v.c.loop = v.loop;
@@ -4121,7 +4139,9 @@ pub fn walkConditionPart(self: *Checker, ce: lowered.Expr, body: Sexp) Error!voi
     const bound = if (header != null) try walkView(self, value, .read) else try walkConsumedE(self, value, .binding);
     self.temps.shrinkRetainingCapacity(@min(temps_start, self.temps.items.len));
     try self.pushScopeFor(.block, body);
-    try bindNew(self, ir.As.name(cond), false, .nil, bound);
+    const name = ir.As.name(cond);
+    try bindNew(self, name, false, .nil, bound);
+    if (header == null) try checkUnnamedBinding(self, name);
     // The binding holds the value from the part's own point on.
     if (live.ptOf(self, ce)) |p| self.point = p;
     try endTemps(self, try lowered.endsAt(self, value, vars_mark, .header));
@@ -4185,6 +4205,9 @@ pub const Scrutinee = struct {
     write: bool = false,
     /// The subject carries `?` or `!` (`match ?e`, `match !e`).
     marked: bool = false,
+    /// The match drops the subject: a value made there or taken with `<`,
+    /// and no view.
+    takes: bool = false,
 };
 
 /// Whether a `match` reads the value its subject `e` gives where
@@ -4390,6 +4413,9 @@ fn walkSubject(self: *Checker, match: Sexp, scrut_e: lowered.Expr) Error!Subject
         };
         info.shown = notes.spanText(self, node);
     }
+    // A branch of two places, whose value the match reads there, has an
+    // error before this: it would be no value the match drops.
+    info.takes = !viewed and info.root == null and info.via != .shared and !types.isView(self, types.exprType(self, scrut));
     const scrut_temps = self.temps.items.len;
     const vars_mark: VarId = @intCast(self.vars.items.len);
     const in_place = !viewed and hasGuard(match) and lowering.rereadsSubject(self.sema, match);
@@ -4438,6 +4464,13 @@ fn walkReadInPlace(self: *Checker, e: lowered.Expr, read: *[]const Loan) Error!V
     return v;
 }
 
+/// A match that takes its value drops the payload fields the variant pattern
+/// `pattern` gives no name (`exits.checkUnnamed`).
+fn checkUnnamedFields(self: *Checker, pattern: Sexp, info: Scrutinee) Error!void {
+    if (!info.takes) return;
+    for (self.sema.payloadUnnamed(pattern)) |t| if (types.known(self, t)) |ty| try exits.checkUnnamed(self, pattern, ty, .field);
+}
+
 /// Bind a pattern's names. Returns true for a catch-all pattern.
 pub fn bindPattern(self: *Checker, pattern: Sexp, info: Scrutinee, scrut_value: Value) Error!bool {
     switch (pattern) {
@@ -4454,6 +4487,7 @@ pub fn bindPattern(self: *Checker, pattern: Sexp, info: Scrutinee, scrut_value: 
             return true;
         },
         .list => {
+            try checkUnnamedFields(self, pattern, info);
             if (pattern.isKind(.variant_pattern)) {
                 const ctx = self.sema;
                 for (ctx.payloadBindings(pattern) orelse &.{}) |b| {
@@ -4471,11 +4505,17 @@ pub fn bindPattern(self: *Checker, pattern: Sexp, info: Scrutinee, scrut_value: 
             // first alternative that binds it; every alternative binds
             // the same names with the same types, so they are bound
             // as that one binds them.
-            if (pattern.isKind(.alt_pattern)) for (ir.AltPattern.alts(pattern)) |alt| {
-                if (!alt.isKind(.variant_pattern) or !sema.matchesBinds(self.sema, alt)) continue;
-                _ = try bindPattern(self, alt, info, scrut_value);
-                break;
-            };
+            if (pattern.isKind(.alt_pattern)) {
+                var bound = false;
+                for (ir.AltPattern.alts(pattern)) |alt| {
+                    if (bound or !alt.isKind(.variant_pattern) or !sema.matchesBinds(self.sema, alt)) {
+                        try checkUnnamedFields(self, alt, info);
+                        continue;
+                    }
+                    _ = try bindPattern(self, alt, info, scrut_value);
+                    bound = true;
+                }
+            }
             // `g: E =>` binds the whole error, narrowed to a set, as a
             // payload is bound: a view of the matched value under
             // `match e`, the value itself under `match <e`.
@@ -4934,6 +4974,14 @@ pub fn walkStep(self: *Checker, spec: LoopSpec) Error!void {
     _ = try walkStmtValueE(self, lowered.bodyStmt(self, step, spec.lir_step orelse lowered.uncovered(self, step)), null);
 }
 
+/// The `_` that `name`, a loop's or an `as`'s, may be takes a value it drops
+/// (`exits.checkUnnamed`): no symbol holds its type, which the type checker
+/// records where it takes one.
+fn checkUnnamedBinding(self: *Checker, name: Sexp) Error!void {
+    if (name != .src or !std.mem.eql(u8, types.text(self, name), "_")) return;
+    if (types.exprType(self, name)) |ty| try exits.checkUnnamed(self, name, ty, .bound);
+}
+
 pub fn bindLoopElems(self: *Checker, spec: LoopSpec) Error!void {
     var elem_loans: []const Loan = &.{};
     if (spec.source_root) |root| if (self.flowLive(root)) {
@@ -4965,6 +5013,7 @@ pub fn bindLoopElems(self: *Checker, spec: LoopSpec) Error!void {
             .elem_of = if (elem_loans.len > 0) spec.source_root else null,
             .in_slot = if (spec.in_place) try self.unionLoans(elem_loans, spec.moved) else null,
         }, .{ .loans = if (types.mayCarryLoan(self, ty)) try self.unionLoans(elem_loans, spec.moved) else generic.taintedNone(self, ty, .{ .loans = try self.unionLoans(elem_loans, spec.moved) }) });
+        if (!spec.elem_view) try checkUnnamedBinding(self, spec.elem1);
     }
     if (spec.elem2 == .src) {
         const pos = spec.elem2.src.pos;

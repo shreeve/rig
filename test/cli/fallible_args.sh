@@ -457,6 +457,147 @@ sub main()
   w(g(1)&)
 END
 done
+# With both left out, a task whose error no body waits for is lost by a body
+# that drops a `Task[T]`: each of these is refused by what `T` is.
+cat >lost.rig <<'END'
+error E
+  bad
+
+fun f(n: Int) -> Int!
+  return E.bad if n > 0
+  n
+
+sub at_the_end[T](t: Task[T])
+  print("held")
+
+sub on_one_path[T](t: Task[T], n: Int)
+  if n > 0
+    <t
+  print("held")
+
+sub a_set[T](ts: Tasks[T])
+  print("held")
+
+sub put_in_a_set[T](t: Task[T])
+  ts: Tasks[T] = Tasks()
+  !ts.add(<t)
+
+sub over[T](a: Task[T], b: Task[T])
+  x = <a
+  x = <b
+  <x
+
+sub over_a_view[T](a: !Task[T], b: Task[T])
+  a = <b
+
+sub at_a_return[T](t: Task[T], n: Int)
+  return if n > 5
+  <t
+
+sub at_a_break[T](l: List[Task[T]], n: Int)
+  for t in <l
+    break if n > 5
+    <t
+
+sub taken[T](o: Task[T]?)
+  if <o as t
+    print("held")
+
+# What copies may be given with an error too.
+sub of_a_copy[T: Copy](t: Task[T])
+  print("held")
+
+sub of_plain[T: Copy + Owned](t: Task[T])
+  print("held")
+
+# The other passes it on, and the body it goes to drops it.
+sub passed_on[T](t: Task[T])
+  at_the_end(<t)
+
+sub to_any[T](x: T)
+  print("held")
+
+sub to_a_bare_one[T](t: Task[T])
+  to_any(<t)
+
+sub unnamed[T](t: Task[T])
+  _ = back(<t)
+
+fun back[T](t: Task[T]) -> Task[T]
+  <t
+
+obj B[T]
+  t: Task[T]
+
+  sub put(?@, u: Task[T])
+    print("held")
+
+  sub put_any[U](?@, u: Task[U])
+    print("held")
+
+api P
+  sub given[T](?@, t: Task[T])
+    print("held")
+
+obj Q: P
+  n: Int
+
+sub main()
+  at_the_end(f(0)&)
+  on_one_path(f(0)&, 1)
+  ts: Tasks[Int!] = Tasks()
+  a_set(<ts)
+  put_in_a_set(f(0)&)
+  over(f(0)&, f(1)&)
+  t = f(0)&
+  over_a_view(!t, f(1)&)
+  <t
+  at_a_return(f(0)&, 0)
+  l = List[Task[Int!]]()
+  at_a_break(<l, 0)
+  taken(f(0)&)
+  passed_on(f(0)&)
+  to_a_bare_one(f(0)&)
+  unnamed(f(0)&)
+  b = B(t: f(0)&)
+  b.put(f(0)&)
+  b.put_any(f(0)&)
+  Q(n: 1).given(f(0)&)
+END
+out=$(RIG_SELF_CHECK_FALLIBLE=all rig check lost.rig 2>&1)
+expect_rc $? 1 "lost, by what it holds: $out"
+while IFS= read -r says; do
+    expect_has "$out" "$says" "lost, by what it holds"
+done <<'END'
+lost.rig:101:5: error: `B[Int!].put` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `u` is dropped where its scope ends without being waited for
+lost.rig:84:3: error: `at_the_end[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `t` is dropped where its scope ends without being waited for
+lost.rig:85:3: error: `on_one_path[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `t` is dropped on some paths where its scope ends without being waited for
+lost.rig:13:6:   note: `t` is dropped here, but not on every path
+lost.rig:87:3: error: `a_set[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `ts` is dropped where its scope ends without being waited for
+lost.rig:88:3: error: `put_in_a_set[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `ts` is dropped where its scope ends without being waited for
+lost.rig:89:3: error: `over[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `x` is written over without being waited for
+lost.rig:91:3: error: `over_a_view[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: what `a` views is written over without being waited for
+lost.rig:93:3: error: `at_a_return[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: a `return` drops `t` without waiting for it
+lost.rig:95:3: error: `at_a_break[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: a `break` drops `t` without waiting for it
+lost.rig:96:3: error: `taken[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `t` is dropped where its scope ends without being waited for
+lost.rig:99:3: error: `unnamed[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `back(<t)` is dropped by `_ =` without being waited for
+lost.rig:102:5: error: `put_any[Int!]` breaks a rule in the generic body, where `U = Int!` is what a call that can fail gives: `u` is dropped where its scope ends without being waited for
+lost.rig:103:11: error: `Q.given` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `t` is dropped where its scope ends without being waited for
+lost.rig:98:3: error: `to_any[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped where its scope ends without being waited for
+lost.rig:98:3:   note: `to_any[Task[Int!]]` is made by `to_a_bare_one[Int!]`
+END
+expect_eq "$(grep -c ': error: ' <<<"$out")" 14 "lost, by what it holds: $out"
+instance lost
+out=$(rig check lost.rig 2>&1)
+expect_has "$out" "$value" "lost"
+# Where `T` is to copy, that `X!` does not comes first.
+{ cat lost.rig; printf '%s\n' '  of_a_copy(f(0)&)' '  of_plain(f(0)&)'; } >lost_copied.rig
+out=$(RIG_SELF_CHECK_FALLIBLE=all rig check lost_copied.rig 2>&1)
+expect_rc $? 1 "lost_copied, by what it holds: $out"
+for of in of_a_copy of_plain; do
+    expect_has "$out" "\`$of[Int!]\` cannot use \`T = Int!\`: \`Int!\` cannot be copied" "lost_copied, by what it holds"
+done
+instance lost_copied
 # `$plain` of it is false, so the branch that copies is not taken.
 { cat head.txt; cat <<'END'; } >plain.rig
 
