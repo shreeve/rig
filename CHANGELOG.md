@@ -63,6 +63,7 @@ program and the rewrite for each thing under "Breaking".
 - A pattern that names a member its error set does not have is an error also where the subject is a union of sets, or any `error`: ``no variant `badq` on enum `E` ``. With fields, `E.badq(at)`, `rig check` accepted it, and Zig stopped the build.
 - A method that does not fit an API of another module has that error. A call that then asked for the API's associated type stopped `rig check` with an internal error.
 - A call that can fail and is not handled has that one error. What uses its result has none that only follows from it.
+- Text over several lines left open in a slot of a template, ``print(`a{size("""``, has its error. `rig check` stopped with an internal error.
 - No message names a type `invalid`: a type made with a part that is not known is not known itself.
 - Bounds of the type's parameter in the brackets of a method in its body, `fun out[T: Copy](?@)`, are one error, which shows the method declared outside the body.
 - Where several instances with two type parameters or more break a rule of a generic body, each is reported, not the first alone.

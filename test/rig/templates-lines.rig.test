@@ -164,6 +164,15 @@ fail "text block unterminated", "unterminated text"
   s = """
     a
 
+fail "text block unterminated in a slot", "1:11: a slot ends on its template's line: close it with `}`", errors: 1
+  print(`a{size("""
+    xyz
+
+fail "text block unterminated in a slot, a bracket open on a line before", "2:7: a slot ends on its template's line: close it with `}`", "1:8: the `(` opened here is not closed", errors: 1
+  print(
+    `a{size("""
+    xyz
+
 fail "text block joins lines", "a `\\` at the end of a line of text is reserved for joining lines"
   s = """
     a\
