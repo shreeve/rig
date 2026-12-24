@@ -5493,6 +5493,9 @@ pub fn isolateCall(self: *Checker, supervise: bool, pos: u32, args: []const Sexp
         const gives = if (fails) try self.ctx.intern(.{ .fallible = .{ .ok = value } }) else value;
         fn_ty = try self.ctx.intern(.{ .function = .{ .params = &.{}, .returns = gives, .is_sub = sema.returnsNothing(self.ctx, gives) } });
     }
+    // Checked against a type with poison in it, the closure would say
+    // nothing of its own errors.
+    if (f.isKind(.lambda) and self.isPoison(value)) return try CallCheck.skipClosureCall(self, args, f, &.{}, false);
     if (!try hidesNoTask(self, f, value, .isolated, shown)) return try CallCheck.skipCall(self, args);
     const result = try self.ctx.intern(.{ .fallible = .{ .ok = value, .set = try waitSet(self, if (fails) &.{self.ctx.types.get(returns).fallible.set} else &.{}) } });
     const params, const names = try optionParams(self, args, try sema.callableOfFn(self.ctx, fn_ty), "f");
