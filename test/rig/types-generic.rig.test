@@ -2172,6 +2172,16 @@ test "generic literal operands", '''
   3.5 -2.5
   14
   27 29 12.0
+  [11, 36, 4, 3, -4, 9] true [12, 28, 90, 5, 14, 12] false
+  [11.0, 36.0, 4.0, 3.0, -4.0, 9.0] true [3.0, 10.0, 90.0, 0.5, 5.0, 7.5]
+  255 8 70 103
+  307 264 3 103
+  7 135 135
+  162 207 207
+  13 8 8
+  7 135 135
+  7 -9223372036854775801 9223372036854775815
+  0.3 0.3
 '''
   # Literals combined with a generic `T` take the instance's type: the
   # instances here hold every literal the body uses.
@@ -2191,15 +2201,62 @@ test "generic literal operands", '''
       n += (x if up else n)
       (n if up else x) * 2 - (o ?? x) + [(x if up else n), n].sum()
 
+    # Literals that branch, in an operand, an arm, and a block: each is
+    # a `T`, not an `Int` or a `Float`, so an F32's product is an F32's.
+    fun chosen(?@, up: Bool) -> [6]T
+      z = @total
+      z *= match up
+        true => 1 + 2
+        false => 1 if z < 1 else 2
+      z -= if up
+        _ = z
+        300 - 299
+      else
+        2
+      [z, @total * (3 if up else 2) * (3 if up else 2), max((1 if up else 90), @total), @total + -(1 if up else 2), @total * (-1 if up else 2), @total + (3 - 5 + 7)]
+
+    fun scaled(?@, up: Bool) -> T
+      @total * (1 if up else 3) / (10 if up else 7)
+
+    fun below(?@, up: Bool) -> Bool
+      @total < (5 if up else 2)
+
     sub add(!@, x: T)
       @total += x
       @total -= 1
+      @total += (1 if x < x else 2) - 2
 
   obj Bits[T: Integer]
     v: T
 
     fun doubled(?@) -> T
       @v << 1
+
+    # A U8's addition stops at 255 and wraps at 256, and a constant's own
+    # parts may pass its range.
+    fun stopped(?@, up: Bool) -> T
+      (200 if up else 2) +| 100 +| @v
+
+    fun wrapped(?@, up: Bool) -> T
+      ((2 if up else 1) +% 255) +% @v
+
+    fun masked(?@, up: Bool) -> T
+      z = ((1 if up else 2) << 6) | @v
+      z &= (70 if up else 3)
+      z
+
+    fun folded(?@) -> T
+      (@v ^ (300 -% 250)) + (300 - 250)
+
+    # A constant that wraps or stops partway does so in `T`, before what is
+    # around it reads it.
+    fun partway(?@, n: Int) -> T
+      match n
+        0 => @v + (255 +% 1) / 2
+        1 => @v + ((200 +| 100) - 100)
+        2 => @v + ((4 -| 9) + 5 + (1 if n == 2 else 2))
+        3 => @v + ((255 +% 1) / 2 if n == 3 else 2)
+        _ => @v + (9223372036854775807 +% 1)
 
   a: Acc[Int] = Acc(total: 5)
   f: Acc[Float] = Acc(total: 2.5)
@@ -2209,6 +2266,74 @@ test "generic literal operands", '''
   print(f.bumped(), f.negated())
   print(u.doubled())
   print(a.mixed(2, none, true), a.mixed(2, 3, false), f.mixed(1.5, none, true))
+  i: Acc[I8] = Acc(total: 4)
+  g: Acc[F32] = Acc(total: 4)
+  print(i.chosen(true), i.below(true), a.chosen(false), a.below(false))
+  print(g.chosen(true), g.below(true), f.chosen(false))
+  w: Bits[Int] = Bits(v: 7)
+  print(u.stopped(true), u.wrapped(true), u.masked(true), u.folded())
+  print(w.stopped(true), w.wrapped(true), w.masked(false), w.folded())
+  l: Bits[I128] = Bits(v: 7)
+  for n in 0..5
+    print(u.partway(n), w.partway(n), l.partway(n))
+  h: Acc[F32] = Acc(total: 3)
+  print(h.scaled(true), Acc(total: 3.0).scaled(true))
+
+fail "generic literal that branches must fit", "22:1: `add[U8]` cannot use `T = U8`: the generic body applies `+` to a `T` and the literal `300`, which `U8` cannot hold", "23:1: `sub_[U8]` cannot use `T = U8`: the generic body applies `+` to a `T` and the literal `-1`, which `U8` cannot hold", "24:1: `wide[F32]` cannot use `T = F32`: the generic body applies `*` to a `T` and a float literal past `F32`'s range, which `F32` cannot hold", "25:1: `exact[F32]` cannot use `T = F32`: the generic body applies `+` to a `T` and the literal `16777217`, which `F32` cannot hold", "26:1: `shift[U8]` cannot use `T = U8`: the generic body shifts a `T` by 9 bits, which `U8` is too narrow for", errors: 5
+  # Each value it may give is a `T`, as each must be of a concrete type.
+  sub add[T: Copy + Num + Print](a: T, c: Bool)
+    print(a + (3 if c else 300))
+
+  sub sub_[T: Copy + Num + Print](a: T, c: Bool)
+    print(a + -(1 if c else 2))
+
+  sub wide[T: Copy + Num + Print](a: T, c: Bool)
+    print(a * (1e39 if c else 2.0))
+
+  sub exact[T: Copy + Num + Print](a: T, c: Bool)
+    print(a + (16777217 if c else 2))
+
+  sub shift[T: Copy + Integer + Print](a: T, c: Bool)
+    print(a + ((1 if c else 2) << 9))
+
+  add(4, true)
+  sub_(4, true)
+  wide(4.0, true)
+  exact(4, true)
+  shift(4, true)
+  add(U8(4), true)
+  sub_(U8(4), true)
+  wide(F32(4), true)
+  exact(F32(4), true)
+  shift(U8(4), true)
+
+fail "generic constant that wraps partway must be one of the type's", "17:1: `half[U8]` cannot use `T = U8`: the generic body divides by a constant that is 0 in `U8`", "18:1: `sum[U8]` cannot use `T = U8`: the generic body applies `+` to a `T` and a constant that wraps or stops at its type's limits, which is none of `U8`", "19:1: `shift[U8]` cannot use `T = U8`: the generic body shifts a `T` by 8 bits, which `U8` is too narrow for", errors: 3
+  # At `U8`, `255 +% 1` is 0, and `(5 -% 7) + 10` is past 255.
+  sub half[T: Copy + Integer + Print](a: T)
+    print(a / (255 +% 1), (255 +% 1) / a)
+
+  sub sum[T: Copy + Integer + Print](a: T)
+    print(a + ((5 -% 7) + 10))
+
+  sub shift[T: Copy + Integer + Print](a: T)
+    print(a + (1 << 9 >> 8))
+
+  half(4)
+  sum(4)
+  shift(4)
+  half(I16(4))
+  sum(I8(4))
+  shift(U16(4))
+  half(U8(4))
+  sum(U8(4))
+  shift(U8(4))
+
+fail "literal that branches negated beside an unsigned number", "3:15: cannot negate a value of unsigned type `U8`", errors: 1
+  # Zig refused it.
+  sub neg(a: U8, c: Bool)
+    print(a + -(1 if c else 2))
+
+  neg(U8(4), true)
 
 test "generic literal order", '''
   3.0 3.0 2
@@ -2373,7 +2498,7 @@ test "generic optional equality", '''
     a == b
 
   fun is3[T: Eq](x: T?) -> Bool
-    x == 3 and not (3 != x)
+    x == 3 and not (3 != x) and x == (3 if x == 3 else 4)
 
   x: Int? = 3
   n: Int? = none
