@@ -1198,7 +1198,9 @@ sub main()
 ```
 
 Write in the second API what the method does, here `from a, b` in `Last.pick`;
-or make the method do only what both say.
+or make the method do only what both say. A function that needs only one of the two
+asks for only that one in its bound, `[P: Either]`, and a type that provides `Either`
+alone will do.
 
 **Two APIs whose methods ask different `$plain` questions** cannot be met by one
 method, since a call passes the answers its own API asks for. The build stops
