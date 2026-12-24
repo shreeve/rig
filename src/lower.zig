@@ -3170,6 +3170,13 @@ pub fn isTypeCallee(ctx: *const SemContext, obj: Sexp) bool {
     };
 }
 
+/// Whether `obj` names an API, the `Go` of `Go.go(x)` or the `lib.Go` of
+/// `lib.Go.go(x)`.
+fn isApiName(ctx: *const SemContext, obj: Sexp) bool {
+    if (obj.isKind(.member)) return (moduleMemberSym(ctx, obj) orelse return false).kind == .api;
+    return ctx.symbols.items[ctx.symbolOf(obj) orelse return false].kind == .api;
+}
+
 /// The symbol `module.name` names in that module; null when `obj` is
 /// not a module's member.
 pub fn moduleMemberSym(ctx: *const SemContext, obj: Sexp) ?sema.Symbol {
@@ -3273,8 +3280,9 @@ fn heldSelf(ctx: *const SemContext, call: Sexp) ?Sexp {
 /// callee that is a value, `pick(k)(...)`, `fs[i](...)`, `mk().f(...)`,
 /// `b.f(...)`, or a local `f` an argument may reassign, held as
 /// `invoked`. A function, a constant, a fixed binding, a stack
-/// closure, a type, a module's function, an instance, and a closure
-/// literal (built first, `invoked`) are no such value.
+/// closure, a type, a module's function, an API's method by the API's
+/// name, an instance, and a closure literal (built first, `invoked`)
+/// are no such value.
 pub fn heldFirst(ctx: *const SemContext, call: Sexp) ?HeldFirst {
     if (heldSelf(ctx, call)) |recv| return .{ .node = viewedPlace(recv), .kind = .self };
     const callee = ctx.calleeOf(call);
@@ -3286,7 +3294,10 @@ pub fn heldFirst(ctx: *const SemContext, call: Sexp) ?HeldFirst {
         }
     }
     if (callee.isKind(.lambda) or ctx.instanceOf(callee) != null) return null;
-    if (callee.isKind(.member) and isTypeCallee(ctx, ir.Member.object(callee))) return null;
+    if (callee.isKind(.member)) {
+        const obj = ir.Member.object(callee);
+        if (isTypeCallee(ctx, obj) or isApiName(ctx, obj)) return null;
+    }
     if (fnType(ctx, typeOf(ctx, callee)) == null) return null;
     return .{ .node = callee, .kind = .invoked };
 }

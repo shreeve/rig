@@ -33,6 +33,7 @@ the `rig` to check with).
 
 ### Fixed
 
+- **A closure written in a call by an API's name builds.** For `Go.go(x, |q| q + 1)`, where `Go` is an API, `rig check` accepted the call and Zig then stopped the build. The same holds for another module's API, `lib.Go.go(...)`, and in a generic body.
 - Bounds of the type's parameter in the brackets of a method in its body, `fun out[T: Copy](?@)`, are one error, which shows the method declared outside the body.
 - Where several instances with two type parameters or more break a rule of a generic body, each is reported, not the first alone.
 

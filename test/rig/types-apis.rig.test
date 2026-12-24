@@ -7668,6 +7668,72 @@ test "apis object called by the API's name", "4.0 6.0"
   sq = Square(side: 1.0)
   print(Shape.area(?sq) * 4.0, show(!sq))
 
+test "apis a closure written in a call by the API's name", "2 3 4 5"
+  # `Go.go(x, |q| q + 1)` names a function, not a value the call holds
+  # before its arguments: for a type, under a bound, and for an object.
+
+  api Go
+    fun go(?@, f: ?fun(Int) -> Int) -> Int
+
+  obj P: Go
+    n: Int
+
+    fun go(?@, f: ?fun(Int) -> Int) -> Int
+      f(@n)
+
+  fun under[T: Go](x: ?T) -> Int
+    Go.go(x, |q| q + 2)
+
+  x = P(n: 1)
+  o: ?{Go} = ?x
+  k = 4
+  print(Go.go(x, |q| q + 1), under(?x), Go.go(o, |q| q + 3), Go.go(?x, |+k, q: Int| q + k))
+
+test "apis a closure written in a call by the name of another module's API", "2 3"
+  use lib
+
+  obj P: lib.Go
+    n: Int
+
+    fun go(?@, f: ?fun(Int) -> Int) -> Int
+      f(@n)
+
+  fun under[T: lib.Go](x: ?T) -> Int
+    lib.Go.go(x, |q| q + 2)
+
+  sub main()
+    x = P(n: 1)
+    print(lib.Go.go(x, |q| q + 1), under(?x))
+
+  file "lib.rig"
+    pub api Go
+      fun go(?@, f: ?fun(Int) -> Int) -> Int
+
+test "apis a closure in a call by the API's name keeps the arguments' order", "a 1\nb 2\n112\nb 3\n113"
+  # The arguments run in the order written, the closure among them, and
+  # one that can fail leaves before those after it.
+
+  api Go
+    fun go(?@, a: Int, f: ?fun(Int) -> Int, b: Int) -> Int
+
+  obj P: Go
+    n: Int
+
+    fun go(?@, a: Int, f: ?fun(Int) -> Int, b: Int) -> Int
+      f(a * 10 + b) + @n
+
+  fun said(name: String, n: Int) -> Int
+    print(name, n)
+    n
+
+  fun may(n: Int) -> Int!
+    n
+
+  sub main()!
+    x = P(n: 99)
+    print(Go.go(x, said("a", 1), |q| q + 1, said("b", 2)))
+    print(Go.go(x, may(1)!, |q| q + 1, said("b", 3)))
+
 test "apis object of a read view of plain data, in its block", "8.0 2.0"
   # A read view of plain data may be held as a copy, with no address of
   # its own: the object views a copy, a local of the block that erases
