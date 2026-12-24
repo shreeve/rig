@@ -3,9 +3,9 @@
 **Who should upgrade:** anyone whose program does one of these two things. No
 other program is affected.
 
-- Tasks share a `*Cell[K]`, where no variant of `K` holds a value and `K` is one of
-  three: an enum with a variant written with empty parentheses, `b()`; a generic
-  enum, `enum G[T]`; or an error set. This is part 3, and is found in ordinary code.
+- Tasks share a `*Cell` of an enum with a variant written `b()`, of a generic enum
+  (`enum G[T]`), or of an error set (`error Bad`), where no variant holds a value:
+  part 3. This is found in ordinary code.
 - An API is built on two others, `api Both: First + Second`, that each declare a
   method of the same name: parts 1 and 2.
 
@@ -127,7 +127,10 @@ stops with "double free or free of memory that was never allocated"; what it
 does without that check is not defined. 0.7.11 stops the build, and names
 `Second.count` and the question.
 
-### 3. Tasks share a Cell of an enum with a variant written `b()`
+### 3. Tasks share a Cell of an enum with a variant `b()`, a generic enum, or an error set
+
+All three kinds have the fault, where no variant holds a value. Here it is an enum
+with a variant written `b()`:
 
 ```
 enum K

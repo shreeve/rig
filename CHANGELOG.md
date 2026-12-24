@@ -22,10 +22,10 @@ the `rig` to check with).
 
 > **Safety release.** 0.7.11 closes three memory-safety holes. Tasks could share
 > a `*Cell` of an error set, of a generic enum, or of an enum with a variant
-> written `b()`, whose handles are not counted in one step, so the Cell could be freed while a task used it. And where an API
-> builds on two others that each declare a method of one name, a type's method was
-> held against the first of the two only: a call through the second could read
-> freed memory, or free it twice. Those two are in every release, 0.3.0 through
+> written `b()`, whose handles are not counted in one step, so the Cell could be
+> freed while a task used it. And where an API builds on two others that each
+> declare a method of one name, a type's method was held against the first of the
+> two only: a call through the second could read freed memory, or free it twice. Those two are in every release, 0.3.0 through
 > 0.7.10, the first in [[OPEN C: releases]]
 > ([advisory](docs/advisories/2026-12-24-two-apis-and-shared-cells.md)).
 
