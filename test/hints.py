@@ -276,7 +276,8 @@ def replace(line, col, fix, anywhere=False):
         core = old.lstrip('?!<+~*^>&')
         held = re.match(r'[A-Za-z_@(]', core) is not None and re.search(r'(?<![\w.])' + re.escape(core) + r'(?!\w)', fix) is not None
         # A bare member, `.no`, whose set `fix` names (`return Bad.no`).
-        held = held or old[0] == '.' and re.search(r'\w' + re.escape(old) + '$', fix) is not None
+        bare = old[0] == '.' and not re.match(r'[\w)\]"]', line[s - 1:s])
+        held = held or bare and re.search(r'\w' + re.escape(old) + '$', fix) is not None
         if 2 * kept < len(fix) and not held:
             continue
         # A name the line holds no more of than before, or than `fix` does.
