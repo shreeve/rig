@@ -1482,7 +1482,7 @@ pub const Checker = struct {
     }
 
     /// The type of the first field of the object type `ty` that is not
-    /// plain data, through fields of object types, with the field names
+    /// plain data, through fields that hold an object, with the field names
     /// to it written in `path` (`pos.name`); null for a standard library
     /// type.
     fn notPlainField(self: *Checker, ty: TypeId, path: *std.ArrayList(u8)) Error!?TypeId {
@@ -1495,7 +1495,14 @@ pub const Checker = struct {
             if (try sema.isPlain(self.ctx, fty)) continue;
             if (path.items.len > 0) try path.append(self.ctx.allocator, '.');
             try path.appendSlice(self.ctx.allocator, f.name);
-            return try self.notPlainField(fty, path) orelse fty;
+            // Only into an object held by value: one behind a view or a
+            // box may lead back here (`v: ?T`).
+            const inside = switch (self.ctx.types.get(fty)) {
+                .nominal => true,
+                .parameterized_nominal => sema.boxedType(self.ctx, fty) == null,
+                else => false,
+            };
+            return if (inside) try self.notPlainField(fty, path) orelse fty else fty;
         }
         return null;
     }

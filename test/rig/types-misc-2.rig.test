@@ -1693,6 +1693,26 @@ fail "struct contains itself, held by a module constant", "`U` contains itself b
   sub main()
     print(1)
 
+fail "struct that views itself, held by a module constant", "an object in a module constant must be plain data, known at compile time, and field `v` of `T` is a `?T`, which views memory: make the value in a function", "an object in a module constant must be plain data, known at compile time, and field `t.v` of `U` is a `?T`, which views memory: make the value in a function", "an object in a module constant must be plain data, known at compile time, and field `b` of `V` is a `^V`, which owns memory: make the value in a function"
+  # The search goes on only into an object the field itself holds, never
+  # through a view or a box, which may lead back.
+
+  obj T
+    v: ?T
+
+  obj U
+    t: T
+
+  obj V
+    b: ^V
+
+  A = T()
+  B = U()
+  C = V()
+
+  sub main()
+    print(1)
+
 fail "struct contains itself, laid out as declared", "`E` contains itself by value through `f`, so it would have no finite size; own it through a box (`^F`), or share it through a handle (`*F`)", "`F` contains itself by value through `e`, so it would have no finite size; own it through a box (`e: ^E`), or share it through a handle (`*E`)", errors: 2
   # An `exact` object's layout is its fields' own.
 
@@ -1705,29 +1725,20 @@ fail "struct contains itself, laid out as declared", "`E` contains itself by val
 
   print(1)
 
-fail "struct contains itself, compared and viewed", "`A` contains itself by value through `a`, so it would have no finite size; own it through a box (`a: ^B`), or share it through a handle (`*B`)", "`B` contains itself by value through `a`, so it would have no finite size; own it through a box (`^A`), or share it through a handle (`*A`)", "`C` contains itself by value through `g`, so it would have no finite size; own it through a box (`^A`), or share it through a handle (`*A`)", errors: 3
-  # Whether a read view copies the value asks the fields of each object,
-  # through an array and a generic object too.
+fail "struct contains itself, viewed by a field", "`S` contains itself by value through `next`, so it would have no finite size; own it through a box (`next: ^S`), or share it through a handle (`*S`)", "constructor of `S` is missing field `next`", errors: 2
+  # Whether a read view copies what it views asks the fields of the object,
+  # which may be word-sized.
 
-  obj A
-    a: B
-
-  obj B
-    a: [2]A
-    c: C
-
-  obj C
+  obj S
+    next: S
     n: Int
-    g: G[A]
 
-  obj G[T]
-    t: T
-
-  fun v(x: ?A) -> (?A)?
-    x
+  obj H
+    s: ?S
 
   sub main()
-    print(1)
+    h = H(s: ?S(n: 1))
+    print(h.s.n)
 
 fail "struct contains itself, as a function's options", "`Opts` contains itself by value through `inner`, so it would have no finite size; own it through a box (`inner: ^Opts`), or share it through a handle (`*Opts`)", errors: 1
   # Whether a default is made as the program runs asks the defaults of the
