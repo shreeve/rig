@@ -27,6 +27,7 @@ const timing = @import("timing.zig");
 const emit_facts = @import("facts.zig");
 const modules = @import("modules.zig");
 const sema = @import("sema.zig");
+const handed = @import("handed.zig");
 const lower = @import("lower.zig");
 const proofs = @import("proofs.zig");
 const lsp = @import("lsp.zig");
@@ -2628,6 +2629,9 @@ fn emitPackage(allocator: std.mem.Allocator, env: Env, graph: *modules.ModuleGra
     // every task does in a seeded run and in `rig test`.
     const preempting = preempt_host and tasks and !kind.seeded and !kind.tests and firstLocalTask(graph) == null;
     for (graph.modules.items, 0..) |*m, i| {
+        // Both sides of every call agree on what it hands on, or nothing is
+        // built.
+        if (try handed.wrong(allocator, m.sema)) |what| fatal("internal error: `{s}`: {s}; nothing was built, please report it", .{ m.display, what });
         var file_buffer: std.Io.Writer.Allocating = .init(allocator);
         var em = emit.Emitter.init(allocator, m.source, &file_buffer.writer, emit_facts.Facts.of(m.sema));
         defer em.deinit();
@@ -3659,6 +3663,7 @@ test {
     _ = map_trace;
     _ = @import("ownership.zig");
     _ = @import("lir.zig");
+    _ = @import("handed.zig");
     _ = @import("runtime.zig");
     _ = @import("nametable.zig");
     _ = @import("symbols.zig");

@@ -1361,9 +1361,25 @@ pub fn PlainOf(comptime question: @EnumLiteral()) type {
 /// call that hands on another table, or two in each other's place, never
 /// builds (`Emitter.writeTableCheck`).
 pub fn isTable(comptime T: type, comptime W: type, comptime api: @EnumLiteral()) void {
-    if (W.__rig_table_for != T) @compileError("internal error: a table of `" ++ @typeName(W.__rig_table_for) ++ "` where one of `" ++ @typeName(T) ++ "` is taken; please report it");
-    inline for (W.__rig_table_of) |a| if (a == api) return;
-    @compileError("internal error: a table that is not of `" ++ @tagName(api) ++ "` where one is taken; please report it");
+    if (comptime tableFault(T, W, api)) |what| @compileError("internal error: " ++ what ++ "; please report it");
+}
+
+/// Why `W` is no table of type `T` for `api`; null when it is one.
+fn tableFault(comptime T: type, comptime W: type, comptime api: @EnumLiteral()) ?[]const u8 {
+    if (W.__rig_table_for != T) return "a table of `" ++ @typeName(W.__rig_table_for) ++ "` where one of `" ++ @typeName(T) ++ "` is taken";
+    inline for (W.__rig_table_of) |a| if (a == api) return null;
+    return "a table that is not of `" ++ @tagName(api) ++ "` where one is taken";
+}
+
+test "a table is taken only for its own type and APIs" {
+    const One = struct {
+        pub const __rig_table_for = u8;
+        pub const __rig_table_of = .{ .Mk, .@"lib.Mk" };
+    };
+    try std.testing.expect(comptime tableFault(u8, One, .Mk) == null);
+    try std.testing.expect(comptime tableFault(u8, One, .@"lib.Mk") == null);
+    try std.testing.expectEqualStrings("a table of `u8` where one of `u16` is taken", comptime tableFault(u16, One, .Mk).?);
+    try std.testing.expectEqualStrings("a table that is not of `Mj` where one is taken", comptime tableFault(u8, One, .Mj).?);
 }
 
 /// The compiler's classification of a type the program declares, which
