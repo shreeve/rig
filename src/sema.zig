@@ -1638,7 +1638,11 @@ fn assocApart(ctx: *const SemContext, sym: Symbol) std.mem.Allocator.Error!?Apar
     const of = sym.assoc_of orelse return null;
     var scratch = std.heap.ArenaAllocator.init(ctx.allocator);
     defer scratch.deinit();
-    const found = try assocApis(ctx, scratch.allocator(), ctx.symbols.items[of.base], of.name);
+    // The bound that gives it may be the method's own, which its base has
+    // only while the method's body is checked.
+    var base = ctx.symbols.items[of.base];
+    if (try assocApiIn(ctx, base, of.api, of.name) == null) base = try withAssocApi(scratch.allocator(), base, of.api);
+    const found = try assocApis(ctx, scratch.allocator(), base, of.name);
     if (found.len < 2) return null;
     const other = for (found) |f| {
         if (!f.sameApi(of.api)) break f;
@@ -4478,8 +4482,10 @@ fn recordPlainFacts(ctx: *SemContext) std.mem.Allocator.Error!void {
 /// `$plain` where the API's method does not (`asks`), or the other way
 /// round: a call through the API passes the bits the API's method takes,
 /// which are not this one's. `pos` is the method's, `api` the API that
-/// declares it.
-pub const Unanswered = struct { pos: u32, param: []const u8, api: ApiRef, asks: bool };
+/// declares it. `apart` where the conformance's API, `by`, builds on two
+/// that declare the method and ask apart: `api` asks and `apart` does not,
+/// so no method takes what both pass.
+pub const Unanswered = struct { pos: u32, param: []const u8, api: ApiRef, asks: bool, by: ApiRef, apart: ?ApiRef = null };
 
 /// Member `member` of conformance `index` of this module.
 pub const MemberKey = struct { index: u32, member: u32 };
@@ -4491,26 +4497,41 @@ fn unanswered(ctx: *SemContext, conf: Conformance, m: WitnessMember) std.mem.All
     const field = methodNamed(fields, m.name) orelse return null;
     if (ctx.types.get(field.ty) != .function) return null;
     const own = ctx.types.get(field.ty).function;
-    for (try apiClosure(ctx, ctx.arena.allocator(), conf.api)) |api| {
+    const a = ctx.arena.allocator();
+    // What each parameter of the method asks: the first API's that asks
+    // otherwise than this method, or than an API before it.
+    const Asked = struct { param: []const u8, api: ApiRef, asks: bool };
+    var before: std.ArrayList([]const Asked) = .empty;
+    var found: ?Unanswered = null;
+    for (try apiClosure(ctx, a, conf.api)) |api| {
         const home = apiContext(ctx, api) orelse continue;
         const declared = methodNamed((apiSymbol(ctx, api) orelse continue).fields orelse continue, m.name) orelse continue;
         if (home.types.get(declared.ty) != .function) continue;
         const theirs = home.types.get(declared.ty).function;
         if (own.ct_params.len != theirs.ct_params.len) continue;
+        var asked: std.ArrayList(Asked) = .empty;
         for (own.ct_params, theirs.ct_params) |mine, other| {
             const p = typeParamOf(ctx, mine) orelse continue;
             const q = typeParamOf(home, other) orelse continue;
-            if (needsPlainBitAt(ctx, p) != needsPlainBitAt(home, q)) return .{ .pos = field.decl_pos, .param = symbolAt(ctx, p).name, .api = api, .asks = needsPlainBitAt(ctx, p) };
+            const name = symbolAt(ctx, p).name;
+            const theirs_asks = needsPlainBitAt(home, q);
+            try asked.append(a, .{ .param = name, .api = api, .asks = theirs_asks });
+            if (found == null and needsPlainBitAt(ctx, p) != theirs_asks) found = .{ .pos = field.decl_pos, .param = name, .api = api, .asks = !theirs_asks, .by = conf.api };
             for (symbolAt(ctx, p).assoc, 0..) |assoc, i| {
                 const given = symbolAt(home, q).assoc;
-                const theirs_asks = i < given.len and needsPlainBit(homeOf(home, q), given[i]);
-                const asks = needsPlainBit(homeOf(ctx, p), assoc);
-                if (asks == theirs_asks) continue;
-                return .{ .pos = field.decl_pos, .param = homeOf(ctx, p).symbols.items[assoc].name, .api = api, .asks = asks };
+                const given_asks = i < given.len and needsPlainBit(homeOf(home, q), given[i]);
+                const assoc_name = homeOf(ctx, p).symbols.items[assoc].name;
+                try asked.append(a, .{ .param = assoc_name, .api = api, .asks = given_asks });
+                if (found == null and needsPlainBit(homeOf(ctx, p), assoc) != given_asks) found = .{ .pos = field.decl_pos, .param = assoc_name, .api = api, .asks = !given_asks, .by = conf.api };
             }
         }
+        for (before.items) |list| for (list) |x| for (asked.items) |y| {
+            if (x.asks == y.asks or !std.mem.eql(u8, x.param, y.param)) continue;
+            return .{ .pos = field.decl_pos, .param = x.param, .api = if (x.asks) x.api else y.api, .asks = false, .by = conf.api, .apart = if (x.asks) y.api else x.api };
+        };
+        try before.append(a, asked.items);
     }
-    return null;
+    return found;
 }
 
 fn methodNamed(fields: []const Field, name: []const u8) ?Field {
@@ -12814,8 +12835,9 @@ pub fn unprovidedFix(ctx: *SemContext, arg: TypeId, api: ApiRef) std.mem.Allocat
                     const written = try formatBounds(ctx, a, sym, null);
                     break :fix try a.print("; {s}", .{try of.boundFix(homeOf(ctx, p), a, sym, if (written.len == 0) iname else try a.print("{s} + {s}", .{ written, iname }))});
                 }
-                if (!hasBounds(sym)) break :fix try a.print("; give it the bound: `[{s}: {s}]`", .{ sym.name, iname });
-                break :fix try a.print("; add `{s}` to its bounds: `[{s}: {s} + {s}]`", .{ iname, sym.name, try formatBounds(ctx, a, sym, null), iname });
+                const written = try formatBounds(ctx, a, sym, null);
+                if (written.len == 0) break :fix try a.print("; give it the bound: `[{s}: {s}]`", .{ sym.name, iname });
+                break :fix try a.print("; add `{s}` to its bounds: `[{s}: {s} + {s}]`", .{ iname, sym.name, written, iname });
             },
             else => {},
         }

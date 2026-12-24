@@ -2027,11 +2027,16 @@ pub const Emitter = struct {
 
     /// Method `name` of a witness, where a call through the API passes
     /// other bits than it takes (`sema.Unanswered`): an error of the
-    /// build, which Zig gives only where it compiles such a call.
+    /// build, which Zig gives only where it compiles such a call. Where
+    /// the API builds on two that ask apart, the method can't mend it.
     fn writeUnanswered(self: *Emitter, name: []const u8, u: facts.Unanswered, added: bool, depth: u32) Error!void {
         const api = (self.facts.layout(.apiSymbol, u.api) orelse return self.unsupported(.nil, "a method of an unknown API")).name;
         const place = try self.shownPos(u.pos);
-        const why = if (!u.asks)
+        const why = if (u.apart) |ref| apart: {
+            const other = (self.facts.layout(.apiSymbol, ref) orelse return self.unsupported(.nil, "a method of an unknown API")).name;
+            const by = (self.facts.layout(.apiSymbol, u.by) orelse return self.unsupported(.nil, "a method of an unknown API")).name;
+            break :apart try self.fmt("{s}: `{s}.{s}` asks `$plain({s})` and `{s}.{s}` does not, and `{s}` builds on both, so no method `{s}` serves both; ask the same in `{s}.{s}` and `{s}.{s}`, or, where calls go through only one of the two, name `{s} + {s}` in place of `{s}`", .{ place, api, name, u.param, other, name, by, name, api, name, other, name, api, other, by });
+        } else if (!u.asks)
             try self.fmt("{s}: `{s}.{s}` asks `$plain({s})`, and this `{s}` does not, so a call through `{s}` passes an answer it does not take; ask it here too, `_ = $plain({s})`", .{ place, api, name, u.param, name, api, u.param })
         else
             try self.fmt("{s}: `{s}` asks `$plain({s})`, itself or in what it calls, and a call through `{s}` does not pass the answer, since `{s}.{s}` does not ask; {s}", .{ place, name, u.param, api, api, name, if (added) "ask it in a generic function of its own, not in this method" else try self.fmt("call it by name, `x.{s}(...)`, or ask it in a generic function of its own", .{name}) });
