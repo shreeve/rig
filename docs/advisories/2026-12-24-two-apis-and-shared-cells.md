@@ -10,7 +10,9 @@ know of no other program that is affected.
   method of the same name: parts 1 and 2.
 - An API gives a method a body that asks `$plain` about two associated types of a type
   parameter, `$plain(M.Item)` and `$plain(M.Key)`, itself or in what it calls, and a
-  type writes that method itself: part 4. One bound is enough.
+  type writes that method itself: part 4. One bound is enough. Where the method also
+  bounds the associated types, `go[M: Mk, M.Key: Print, M.Item: Copy]`, one such
+  question is enough.
 - An API declares a method whose type parameter has two bounds, `go[M: Mk + Mj]`, and a
   type writes that method itself: part 5.
 
@@ -258,12 +260,19 @@ or free of memory that was never allocated". **A `--release` build does not stop
 prints the wrong answers, `2 false`. With the two questions in the API's order, 0.7.10
 runs it right.
 
+The bounds on the associated types do the same, also where the questions are in the API's
+order: the answers change places where the API writes
+`go[M: Mk, M.Key: Print, M.Item: Copy]` and the type
+`go[M: Mk, M.Item: Copy, M.Key: Print]`.
+
 It is the same with two bounds, `go[M: Mk + Mj]`, where each API declares a `type Item`
 and the questions are about `Mk`'s and `Mj`'s. That form did harm in 0.7.10 alone: the
 releases before it gave wrong answers at most, and copied nothing. Questions
 about two type parameters, or about `M` and `M.Item`, kept their answers in our runs.
 
 0.7.11 accepts the program, and gives each question its own answer: it prints `0 true`.
+Where the type's method asks about a type that the API's body does not ask about, the
+build stops and says so; 0.7.10 missed that where the bounds were in another order.
 
 ### 5. A call through an API runs the wrong API's method
 
@@ -351,7 +360,8 @@ and gives the error 0.7.11 gives.
 Where a type writes a method that an API declares with two bounds on one type
 parameter, write the bounds in the API's order: in the type's own method, in one an
 `add` gives, and in every API that declares the method. Where the API's own body asks
-`$plain` twice, ask in the same order in the type's method, also in what it calls.
+`$plain`, ask the same questions in the same order in the type's method, also in what it
+calls, and write the bounds on associated types in the API's order too.
 
 ## How it was found, and what we did
 
@@ -383,7 +393,9 @@ plain enum.
 
 Part 4 is in the same 17 releases: its program used freed memory in every one, and was
 right in every one with the two questions in the API's order. The form with two bounds
-used freed memory in 0.7.10 alone, and did no harm in the 16 before it.
+used freed memory in 0.7.10 alone, and did no harm in the 16 before it. The form with
+bounds on the associated types used freed memory in 0.7.9 and 0.7.10, on macOS
+[[OPEN D: the other releases]].
 
 Part 5 is in the same 17 releases as the first three: its program that reads freed
 memory does so in every one, and is right in every one with the bounds in the API's
