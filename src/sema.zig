@@ -2951,8 +2951,8 @@ pub const Facts = struct {
     payload_tests: FastMap(NodeKey, []const PayloadTest) = .empty,
     /// The type of each payload field a variant pattern gives no name, left
     /// out or written `_`, in field order: for `_?` what the optional field
-    /// holds, and `type_invalid` for one it names or tests holds `none`.
-    /// Absent where it names each.
+    /// holds, and `type_invalid` for one it names, tests holds `none`, or is
+    /// no task (`mayBeTask`). Absent where each is.
     payload_unnamed: FastMap(NodeKey, []const TypeId) = .empty,
     /// Variant pattern node -> the value each payload field is tested
     /// against, in field order, `.nil` for a field it does not test
@@ -16839,6 +16839,17 @@ pub fn isTaskSet(ctx: *const SemContext, ty: TypeId) bool {
 /// where one is dropped without being waited for.
 pub fn losesError(ctx: *const SemContext, ty: TypeId) bool {
     return ctx.types.get(taskResult(ctx, ty) orelse return false) == .fallible;
+}
+
+/// Whether a value of `ty` may be a task or a set of tasks, by its own type or
+/// by what a type parameter stands for: `losesError` and `again.mayFail` are
+/// false for any other, so a check for a lost error asks this first.
+pub fn mayBeTask(ctx: *const SemContext, ty: TypeId) bool {
+    return switch (ctx.types.get(ty)) {
+        .type_var => true,
+        .parameterized_nominal => |pn| pn.sym == ctx.builtins.task or pn.sym == ctx.builtins.tasks,
+        else => false,
+    };
 }
 
 /// Whether `ty` is a task or a set of tasks, which keeps every loan its

@@ -297,7 +297,7 @@ pub fn bindParam(self: *Checker, p: Sexp) Error!void {
         // Written `f: once ?fun() -> T`, as the function's origins record.
         .once = self.func.binding_params and index < @bitSizeOf(sema.ParamMask) and self.func.origins.once & sema.paramBit(index) != 0,
     }, .{});
-    if (ty) |t| if (std.mem.eql(u8, types.text(self, name_node), "_")) try exits.checkUnnamed(self, name_node, t, .bound);
+    if (ty) |t| if (sema.mayBeTask(self.sema, t) and std.mem.eql(u8, types.text(self, name_node), "_")) try exits.checkUnnamed(self, name_node, t, .bound);
     // Views handed in by the caller: an external loan on the param
     // itself marks them as returnable and conflict-free. It is a
     // write loan when the param holds a write view, as `!T` or
@@ -1991,13 +1991,13 @@ pub fn keepViewTemps(self: *Checker, temps_start: usize, v: Value) Error!Value {
 /// it before that part (`beforeParts`).
 pub fn holdTemp(self: *Checker, node: Sexp, v: Value) Error!Value {
     const pos = notes.startOf(self, node);
-    if (types.exprType(self, node)) |ty| try exits.checkUnnamed(self, node, ty, .statement);
     const lv = tempOf(self, node);
     const id = if (liveTemp(self, node, lv)) |id| blk: {
         self.valueMade(&self.vars.items[id]);
         try self.setFlow(id, .{ .loans = v.loans });
         break :blk id;
     } else try addTempVar(self, node, lv, v.loans);
+    if (self.vars.items[id].ty) |ty| try exits.checkUnnamed(self, node, ty, .statement);
     // The temporary is in use until its consumer is done with it.
     const loan: Loan = .{ .root = id, .kind = .read, .pos = pos };
     try live.addTemp(self, loan);
