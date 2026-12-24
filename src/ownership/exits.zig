@@ -345,10 +345,9 @@ pub const lost_call = "wait for it before the call, and pass what it gives";
 /// error passes on (`e!`) the drop is what cancels it, and is not reported.
 pub fn checkLostTasks(self: *Checker, start: u32) Error!void {
     const ctx = self.sema;
-    for (start..self.vars.items.len) |i| {
-        const id: VarId = @intCast(i);
-        const h = self.vars.items[i];
-        const ty = h.ty orelse continue;
+    for (self.taskVarsFrom(start)) |id| {
+        const h = &self.vars.items[id];
+        const ty = h.ty.?;
         // A temporary is reported where it is made, and a parameter named `_`
         // where it is declared (`checkUnnamed`).
         if (!self.mayDrop(id) or h.temp_value or std.mem.eql(u8, h.name, "_")) continue;
@@ -389,14 +388,15 @@ pub fn checkGivenUp(self: *Checker, node: Sexp, way: []const u8) Error!void {
 fn checkLeft(self: *Checker, start: u32, node: Sexp, way: []const u8) Error!void {
     if (!self.reachable) return;
     const ctx = self.sema;
-    const at = stmtSpan(self, node);
-    for (start..self.vars.items.len) |i| {
-        const id: VarId = @intCast(i);
-        const v = self.vars.items[i];
-        const ty = v.ty orelse continue;
+    for (self.taskVarsFrom(start)) |id| {
+        const v = &self.vars.items[id];
+        const ty = v.ty.?;
         if (!self.mayDrop(id) or v.temp_value or v.standsInPlace() or std.mem.eql(u8, v.name, "_")) continue;
+        const may_fail = try again.mayFail(self, ty);
+        if (!may_fail and !sema.losesError(ctx, ty)) continue;
         const partly = !self.flowLive(id);
-        if (try again.mayFail(self, ty)) {
+        const at = stmtSpan(self, node);
+        if (may_fail) {
             const held = if (partly) ", which some path there still holds," else "";
             try notes.errSpan(self, at, "a `{s}` drops `{s}`{s} without waiting for it, so its error would be lost: throw it away before the `{s}`, `<{s}`, or " ++ lost_call, .{ way, v.name, held, way, v.name });
             if (self.quiet == 0) if (self.asks) |a| {
@@ -404,7 +404,6 @@ fn checkLeft(self: *Checker, start: u32, node: Sexp, way: []const u8) Error!void
                 if (!gop.found_existing) gop.value_ptr.* = .{ .name = v.name, .where = .earlier, .discard = true };
             };
         } else {
-            if (!sema.losesError(ctx, ty)) continue;
             const set = sema.isTaskSet(ctx, ty);
             if (partly) {
                 if (set) {
@@ -423,16 +422,18 @@ fn checkLeft(self: *Checker, start: u32, node: Sexp, way: []const u8) Error!void
 /// lose its error there (`if <o as t and n > 0`).
 pub fn checkUnbound(self: *Checker, start: u32, end: u32, node: Sexp) Error!void {
     if (!self.reachable) return;
-    const pos = notes.startOf(self, node);
-    for (start..end) |i| {
-        const id: VarId = @intCast(i);
-        const v = self.vars.items[i];
-        const ty = v.ty orelse continue;
+    for (self.taskVarsFrom(start)) |id| {
+        if (id >= end) break;
+        const v = &self.vars.items[id];
+        const ty = v.ty.?;
         if (!self.mayDrop(id) or v.temp_value or v.standsInPlace()) continue;
-        if (try again.mayFail(self, ty)) {
+        const may_fail = try again.mayFail(self, ty);
+        if (!may_fail and !sema.losesError(self.sema, ty)) continue;
+        const pos = notes.startOf(self, node);
+        if (may_fail) {
             try notes.err(self, pos, "`{s}` is dropped where this condition fails, without being waited for, so its error would be lost: ask it inside, where `<{s}` throws it away, or " ++ lost_call, .{ v.name, v.name });
             if (self.quiet == 0) if (self.asks) |a| try a.lost.put(self.gpa, pos, .{ .name = v.name, .where = .earlier, .discard = false });
-        } else if (sema.losesError(self.sema, ty)) try notes.err(self, pos, "the task `{s}` can fail, and it is dropped where this condition fails, without being waited for, so its error would be lost: ask it inside, where `{s}` can be waited for, `>{s}!`, or thrown away, `<{s}`", .{ v.name, v.name, v.name, v.name });
+        } else try notes.err(self, pos, "the task `{s}` can fail, and it is dropped where this condition fails, without being waited for, so its error would be lost: ask it inside, where `{s}` can be waited for, `>{s}!`, or thrown away, `<{s}`", .{ v.name, v.name, v.name, v.name });
     }
 }
 
@@ -441,9 +442,14 @@ pub fn checkUnbound(self: *Checker, start: u32, end: u32, node: Sexp) Error!void
 /// there, would be dropped, and its error lost, where a later one leaves by a
 /// `return`, a `break`, a `continue`, or an `e?`.
 pub fn checkMadeBefore(self: *Checker, parts: []const Sexp) Error!void {
-    if (parts.len < 2) return;
-    for (parts[0 .. parts.len - 1], 1..) |part, next| {
+    // Only a list leaves: the parts before the last one that is a list.
+    var end = parts.len;
+    while (end > 1 and lowering.argValue(parts[end - 1]) != .list) end -= 1;
+    if (end < 2) return;
+    for (parts[0 .. end - 1], 1..) |part, next| {
         const node = lowering.argValue(part);
+        // A view is no task.
+        if (node.isKind(.read) or node.isKind(.write)) continue;
         const ty = types.exprType(self, node) orelse continue;
         switch (self.sema.types.get(sema.taskResult(self.sema, ty) orelse ty)) {
             .type_var, .fallible => {},
@@ -495,6 +501,9 @@ const Unnamed = enum { statement, discarded, result, bound, field };
 /// says: a task or a set of tasks that can fail would lose its error.
 pub fn checkUnnamed(self: *Checker, node: Sexp, ty: sema.TypeId, comptime how: Unnamed) Error!void {
     const ctx = self.sema;
+    if (!sema.mayBeTask(ctx, ty)) return;
+    const may_fail = try again.mayFail(self, ty);
+    if (!may_fail and !sema.losesError(ctx, ty)) return;
     const pos = notes.startOf(self, node);
     const text = notes.spanText(self, node);
     const task = switch (how) {
@@ -514,12 +523,11 @@ pub fn checkUnnamed(self: *Checker, node: Sexp, ty: sema.TypeId, comptime how: U
         .discarded => "dropped by `_ =`",
         .result, .bound, .field => "dropped at once",
     };
-    if (try again.mayFail(self, ty)) {
+    if (may_fail) {
         try notes.err(self, pos, (if (how == .field) "what `{s}` gives no name is " else "`{s}` is ") ++ drop ++ " without being waited for, so its error would be lost: name it and throw it away, `<t`, or " ++ lost_call, .{text});
         if (self.quiet == 0) if (self.asks) |a| try a.lost.put(self.gpa, pos, .{ .name = text, .where = .earlier, .discard = false });
         return;
     }
-    if (!sema.losesError(ctx, ty)) return;
     if (sema.isTaskSet(ctx, ty)) {
         try notes.err(self, pos, tasks ++ ", and the set is " ++ drop ++ " without being waited for, so their errors would be lost: " ++ name_set ++ " and wait for them, `>ts!`, or throw them away, `<ts`", .{text});
     } else try notes.err(self, pos, task ++ ", and it is " ++ drop ++ " without being waited for, so its error would be lost: " ++ name_task ++ " and wait for it, `>t!`, or throw it away, `<t`", .{text});
@@ -531,8 +539,9 @@ pub fn checkUnnamed(self: *Checker, node: Sexp, ty: sema.TypeId, comptime how: U
 /// (`viewed`) the place always holds one.
 pub fn checkOverwritten(self: *Checker, id: VarId, pos: u32, viewed: bool) Error!void {
     const ctx = self.sema;
-    const v = self.vars.items[id];
+    const v = &self.vars.items[id];
     const ty = (if (viewed) types.pointee(self, v.ty) else v.ty) orelse return;
+    if (!sema.mayBeTask(ctx, ty)) return;
     if (!self.mayDrop(id) or (!viewed and v.standsInPlace())) return;
     const partly = !self.flowLive(id);
     if (try again.mayFail(self, ty)) {

@@ -4504,9 +4504,11 @@ later part of a binding condition fails; `exits.checkMadeBefore`: a
 later argument leaves; `exits.checkOverwritten`: a new value is written
 over it; `exits.checkUnnamed`: no name holds it, as where a loop, an
 `as`, or a parameter takes it into a `_`, or a `match` that takes its
-subject leaves out its field, `Facts.payload_unnamed`) is lost only
-where the body runs, so in a generic type's own method it is told where
-a call reaches the method (`whereReached`), not at the type's instance.
+subject leaves out its field, `Facts.payload_unnamed`; each asks the
+type first, `sema.mayBeTask`, and a way out only the vars in
+`Checker.task_vars`) is lost only where the body runs, so in a generic
+type's own method it is told where a call reaches the method
+(`whereReached`), not at the type's instance.
 formal/LambdaRig/Generics.lean
 proves the rule for a small language and lists what the compiler must
 meet. Until the older checks of instances go, they stand beside this
