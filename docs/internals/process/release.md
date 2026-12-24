@@ -161,8 +161,8 @@ names the program, with the reason and the exact lines that differ
 
 - **Exact differences.** The last release's Zig with the lines applied must
   be this release's Zig, byte for byte. A program that is not named, one more changed
-  line, and an entry that no longer fits are red. A changed verdict or exit
-  status can't be named.
+  line, and an entry that no longer fits are red. So is a list with a character that a
+  terminal doesn't show as it is. A changed verdict or exit status can't be named.
 - **An independent review.** `wrote WHO` and `read WHO` stand at the head of the list,
   and are two. The gate sees only that; the owner's signature covers both lines.
 - **The owner's approval, which no one else can write.** The owner signs the
@@ -185,7 +185,22 @@ names the program, with the reason and the exact lines that differ
   written against. Held against any other, it is red.
 - **It is told.** The gate prints each named program with its whole
   difference, its row in `tools/release-gates status` names them all, and so does the
-  release page. A changed `owner.signers` is told too.
+  release page.
+
+**The owner's key.** `owner.signers` holds one key, and a key counts from the release
+after the one it comes in with. The gate tells of a new one, with its fingerprint:
+
+- **The first:** before the tag, the owner says in their own words that the fingerprint
+  is theirs (`ssh-keygen -l -f KEY.pub`).
+- **Another one:** the key before it signs the file, else the row is red:
+
+  ```sh
+  ssh-keygen -Y sign -n rig-release-owner-key -f OLDKEY tools/release/owner.signers   # writes owner.signers.sig
+  ```
+
+- **After a loss** there is no old key to sign with. The row is red in the release that
+  brings the new key, and the owner accepts that one row in their own words, with the
+  fingerprint. So nobody brings a key in quietly.
 
 What the gate can't see is a change of the gate itself: whoever reviews a release reads
 the diff of `tools/release/` since the last one.

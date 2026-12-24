@@ -37,8 +37,10 @@ for t in ('traps', 'traps-m1'):
 res.append(('traps', tok, '; '.join(tl) + ' (judge in traps/*.report)'))
 s = rd(f'{O}/shapes.log')
 res.append(('shapes', s.rstrip().endswith('exit 0'), (s.strip().splitlines() or ['no log'])[-2][:160] if s.strip() else 'no log'))
-e = rd(f'{O}/ex.report'); m = re.search(r'programs (\d+); check verdict changes (\d+); emit diffs base/head (\d+)(; named .*)?', e)
-res.append(('examples', bool(m) and m.group(2) == m.group(3) == '0' and int(m.group(1)) > 0, m.group(0) if m else 'no summary'))
+# ex.report has the words of the list and of the Zig in it, so nothing is judged by it but how ex.py ended.
+try: x = json.loads(rd(f'{O}/ex.log.verdict'))
+except ValueError: x = {}
+res.append(('examples', rd(f'{O}/ex.report').endswith('\nexit 0\n') and x.get('programs', 0) > 0 and x['verdicts'] == x['emits'] == 0, x.get('said', 'no verdict')))
 v = rd(f'{O}/verify.log'); m = re.search(r'exit (\d+) rows (\d+) reports (\d+)', v)
 res.append(('verify', bool(m) and m.group(1) == '0' and m.group(3) == '0' and int(m.group(2)) > 0, m.group(0) if m else 'no summary'))
 z = rd(f'{O}/zig.sum'); m = re.search(r'pairs (\d+) same-debug (\d+) same-release (\d+) release-root==emit (\d+)', z)
@@ -49,10 +51,9 @@ r = rd(f'{O}/run.report'); m1 = re.search(r'failed \(.*?\): (\d+)\s+missing a mo
 res.append(('run', bool(m0 and m1 and m2) and 'exit 0' in rd(f'{O}/run.log') and int(m0.group(1)) > 0 and m1.group(1) == m1.group(2) == '0' and m2.group(2) == '0',
             f'rows {m0.group(1) if m0 else "?"}; failed {m1.group(1) if m1 else "?"}, missing {m1.group(2) if m1 else "?"}; pairs {m2.group(1) if m2 else "?"} differ {m2.group(2) if m2 else "?"}'))
 for g, ok, why in res: print(f'  {g:9s} {"GREEN" if ok else "RED  "} {why}')
-# Told in the gate's own row too, green or not: which programs write other Zig, and when the owner's keys changed.
-notes = re.findall(r'(?m)^NAMED (\S+):', e); keys = re.findall(r"(?m)^OWNER'S KEYS: .*", e)
-if notes: print(f'note: {len(notes)} programs write other Zig than the last release, by the list: ' + ' '.join(notes))
-for k in keys: print('note: ' + k)
+# Told in the gate's own row too, green or not: which programs write other Zig, and that the owner's key is new.
+if x.get('named'): print(f'note: {len(x["named"])} programs write other Zig than the last release, by the list: ' + ' '.join(x['named']))
+if x.get('key'): print("note: the owner's key: " + x['key'])
 bad = [g for g, ok, _ in res if not ok]
 print(f'proj {mode} ' + ('GREEN' if not bad else 'RED: ' + ' '.join(bad)))
 sys.exit(1 if bad else 0)
