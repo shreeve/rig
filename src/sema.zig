@@ -4717,6 +4717,12 @@ const Ask = struct {
         const p = x.of orelse return y.of == null;
         return if (y.of) |q| p.same(q) else false;
     }
+
+    fn shownBefore(x: Ask, y: Ask) bool {
+        if (x.param != y.param) return x.param < y.param;
+        const p = x.of orelse return y.of != null;
+        return if (y.of) |q| std.mem.lessThan(u8, p.name, q.name) else false;
+    }
 };
 
 /// What a function of module `home` asks of its type parameters `params`.
@@ -4734,13 +4740,17 @@ fn asksOf(ctx: *SemContext, home: *const SemContext, params: []const TypeId) std
     return out.items;
 }
 
-/// The first of `xs` that `ys` lacks.
+/// The one of `xs` that `ys` lacks which an error shows: of the first type
+/// parameter, itself before its associated types, and those by name, so that
+/// no order the APIs are declared in changes it.
 fn askMissing(xs: []const Ask, ys: []const Ask) ?Ask {
-    return for (xs) |x| {
+    var least: ?Ask = null;
+    for (xs) |x| {
         for (ys) |y| {
             if (x.same(y)) break;
-        } else break x;
-    } else null;
+        } else if (least == null or x.shownBefore(least.?)) least = x;
+    }
+    return least;
 }
 
 /// The type `q` asks of, as a method with the type parameters `params`

@@ -227,7 +227,10 @@ pub fn checkConformance(ctx: *SemContext, index: usize) Error!void {
                 const other: ?sema.ApiRef = for (wanted.items[wi + 1 ..]) |e| {
                     if (std.mem.eql(u8, e.field.name, w.field.name) and e.field.is_default and !e.api.eql(w.api)) break e.api;
                 } else try laterDefault(ctx, index, w.field.name, w.api);
-                if (other) |o| try ctx.err(conf.pos, "`{s}` provides `{s}` and `{s}`, which both give `{s}` a default: declare `{s}` in `{s}` to choose", .{ tname, try sema.apiName(ctx, w.api), try sema.apiName(ctx, o), w.field.name, w.field.name, tname });
+                if (other) |o| {
+                    const pair = inNameOrder(ctx, w.api, o);
+                    try ctx.err(conf.pos, "`{s}` provides `{s}` and `{s}`, which both give `{s}` a default: declare `{s}` in `{s}` to choose", .{ tname, try sema.apiName(ctx, pair[0]), try sema.apiName(ctx, pair[1]), w.field.name, w.field.name, tname });
+                }
                 continue;
             }
             try ctx.err(conf.pos, "`{s}` provides `{s}` but has no method `{s}`; declare `{s}` in `{s}`", .{ tname, api_name, w.field.name, headerText(asked.home.source, asked.field.decl_pos), if (conf.kind == .add) try a.print("add {s}: {s}", .{ tname, api_name }) else tname });
@@ -306,22 +309,51 @@ pub fn boundParamsText(ctx: *SemContext, a: std.mem.Allocator, tparams: []const 
     return out.items;
 }
 
-/// An API other than `api` that a later conformance of the same type
-/// gives a default method `name`, which the type does not write.
-pub fn laterDefault(ctx: *SemContext, index: usize, name: []const u8, api: sema.ApiRef) Error!?sema.ApiRef {
+/// The order an error names two APIs in: by name, and two of one name by
+/// their modules' names. It never follows where they are declared, so an
+/// error stays as it is when a declaration moves.
+fn nameOrder(ctx: *const SemContext, x: sema.ApiRef, y: sema.ApiRef) std.math.Order {
+    const xs = sema.apiSymbol(ctx, x) orelse return .eq;
+    const ys = sema.apiSymbol(ctx, y) orelse return .eq;
+    const by_name = std.mem.order(u8, xs.name, ys.name);
+    if (by_name != .eq) return by_name;
+    return std.mem.order(u8, sema.apiContext(ctx, x).?.name, sema.apiContext(ctx, y).?.name);
+}
+
+/// `x` and `y` as an error names them (`nameOrder`).
+fn inNameOrder(ctx: *const SemContext, x: sema.ApiRef, y: sema.ApiRef) [2]sema.ApiRef {
+    return if (nameOrder(ctx, y, x) == .lt) .{ y, x } else .{ x, y };
+}
+
+/// An API other than `api` that a conformance of the same type after
+/// conformance `index` gives a default method `name`: the next one that the
+/// header or the addition names, else the first by name (`nameOrder`) of
+/// those given apart, so that one of each two says so, the same one
+/// wherever the additions stand.
+fn laterDefault(ctx: *SemContext, index: usize, name: []const u8, api: sema.ApiRef) Error!?sema.ApiRef {
     const conf = ctx.conformances.items[index];
     var scratch = std.heap.ArenaAllocator.init(ctx.allocator);
     defer scratch.deinit();
-    for (ctx.conformances.items[index + 1 ..]) |o| {
-        if (!try sameProvider(ctx, conf.ty, o.ty)) continue;
+    var least: ?sema.ApiRef = null;
+    for (ctx.conformances.items, 0..) |o, i| {
+        if (i == index or !try sameProvider(ctx, conf.ty, o.ty)) continue;
+        const together = o.kind == conf.kind and (conf.kind == .header or o.pos == conf.pos);
+        // One that writes the method itself says nothing of its own, so
+        // it counts where it stands after this one.
+        const writes = findMethod(providerMethods(o, sema.nominalDecl(ctx, o.ty)), name) != null;
+        const order = if (together or writes) .eq else nameOrder(ctx, conf.api, o.api);
+        if (order == .gt or (order == .eq and i < index)) continue;
         for (try sema.apiClosure(ctx, scratch.allocator(), o.api)) |c| {
             if (c.eql(api)) continue;
             const csym = sema.apiSymbol(ctx, c) orelse continue;
             const f = findMethod(csym.fields orelse &.{}, name) orelse continue;
-            if (f.is_default) return c;
+            if (!f.is_default) continue;
+            if (together) return c;
+            if (least == null or nameOrder(ctx, c, least.?) == .lt) least = c;
+            break;
         }
     }
-    return null;
+    return least;
 }
 
 /// Why a value of `ty`, which holds a task (`sema.holdsTask`), holds
@@ -702,8 +734,7 @@ fn checkMethodMeets(ctx: *SemContext, index: usize, tname: []const u8, w: ApiMet
                 const o: ApiMethod = .{ .api = api, .home = home, .field = f };
                 const why = try methodsClash(ctx, conf, w, o, have) orelse continue;
                 if (why == .names and !lack.names) continue;
-                const o_first = api.module_id < w.api.module_id or (api.module_id == w.api.module_id and api.sym < w.api.sym);
-                const pair: [2]ApiMethod = if (o_first) .{ o, w } else .{ w, o };
+                const pair: [2]ApiMethod = if (nameOrder(ctx, o.api, w.api) == .lt) .{ o, w } else .{ w, o };
                 const text = try a.print("`{s}.{s}` is to meet `{s}`, which declares `{s}`, and `{s}`, which declares `{s}`; {s}", .{
                     tname,
                     have.name,
