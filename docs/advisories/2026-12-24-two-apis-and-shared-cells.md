@@ -265,10 +265,8 @@ order: the answers change places where the API writes
 `go[M: Mk, M.Key: Print, M.Item: Copy]` and the type
 `go[M: Mk, M.Item: Copy, M.Key: Print]`.
 
-It is the same with two bounds, `go[M: Mk + Mj]`, where each API declares a `type Item`
-and the questions are about `Mk`'s and `Mj`'s. That form did harm in 0.7.10 alone: the
-releases before it gave wrong answers at most, and copied nothing. Questions
-about two type parameters, or about `M` and `M.Item`, kept their answers in our runs.
+It is the same with two bounds, `go[M: Mk + Mj]`, with one question about each API's
+associated type.
 
 0.7.11 accepts the program, and gives each question its own answer: it prints `0 true`.
 Where the type's method and the API's body do not ask the same questions, the build
@@ -393,7 +391,7 @@ plain enum.
 
 Part 4 is in the same 17 releases: its program used freed memory in every one, and was
 right in every one with the two questions in the API's order. The form with two bounds
-used freed memory in 0.7.10 alone, and did no harm in the 16 before it. The form with
+used freed memory in 0.3.0, 0.7.4, 0.7.9, and 0.7.10, the four it was run on. The form with
 bounds on the associated types used freed memory in all 17, and was right in all 17 with
 the bounds in the API's order. The form with one question in each body used freed memory
 in 0.7.9 and 0.7.10, run on macOS only; with bounds on the associated types, in the API's
