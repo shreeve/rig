@@ -2310,6 +2310,318 @@ test "assoc that is a write view, passed along by a generic", '''
       !i.append("..")
       print(i)
 
+fail "assoc that is a write view, its base read while it lives", "`go[Z]` breaks a rule in the generic body, where `M.Item = !String` is a write view, or holds one: cannot use `m` while a write view of it is still in use", errors: 1
+  # Each instance walks the body with the item as the write view it is there
+  # (CORE sentence 5): what it views is not read while it lives.
+  api Mk
+    type Item
+
+    fun make(!@) -> Item from @
+    fun name(?@) -> ?String from @
+
+  obj Z: Mk
+    s: String
+
+    fun make(!@) -> !String from @
+      !@s
+
+    fun name(?@) -> ?String from @
+      ?@s
+
+  obj Word: Mk
+    s: ?String
+
+    fun make(!@) -> ?String from @
+      @s
+
+    fun name(?@) -> ?String from @
+      @s
+
+  sub go[M: Mk](m: !M, f: sub(M.Item))
+    x = !m.make()
+    r = ?m.name()
+    f(<x)
+    print(r)
+
+  sub grow(s: !String)
+    !s.append(", more")
+
+  z = Z(s: String("a text"))
+  go(!z, grow)
+
+fail "assoc that is an optional write view, its base read while it lives", "`go[Z]` breaks a rule in the generic body, where `M.Item = (!String)?` is a write view, or holds one: cannot use `m` while a write view of it is still in use", errors: 1
+  fun some(s: !String) -> (!String)? from s
+    s
+
+  api Mk
+    type Item
+
+    fun make(!@) -> Item from @
+    fun name(?@) -> ?String from @
+
+  obj Z: Mk
+    s: String
+
+    fun make(!@) -> (!String)? from @
+      some(!@s)
+
+    fun name(?@) -> ?String from @
+      ?@s
+
+  obj Word: Mk
+    s: ?String
+
+    fun make(!@) -> ?String from @
+      @s
+
+    fun name(?@) -> ?String from @
+      @s
+
+  sub go[M: Mk](m: !M, f: sub(M.Item))
+    x = !m.make()
+    r = ?m.name()
+    f(<x)
+    print(r)
+
+  sub grow(s: (!String)?)
+    if <s as w
+      !w.append(", more")
+
+  z = Z(s: String("a text"))
+  go(!z, grow)
+
+fail "assoc that is a write view, given beside a view of its base", "`go[Z]` breaks a rule in the generic body, where `M.Item = !String` is a write view, or holds one: cannot use `m` while a write view of it is still in use", errors: 1
+  api Mk
+    type Item
+
+    fun make(!@) -> Item from @
+    fun name(?@) -> ?String from @
+
+  obj Z: Mk
+    s: String
+
+    fun make(!@) -> !String from @
+      !@s
+
+    fun name(?@) -> ?String from @
+      ?@s
+
+  obj Word: Mk
+    s: ?String
+
+    fun make(!@) -> ?String from @
+      @s
+
+    fun name(?@) -> ?String from @
+      @s
+
+  sub go[M: Mk](m: !M, f: sub(M.Item, ?String))
+    f(!m.make(), m.name())
+
+  sub grow(s: !String, r: ?String)
+    !s.append(", more")
+    print(r)
+
+  z = Z(s: String("a text"))
+  go(!z, grow)
+
+fail "assoc that is a write view, one of two on a join", "`go[Z]` breaks a rule in the generic body, where `M.Item = !String` is a write view, or holds one: cannot use `m` while a write view of it is still in use", errors: 1
+  api Mk
+    type Item
+
+    fun make(!@) -> Item from @
+    fun name(?@) -> ?String from @
+
+  obj Z: Mk
+    s: String
+
+    fun make(!@) -> !String from @
+      !@s
+
+    fun name(?@) -> ?String from @
+      ?@s
+
+  obj Word: Mk
+    s: ?String
+
+    fun make(!@) -> ?String from @
+      @s
+
+    fun name(?@) -> ?String from @
+      @s
+
+  sub go[M: Mk](m: !M, k: !M, f: sub(M.Item), b: Bool)
+    x = !m.make() if b else !k.make()
+    r = ?m.name()
+    f(<x)
+    print(r)
+
+  sub grow(s: !String)
+    !s.append(", more")
+
+  z = Z(s: String("a text"))
+  k = Z(s: String("b"))
+  go(!z, !k, grow, true)
+
+fail "assoc that is a write view, its base read while it lives, in a method", "`D[Z]` breaks a rule in the generic body, where `M.Item = !String` is a write view, or holds one: cannot use `@m` while a write view of it is still in use", errors: 1
+  api Mk
+    type Item
+
+    fun make(!@) -> Item from @
+    fun name(?@) -> ?String from @
+
+  obj Z: Mk
+    s: String
+
+    fun make(!@) -> !String from @
+      !@s
+
+    fun name(?@) -> ?String from @
+      ?@s
+
+  obj Word: Mk
+    s: ?String
+
+    fun make(!@) -> ?String from @
+      @s
+
+    fun name(?@) -> ?String from @
+      @s
+
+  obj D[M: Mk]
+    m: M
+
+    sub go(!@, f: sub(M.Item))
+      x = !@m.make()
+      r = ?@m.name()
+      f(<x)
+      print(r)
+
+  sub grow(s: !String)
+    !s.append(", more")
+
+  d = D(m: Z(s: String("a text")))
+  !d.go(grow)
+
+fail "assoc that is a write view, its base read while it lives, in a method's own bound", "`D[Z].go` breaks a rule in the generic body, where `M.Item = !String` is a write view, or holds one: cannot use `@m` while a write view of it is still in use", errors: 1
+  api Mk
+    type Item
+
+    fun make(!@) -> Item from @
+    fun name(?@) -> ?String from @
+
+  obj Z: Mk
+    s: String
+
+    fun make(!@) -> !String from @
+      !@s
+
+    fun name(?@) -> ?String from @
+      ?@s
+
+  obj Word: Mk
+    s: ?String
+
+    fun make(!@) -> ?String from @
+      @s
+
+    fun name(?@) -> ?String from @
+      @s
+
+  obj D[M]
+    m: M
+
+  sub use_up[M: Mk](x: M.Item)
+    _ = $size(M)
+    _ = <x
+
+  sub D[M: Mk].go(!@)
+    x = !@m.make()
+    r = ?@m.name()
+    use_up[M](<x)
+    print(r)
+
+  d = D(m: Z(s: String("a text")))
+  !d.go()
+
+test "assoc that is a write view, its base read once it is used up", "a text, more"
+  api Mk
+    type Item
+
+    fun make(!@) -> Item from @
+    fun name(?@) -> ?String from @
+
+  obj Z: Mk
+    s: String
+
+    fun make(!@) -> !String from @
+      !@s
+
+    fun name(?@) -> ?String from @
+      ?@s
+
+  obj Word: Mk
+    s: ?String
+
+    fun make(!@) -> ?String from @
+      @s
+
+    fun name(?@) -> ?String from @
+      @s
+
+  sub go[M: Mk](m: !M, f: sub(M.Item))
+    x = !m.make()
+    f(<x)
+    r = ?m.name()
+    print(r)
+
+  sub grow(s: !String)
+    !s.append(", more")
+
+  z = Z(s: String("a text"))
+  go(!z, grow)
+
+test "assoc that is a read view, its base read while it lives", '''
+  a text
+  a text
+'''
+  # An instance whose item reads is accepted as before.
+  api Mk
+    type Item
+
+    fun make(!@) -> Item from @
+    fun name(?@) -> ?String from @
+
+  obj Z: Mk
+    s: String
+
+    fun make(!@) -> ?String from @
+      ?@s
+
+    fun name(?@) -> ?String from @
+      ?@s
+
+  obj Word: Mk
+    s: ?String
+
+    fun make(!@) -> ?String from @
+      @s
+
+    fun name(?@) -> ?String from @
+      @s
+
+  sub go[M: Mk](m: !M, f: sub(M.Item))
+    x = !m.make()
+    r = ?m.name()
+    f(<x)
+    print(r)
+
+  sub show(s: ?String)
+    print(s)
+
+  z = Z(s: String("a text"))
+  go(!z, show)
+
 fail "assoc that is a write view, cloned by a generic", "50:3: `dup[X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder, and `<` moves it on", "51:9: `cap[X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder, and `<` moves it on", "52:9: `own[X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder, and `<` moves it on", errors: 3
   # `+` of one gives no second write view, so it meets no `Clone`.
 

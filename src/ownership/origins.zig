@@ -156,12 +156,15 @@ pub fn checkRunning(self: *Checker, v: Value, pos: u32) Error!bool {
 /// value keeps are narrowed by `carry`, and a call's result of the
 /// type keeps them as read loans (`carryResult`). In a second walk
 /// (`again.zig`) a type parameter's value is such a one whatever the
-/// instance: no value holds a write view (Core §5), and an answer that
-/// turns true weakens no loan.
+/// instance: no value holds a write view (Core §5). An associated type's
+/// may be one, and its loans are weakened only where it is none. So an
+/// answer that turns true weakens no loan.
 pub fn viewsOnlyRead(self: *const Checker, ty: TypeId) bool {
     const ctx = self.sema;
     const info = ctx.typeInfo(ty);
     if (info.poison or info.views.write) return false;
+    // An associated type is a write view in some instances.
+    if (again.writes(self, ty) catch true) return false;
     if (generic.holdsItem(self, ty)) return true;
     if (info.holds_type_var) {
         if (self.asks == null) again.differs(self);
