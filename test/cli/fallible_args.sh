@@ -1296,7 +1296,7 @@ main.rig:13:11: error: argument 1 would make `T` of `lib.Held` a `String!`; a ty
 END
 
 # A call that can fail where a parameter names `T` in a type says to handle
-# the failure, each once, whatever `T` would be.
+# the failure, each once, whatever `T` would be, and nothing else.
 cat >values/main.rig <<'END'
 fun g(n: Int) -> String!
   String("t ", n)
@@ -1324,9 +1324,12 @@ sub main()
   all([g(1), g(2)])
   both(g(1), g(2)&)
 END
-out=$(cd values && rig check main.rig 2>&1)
-expect_rc $? 1 "values: $out"
-for at in 21:7 22:9 23:11 24:8 24:14 25:8; do
-    expect_eq "$(grep -cF "main.rig:$at: error: fallible call to \`g\` must be wrapped with \`!\` (propagate) or \`catch\` (handle)" <<<"$out")" 1 "values, $at"
-done
-expect_eq "$l" 7 "the programs that ask a task that can fail"
+lacks values <<'END'
+main.rig:21:7: error: fallible call to `g` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:22:9: error: fallible call to `g` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:23:11: error: fallible call to `g` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:24:8: error: fallible call to `g` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:24:14: error: fallible call to `g` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:25:8: error: fallible call to `g` must be wrapped with `!` (propagate) or `catch` (handle)
+END
+expect_eq "$l" 8 "the programs that ask a task that can fail"
