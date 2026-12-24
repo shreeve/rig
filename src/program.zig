@@ -91,6 +91,10 @@ pub const Types = struct {
     /// (`SemContext.syncTypeInfo`): working out what an associated type
     /// stands for may intern types while a type's facts are worked out.
     facts_done: usize = 0,
+    /// Those past it that have theirs already, and those being worked out
+    /// (`SemContext.settleTypeInfo`).
+    settled: std.DynamicBitSetUnmanaged = .{},
+    settling: std.ArrayList(sema.TypeId) = .empty,
     /// Which of those stack two heap holdings somewhere
     /// (`sema.findHeapStacked`).
     stacked: std.DynamicBitSetUnmanaged = .{},
@@ -148,6 +152,8 @@ pub const Types = struct {
         t.store.deinit(a);
         t.info.deinit(a);
         t.stacked.deinit(a);
+        t.settled.deinit(a);
+        t.settling.deinit(a);
         t.assoc_parts.deinit(a);
         t.assoc_at.deinit(a);
         t.assoc_open.deinit(a);

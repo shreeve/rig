@@ -5957,9 +5957,14 @@ pub const SemContext = struct {
     bound_methods: std.AutoArrayHashMapUnmanaged(struct { param: SymbolRef, api: ApiRef, to: FnRef }, []const u8) = .empty,
     generic_reaches: std.ArrayList(BodyReach) = .empty,
     /// `expandInstantiations` is done (`stillExpanding`).
+    expanded: bool = false,
     /// A generic was refused for nesting itself (`deepInstance`).
     nests_deep: bool = false,
-    expanded: bool = false,
+    /// What `assocType` found that a type gives an API's associated types,
+    /// asked at `assoc_at`: an answer is read only where it would be found
+    /// again.
+    assoc_found: FastMap(AssocAsked, []const AssocFound) = .empty,
+    assoc_at: AssocPhase = .{},
     /// The values erased to API objects, every type known (`BodyReach.erase`).
     erase_reaches: std.ArrayList(BodyReach) = .empty,
     /// Every call in `api_calls` and `generic_api_calls`, each recorded
@@ -6350,6 +6355,7 @@ pub const SemContext = struct {
         self.stray_calls.deinit(self.allocator);
         self.reach_set.deinit(self.allocator);
         self.generic_reaches.deinit(self.allocator);
+        self.assoc_found.deinit(self.allocator);
         self.erase_reaches.deinit(self.allocator);
         var index = self.generic_index.valueIterator();
         while (index.next()) |at| at.deinit(self.allocator);
@@ -8717,10 +8723,36 @@ pub const SemContext = struct {
         while (t.facts_done < t.info.items.len) : (t.facts_done += 1) {
             while (parts < t.info.items.len) : (parts += 1) try recordAssocParts(self, parts);
             const id: TypeId = @intCast(t.facts_done);
-            t.info.items[id] = try computeTypeInfo(self, id);
-            if (id >= t.stacked.bit_length) try t.stacked.resize(self.allocator, @max(id + 1, t.stacked.bit_length * 2), false);
-            t.stacked.setValue(id, partHeapStacked(self, id) != null);
+            if (t.any_assoc) try self.settleTypeInfo(id) else try self.storeTypeInfo(id);
         }
+    }
+
+    /// Work out the facts of `id` and store them.
+    fn storeTypeInfo(self: *SemContext, id: TypeId) std.mem.Allocator.Error!void {
+        const t = self.program_types;
+        t.info.items[id] = try computeTypeInfo(self, id);
+        if (id >= t.stacked.bit_length) try t.stacked.resize(self.allocator, @max(id + 1, t.stacked.bit_length * 2), false);
+        t.stacked.setValue(id, partHeapStacked(self, id) != null);
+    }
+
+    /// `storeTypeInfo` of the parts of `id` that have none, and then of `id`.
+    /// A type is interned after the types it is written with, but before what
+    /// its associated types stand for, and one that names another twice is
+    /// walked twice as long for each level whose facts are not stored. The
+    /// facts are the same in any order: a walk reads those that are stored and
+    /// finds the others itself, as it does for a type that holds itself
+    /// (`settling`).
+    fn settleTypeInfo(self: *SemContext, id: TypeId) std.mem.Allocator.Error!void {
+        const t = self.program_types;
+        if (factsFinal(self, id) or std.mem.findScalar(TypeId, t.settling.items, id) != null) return;
+        try t.settling.append(self.allocator, id);
+        var it = typeChildren(self, id);
+        while (it.next()) |c| try self.settleTypeInfo(c);
+        for (t.assoc_parts.get(id) orelse &.{}) |p| try self.settleTypeInfo(p.ty);
+        try self.storeTypeInfo(id);
+        if (id >= t.settled.bit_length) try t.settled.resize(self.allocator, @max(id + 1, t.settled.bit_length * 2), false);
+        t.settled.set(id);
+        _ = t.settling.pop();
     }
 
     /// Forget the facts of the types this module interned, to be worked out
@@ -8728,6 +8760,8 @@ pub const SemContext = struct {
     fn resetTypeInfo(self: *SemContext) void {
         self.program_types.info.shrinkRetainingCapacity(self.types_start);
         self.program_types.facts_done = @min(self.program_types.facts_done, self.types_start);
+        self.program_types.settled.unsetAll();
+        self.assoc_found.clearRetainingCapacity();
     }
 
     pub fn typeInfo(self: *const SemContext, ty: TypeId) TypeInfo {
@@ -11093,8 +11127,11 @@ const ReachEdge = struct {
     }
 };
 
-/// Where `reachOf` adds the edges it meets: `owner` holds them.
-const ReachInto = struct { edges: *std.ArrayList(ReachEdge), owner: SymbolId };
+/// Where `reachOf` adds the edges it meets: `owner` holds them. `seen` has the
+/// instances met for `owner`, each with its mask: a mask only narrows on the
+/// way down, so one met again with the same mask adds nothing.
+const ReachInto = struct { edges: *std.ArrayList(ReachEdge), owner: SymbolId, seen: *FastMap(ReachSeen, void) };
+const ReachSeen = struct { ty: TypeId, mask: Reach };
 
 /// What each declared type's values hold (`Reach`): a type declared
 /// `unique` is unique, and a type holds what the declared types it
@@ -11107,12 +11144,15 @@ fn computeReach(ctx: *SemContext) std.mem.Allocator.Error!void {
     defer edges.deinit(ctx.allocator);
     var work: std.ArrayList(SymbolId) = .empty;
     defer work.deinit(ctx.allocator);
+    var seen: FastMap(ReachSeen, void) = .empty;
+    defer seen.deinit(ctx.allocator);
     for (ctx.symbols.items, 0..) |sym, i| {
         if (!isTypeDecl(sym)) continue;
         const id: SymbolId = @intCast(i);
+        seen.clearRetainingCapacity();
         var r: Reach = .{ .unique = sym.flags.unique };
         for (sym.fields orelse &.{}) |*f| {
-            for (dataFields(f)) |d| r = r.with(try reachOf(ctx, d.ty, .all, .{ .edges = &edges, .owner = id }));
+            for (dataFields(f)) |d| r = r.with(try reachOf(ctx, d.ty, .all, .{ .edges = &edges, .owner = id, .seen = &seen }));
         }
         ctx.symbols.items[id].contents.cell = r.cell;
         ctx.symbols.items[id].contents.unique = r.unique;
@@ -11222,7 +11262,11 @@ fn reachOf(ctx: *const SemContext, ty: TypeId, mask: Reach, into: ?ReachInto) st
 /// from its facts, where they are final (`factsFinal`), so a type written many
 /// times in another (`Pair[T, T]`) is walked once.
 fn partReach(ctx: *const SemContext, ty: TypeId, mask: Reach, into: ?ReachInto) std.mem.Allocator.Error!Reach {
-    if (into != null or !factsFinal(ctx, ty)) return reachOf(ctx, ty, mask, into);
+    if (into) |e| {
+        if (ctx.types.get(ty) == .parameterized_nominal and (try e.seen.getOrPut(ctx.allocator, .{ .ty = ty, .mask = mask })).found_existing) return .{};
+        return reachOf(ctx, ty, mask, into);
+    }
+    if (!factsFinal(ctx, ty)) return reachOf(ctx, ty, mask, null);
     const info = ctx.program_types.info.items[ty];
     return (Reach{ .cell = info.cell, .unique = info.unique, .views = info.views }).within(mask);
 }
@@ -11252,14 +11296,14 @@ fn typeStructure(ctx: *const SemContext, id: TypeId) TypeInfo {
 }
 
 /// Whether the ownership facts of `ty` (`TypeInfo`, `program.Types.stacked`)
-/// may be read. They are worked out in the order of the types' ids, once
-/// what every declared type holds is known (`computeContents`), and
-/// `facts_done` passes a type only when all of its own are stored
-/// (`SemContext.syncTypeInfo`): one still being worked out, or a part it was
-/// interned before (an associated type's), is walked instead. A window that
-/// takes its facts back takes `facts_done` back with them (`resetTypeInfo`).
+/// may be read. They are worked out once what every declared type holds is
+/// known (`computeContents`), and `facts_done` passes a type, or `settled` has
+/// it, only when all of its own are stored (`SemContext.syncTypeInfo`): one
+/// still being worked out is walked instead. A window that takes its facts
+/// back takes both back with them (`resetTypeInfo`).
 fn factsFinal(ctx: *const SemContext, ty: TypeId) bool {
-    return ctx.contents_ready and ty < ctx.program_types.facts_done;
+    const t = ctx.program_types;
+    return ctx.contents_ready and (ty < t.facts_done or (ty < t.settled.bit_length and t.settled.isSet(ty)));
 }
 
 /// In a self-checking build: the facts of every type this module interned,
@@ -11273,6 +11317,16 @@ fn checkTypeFacts(ctx: *SemContext) std.mem.Allocator.Error!void {
         if (@as(u32, @bitCast(try computeTypeInfo(ctx, id))) != @as(u32, @bitCast(t.info.items[id])) or t.stacked.isSet(id) != (partHeapStacked(ctx, id) != null))
             std.debug.panic("internal error: what `{s}` holds changed after it was stored", .{try formatType(ctx, id)});
     }
+    // So is each associated type found (`assocType`).
+    if (!std.meta.eql(ctx.assoc_at, AssocPhase.now(ctx))) return;
+    var asked: std.ArrayList(AssocAsked) = .empty;
+    defer asked.deinit(ctx.allocator);
+    var it = ctx.assoc_found.iterator();
+    while (it.next()) |e| try asked.append(ctx.allocator, e.key_ptr.*);
+    for (asked.items) |k| for (ctx.assoc_found.get(k).?) |f| {
+        if (try findAssocType(ctx, k.ty, f.api, f.name) != f.ty)
+            std.debug.panic("internal error: what `{s}` gives `{s}` changed after it was stored", .{ try formatType(ctx, k.ty), f.name });
+    };
 }
 
 /// `typeStructure` of a type, and what its values hold.
@@ -14210,6 +14264,47 @@ pub fn assocType(ctx: *SemContext, ty: TypeId, api: AssocApi, name: []const u8) 
         .stand_in => return ty,
         else => {},
     }
+    // One that names another twice, `Pair[T.Item, T.Item]`, asks for it once
+    // for each mention, and it does the same of its own base: each is worked
+    // out once.
+    const asked: AssocAsked = .{ .ty = ty, .api = switch (api) {
+        .iter => .{ .module_id = 0, .sym = symbol_invalid },
+        .user => |u| u.api,
+    } };
+    if (!std.meta.eql(ctx.assoc_at, AssocPhase.now(ctx))) {
+        ctx.assoc_found.clearRetainingCapacity();
+        ctx.assoc_at = .now(ctx);
+    }
+    const found = ctx.assoc_found.get(asked) orelse &.{};
+    for (found) |f| if (std.mem.eql(u8, f.name, name)) return f.ty;
+    const got = (try findAssocType(ctx, ty, api, name)) orelse return null;
+    // One with nothing found in it may be asked while a conformance's types
+    // are worked out (`inferAssoc`), and is found later.
+    if (containsPoison(ctx, got)) return got;
+    // What it asked may have added to the list.
+    const now = ctx.assoc_found.get(asked) orelse &.{};
+    try ctx.assoc_found.put(ctx.allocator, asked, try std.mem.concat(ctx.arena.allocator(), AssocFound, &.{ now, &.{.{ .name = name, .ty = got, .api = api }} }));
+    return got;
+}
+
+/// What an answer of `assocType` depends on beside the type: whether what
+/// types hold is known, before which no bound of a conditional conformance is
+/// asked (`conditionsMet`), and which conformances this module has.
+const AssocPhase = struct {
+    contents: bool = false,
+    conformances: usize = 0,
+
+    fn now(ctx: *const SemContext) AssocPhase {
+        return .{ .contents = ctx.contents_ready, .conformances = ctx.conformances.items.len };
+    }
+};
+
+/// The type and API `assocType` was asked of; no API for `Iter`.
+const AssocAsked = struct { ty: TypeId, api: ApiRef };
+const AssocFound = struct { name: []const u8, ty: TypeId, api: AssocApi };
+
+/// `assocType` of a type that is no parameter, from what provides the API.
+fn findAssocType(ctx: *SemContext, ty: TypeId, api: AssocApi, name: []const u8) std.mem.Allocator.Error!?TypeId {
     return switch (api) {
         .iter => switch (try iterItem(ctx, ty)) {
             .item => |item| item,
@@ -16048,10 +16143,25 @@ fn isHeldWriteView(ctx: *const SemContext, ty: TypeId) bool {
 /// through views, handles, optionals, elements, and type arguments. A
 /// declared type's fields are decided where they are declared.
 pub fn nestsWriteView(ctx: *const SemContext, ty: TypeId) bool {
-    if (ctx.types.get(ty) == .write_view or ty == type_unresolved) return true;
+    var seen: std.ArrayList(TypeId) = .empty;
+    defer seen.deinit(ctx.allocator);
+    return findWriteView(ctx, ty, &seen) catch std.debug.panic("out of memory", .{});
+}
+
+/// `nestsWriteView`, walking each instance once: `seen` has those met, and
+/// one met again adds nothing.
+fn findWriteView(ctx: *const SemContext, ty: TypeId, seen: *std.ArrayList(TypeId)) std.mem.Allocator.Error!bool {
+    switch (ctx.types.get(ty)) {
+        .write_view => return true,
+        .parameterized_nominal => {
+            if (std.mem.findScalar(TypeId, seen.items, ty) != null) return false;
+            try seen.append(ctx.allocator, ty);
+        },
+        else => if (ty == type_unresolved) return true,
+    }
     var parts: TypeChildren = .heldOrWritten(ctx, ty);
     defer parts.close();
-    while (parts.next()) |part| if (nestsWriteView(ctx, part)) return true;
+    while (parts.next()) |part| if (try findWriteView(ctx, part, seen)) return true;
     return false;
 }
 
@@ -24100,6 +24210,7 @@ test "a type asked about while its facts are worked out is walked, not read" {
         // and what is stored for `ty` itself is wrong.
         const done = t.facts_done;
         t.facts_done = ty;
+        try std.testing.expect(ty >= t.settled.bit_length or !t.settled.isSet(ty));
         t.info.items[ty].callable = !right.callable;
         t.info.items[ty].glue = !right.glue;
         t.info.items[ty].cell = !right.cell;
@@ -24114,6 +24225,46 @@ test "a type asked about while its facts are worked out is walked, not read" {
         t.stacked.toggle(ty);
         t.facts_done = done;
     }
+}
+
+test "an associated type is kept only where the same question has the same answer" {
+    var r = try factsRun(
+        \\api Mk
+        \\  type Item
+        \\
+        \\  fun make(?@) -> Item from @
+        \\
+        \\obj Z: Mk
+        \\  n: Int
+        \\
+        \\  fun make(?@) -> Int
+        \\    @n
+        \\
+    );
+    defer r.deinit();
+    const ctx = &r.ctx;
+    const z = try ctx.intern(.{ .nominal = ctx.ref(ctx.lookup(module_scope, "Z").?) });
+    const api: ApiRef = .{ .module_id = ctx.module_id, .sym = ctx.lookup(module_scope, "Mk").? };
+    const of: AssocApi = .{ .user = .{ .api = api, .via = api } };
+    const conf = &ctx.conformances.items[0];
+    try std.testing.expectEqual(@as(usize, 1), ctx.conformances.items.len);
+    try inferAssoc(ctx, 0);
+    const right = conf.*;
+    // As it is while `inferAssoc` works on it: no answer, and none kept.
+    ctx.assoc_found.clearRetainingCapacity();
+    conf.assoc_state = .computing;
+    conf.assoc = &.{};
+    try std.testing.expectEqual(@as(?TypeId, null), try assocType(ctx, z, of, "Item"));
+    try std.testing.expectEqual(@as(u32, 0), ctx.assoc_found.count());
+    conf.* = right;
+    try std.testing.expectEqual(@as(?TypeId, ctx.types.int_id), try assocType(ctx, z, of, "Item"));
+    try std.testing.expectEqual(@as(u32, 1), ctx.assoc_found.count());
+    // One found before what types hold is known is not read once it is.
+    const kept = ctx.assoc_found.getPtr(.{ .ty = z, .api = api }).?;
+    kept.* = &.{.{ .name = "Item", .ty = ctx.types.bool_id, .api = of }};
+    try std.testing.expectEqual(@as(?TypeId, ctx.types.bool_id), try assocType(ctx, z, of, "Item"));
+    ctx.assoc_at.contents = false;
+    try std.testing.expectEqual(@as(?TypeId, ctx.types.int_id), try assocType(ctx, z, of, "Item"));
 }
 
 test "view table: each row makes its view" {

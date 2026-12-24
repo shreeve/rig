@@ -175,6 +175,87 @@ sub main()
   print(probe(?s, ?1, 3))
 END
 
+# In an associated type that names another twice, in a field and in a call,
+# and in an iterator's item.
+twice='api Mk
+  type Item
+
+  fun make(?@) -> Item from @
+
+obj Z: Mk
+  n: Int
+
+  fun make(?@) -> Int
+    @n
+
+obj E[T: Mk]: Mk
+  t: T?
+
+  fun make(?@) -> Pair[T.Item, T.Item]
+    Pair(a: none, b: none)
+'
+refused associated_field 26:11 'G[Z]' types 'G[E[M]]' <<END
+$pair
+$twice
+obj G[M: Mk]
+  i: M.Item?
+  next: *G[E[M]]?
+
+sub h(g: ?G[Z])
+  _ = g
+
+sub main()
+  print(1)
+END
+refused associated_call 30:9 'f[Z]' functions 'f[E[M]]' <<END
+$pair
+$twice
+fun f[M: Mk](m: ?M, n: Int) -> Int
+  _ = m
+  return 0 if n == 0
+  e: E[M] = E(t: none)
+  f(?e, n - 1)
+
+sub main()
+  z = Z(n: 1)
+  print(f(?z, 3))
+END
+refused iterator 25:7 'G[Up]' types 'G[Two[I]]' <<END
+$pair
+obj Up: Iter
+  n: Int
+
+  fun next(!@) -> Int?
+    @n
+
+obj Two[I: Iter]: Iter
+  i: I
+
+  fun next(!@) -> Pair[I.Item, I.Item]?
+    none
+
+obj G[I: Iter]
+  x: I.Item?
+  next: *G[Two[I]]?
+
+sub main()
+  g = G[Up](x: none, next: none)
+  _ = ?g
+  print(1)
+END
+
+# Twenty such levels in a right program.
+accepted associated_right <<END
+$pair
+$twice
+$(awk 'BEGIN { print "type D1 = E[Z]"; for (i = 2; i <= 20; i++) printf "type D%d = E[D%d]\n", i, i - 1 }')
+
+sub main()
+  e: D20 = E(t: none)
+  _ = <e
+  print(1)
+END
+
 # In a function type, which is a level as any other.
 refused function_type 6:7 'F[Int]' types 'F[fun(T) -> T]' <<END
 obj F[T]
@@ -209,6 +290,25 @@ sub main()
   print(f(?x, 3))
 END
 
+# At the limit, 24 levels, of function types and of Lists alike.
+levels() {
+    awk -v n="$1" -v first="$2" -v each="$3" 'BEGIN { printf "type D1 = " first "\n", "Int"; for (i = 2; i <= n; i++) printf "type D%d = " each "\n", i, "D" (i - 1) }'
+    printf '\nobj H[T]\n  n: Int = 0\n\nobj Q[T]\n  n: Int = 0\n\n  fun h(?@) -> Int\n    x = H[T]()\n    x.n\n\nsub main()\n  q = Q[%s]()\n  print(q.h())\n' "$4"
+}
+over() {
+    local out
+    levels "${@:2}" >"$1.rig"
+    out=$(check "$1.rig"); expect_rc $? 1 "$1: ${out:0:2000}"
+    expect_eq "$(grep -c 'error: ' <<<"$out")" 1 "errors of $1"
+    expect_has "$out" 'leads to instances of generic types whose type arguments nest more than 24 deep (through `H[T]`)' "$1"
+    ran=$((ran + 1))
+}
+# A `*` is one level, and so is each function.
+levels 23 'fun(%s) -> Int' 'fun(%s) -> Int' '*D23' | accepted functions_at_the_limit
+over functions_over_the_limit 24 'fun(%s) -> Int' 'fun(%s) -> Int' '*D24'
+levels 24 'List[%s]' 'List[%s]' D24 | accepted lists_at_the_limit
+over lists_over_the_limit 25 'List[%s]' 'List[%s]' D25
+
 # One that names itself at its own arguments is no deeper type, and one whose
 # deeper instance no program makes is not asked for.
 accepted itself <<'END'
@@ -231,5 +331,5 @@ sub main()
   print(f(?1))
 END
 
-expect_eq "$ran" 15 "programs checked"
+expect_eq "$ran" 23 "programs checked"
 exit 0
