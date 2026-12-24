@@ -6256,7 +6256,7 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
             if (generic) {
                 // The type's arguments are given (`Pair[Int, ?String].make`)
                 // or come from the call's arguments.
-                const subst = if (nt.args) |given| TypeSubst{ .params = CallCheck.namedParams(self, nt), .args = given } else (try inferTypeArgs(self, nt.ref(self.ctx), args, .{ .params = .{ .params = f.params, .names = m.param_names, .defaults = m.param_defaults } }, pos, CallCheck.expectedResult(self, f.returns), name)) orelse return CallCheck.skipCall(self, args);
+                const subst = if (nt.args) |given| TypeSubst{ .params = CallCheck.namedParams(self, nt), .args = given } else (try inferTypeArgs(self, nt.ref(self.ctx), args, .{ .params = .{ .params = f.params, .names = m.param_names, .defaults = m.param_defaults } }, pos, CallCheck.expectedResult(self, f.returns), .{ .obj = obj, .nt = nt, .name = name })) orelse return CallCheck.skipCall(self, args);
                 if (nt.args == null) try self.ctx.recordType(obj, try ViewCheck.instantiate(self, nt.ref(self.ctx), subst.args, pos));
                 f = self.ctx.types.get(try sema.substituteType(self.ctx, m.ty, subst)).function;
                 recv = subst;
@@ -6322,7 +6322,7 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
                 return self.t().invalid_id;
             }
             const self_type = try sema.genericSelfType(self.ctx, nt.ref(self.ctx));
-            subst = (try inferTypeArgs(self, nt.ref(self.ctx), args, .{ .payload = payload }, pos, CallCheck.expectedResult(self, self_type), name)) orelse return CallCheck.skipCall(self, args);
+            subst = (try inferTypeArgs(self, nt.ref(self.ctx), args, .{ .payload = payload }, pos, CallCheck.expectedResult(self, self_type), .{ .obj = obj, .nt = nt, .name = name })) orelse return CallCheck.skipCall(self, args);
             ty = try ViewCheck.instantiate(self, nt.ref(self.ctx), subst.args, pos);
         }
         try CallCheck.checkFieldArgs(self, args, payload, .{ .owner = name, .decl_pos = m.decl_pos, .module_id = if (nt.foreign != null and generic) nt.foreign.?.module_id else 0, .pos = pos, .subst = subst, .foreign = nt.foreign, .kind = .variant, .instance = ty });
@@ -6344,14 +6344,15 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
 /// The type arguments of generic type `sym_id` that make `args` fit:
 /// each argument's type is matched against the field or parameter it
 /// fills (`inferBindings`). Null, after a diagnostic, when some
-/// parameter is left unbound or the arguments disagree on one.
-pub fn inferTypeArgs(self: *Checker, gref: SymbolRef, args: []const Sexp, from: Checker.InferFrom, pos: u32, result: ?Checker.ResultType, member: ?[]const u8) Error!?TypeSubst {
+/// parameter is left unbound or the arguments disagree on one. `through`
+/// is the call where it names the type, `Type.member(...)`.
+pub fn inferTypeArgs(self: *Checker, gref: SymbolRef, args: []const Sexp, from: Checker.InferFrom, pos: u32, result: ?Checker.ResultType, through: ?TypeCall) Error!?TypeSubst {
     var sym = sema.symbolAt(self.ctx, gref).*;
     // Another module's generic type is named as this module spells it.
     if (!self.ctx.owns(gref)) sym.name = try sema.formatTypeValue(self.ctx, self.ctx.arena.allocator(), .{ .nominal = gref });
     const params = sema.paramRefs(self.ctx, gref);
     const inf = try CallCheck.inferBindings(self, params, args, from, result);
-    if (member) |name| try noteTypeArgsHint(self, gref, name, inf);
+    if (through) |t| try noteTypeArgsHint(self, gref, t, args, pos, inf);
     for (params, inf.bound) |p, b| {
         const pname = sema.symbolAt(self.ctx, p).name;
         if (b.ty == sema.type_invalid) {
@@ -6373,11 +6374,16 @@ pub fn inferTypeArgs(self: *Checker, gref: SymbolRef, args: []const Sexp, from: 
     return .{ .params = params, .args = bound };
 }
 
+/// A call through a type, `obj.name(...)` with `obj` naming `nt`.
+const TypeCall = struct { obj: Sexp, nt: Checker.NamedType, name: []const u8 };
+
 /// Where an argument of `Type.member(...)` gives a type parameter
 /// another type than the one the expected type gives it, what to
-/// write for the mismatch that follows (`result_hints`): the type
-/// named, which passes the expected type on to the arguments.
-pub fn noteTypeArgsHint(self: *Checker, gref: SymbolRef, member: []const u8, inf: Checker.Inference) Error!void {
+/// write for the mismatch that follows (`result_hints`): the call with
+/// its type named, where the arguments take the expected type from it,
+/// as a literal does; the call with a number converted, where that
+/// argument alone does not; else only which argument gave the type.
+fn noteTypeArgsHint(self: *Checker, gref: SymbolRef, through: TypeCall, args: []const Sexp, pos: u32, inf: Checker.Inference) Error!void {
     const call = self.expect.current_call orelse return;
     if (call.list.id == 0) return;
     _ = self.result_hints.remove(call.list.id);
@@ -6393,11 +6399,52 @@ pub fn noteTypeArgsHint(self: *Checker, gref: SymbolRef, member: []const u8, inf
     var sym = sema.symbolAt(self.ctx, gref).*;
     if (!self.ctx.owns(gref)) sym.name = try sema.formatTypeValue(self.ctx, self.ctx.arena.allocator(), .{ .nominal = gref });
     const b = inf.bound[i];
-    const took = try a.print("`{s}.{s}` takes `{s} = {s}` from argument {d}", .{ sym.name, member, sema.symbolAt(self.ctx, inf.own[i]).name, try self.tyName(b.ty), b.arg });
+    const took = try a.print("`{s}.{s}` takes `{s} = {s}` from argument {d}", .{ sym.name, through.name, sema.symbolAt(self.ctx, inf.own[i]).name, try self.tyName(b.ty), b.arg });
     const named = try self.ctx.intern(.{ .parameterized_nominal = .{ .sym = gref, .args = try self.ctx.dupeIds(types) } });
+    const value: Sexp = if (b.arg == 0 or b.arg > args.len) .nil else if (args[b.arg - 1].isKind(.kwarg)) ir.Kwarg.value(args[b.arg - 1]) else args[b.arg - 1];
+    const at = b.arg -| 1;
+    const converted: ?usize = switch (try fitsNamed(self, through, types, args, pos, value)) {
+        .fits => null,
+        .value_differs => if (sema.isNumeric(self.ctx, b.ty) and sema.isNumeric(self.ctx, types[i]) and !CallCheck.onlyLiterals(self, inf, i, b.arg) and try CallCheck.argType(self, value) == b.ty) at else return self.result_hints.put(self.ctx.allocator, call.list.id, took),
+        .differs => return self.result_hints.put(self.ctx.allocator, call.list.id, took),
+    };
     // The call whole, as the reader writes it.
-    var args: std.ArrayList(u8) = .empty;
-    for (ir.Call.args(call), 0..) |arg, n| try args.print(a, "{s}{s}", .{ if (n > 0) ", " else "", CallCheck.sourceText(self, arg) });
-    const hint = if (CompatCheck.spelledInBrackets(self.ctx, named)) try a.print("{s}; to pass `{s}` on to it, name the type: `{s}.{s}({s})`", .{ took, try self.tyName(types[i]), try self.tyName(named), member, args.items }) else took;
+    var shown: std.ArrayList(u8) = .empty;
+    for (args, 0..) |arg, n| {
+        if (n > 0) try shown.appendSlice(a, ", ");
+        if (converted != n) {
+            try shown.appendSlice(a, CallCheck.sourceText(self, arg));
+            continue;
+        }
+        if (arg.isKind(.kwarg)) try shown.print(a, "{s}: ", .{self.text(ir.Kwarg.name(arg))});
+        try shown.print(a, "{s}({s})", .{ try self.tyName(types[i]), CallCheck.sourceText(self, value) });
+    }
+    const hint = if (converted != null)
+        try a.print("{s}; to pass `{s}` instead, write `{s}.{s}({s})`", .{ took, try self.tyName(types[i]), sym.name, through.name, shown.items })
+    else if (CompatCheck.spelledInBrackets(self.ctx, named))
+        try a.print("{s}; to pass `{s}` on to it, name the type: `{s}.{s}({s})`", .{ took, try self.tyName(types[i]), try self.tyName(named), through.name, shown.items })
+    else
+        took;
     try self.result_hints.put(self.ctx.allocator, call.list.id, hint);
+}
+
+/// Whether the call `through` checks with its type's arguments given as
+/// `types`, found by checking it quietly: it does, `value` alone is
+/// wrong, or more is. A call inside one checked so is not checked so
+/// itself: its hint is not read, and each level would double the work.
+fn fitsNamed(self: *Checker, through: TypeCall, types: []const TypeId, args: []const Sexp, pos: u32, value: Sexp) Error!enum { fits, value_differs, differs } {
+    if (self.naming) return .differs;
+    self.naming = true;
+    defer self.naming = false;
+    const saved = self.expect;
+    defer self.expect = saved;
+    self.tentative += 1;
+    defer self.tentative -= 1;
+    var nt = through.nt;
+    nt.args = types;
+    const m = FlowCheck.beginQuiet(self);
+    _ = try associatedCall(self, through.obj, nt, through.name, pos, args, null);
+    const made = self.ctx.diagnostics.items[m.diagnostics..];
+    const only_value = made.len == 1 and value != .nil and made[0].pos == self.startOf(value);
+    return if (try FlowCheck.endQuiet(self, m) == 0) .fits else if (only_value) .value_differs else .differs;
 }

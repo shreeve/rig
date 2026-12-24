@@ -3950,7 +3950,83 @@ fail "generic instance with a method whose signature stacks two holdings", "11:7
     a = Bg(g: *String("a text long enough for the heap"))
     print(a.g)
 
-fail "another module's type parameter in a hint", "8:21: type mismatch: expected `lib.Wrap[U8]`, got `lib.Wrap[Int]`; `lib.Wrap.make` takes `Elem = Int` from argument 1; to pass `U8` on to it, name the type: `lib.Wrap[U8].make(...)`"
+fail "a call through a type whose argument has a type of its own", "24:14: type mismatch: expected `W[U8]`, got `W[Int]`; `W.make` takes `Elem = Int` from argument 1; to pass `U8` instead, write `W.make(U8(n))`", "25:14: type mismatch: expected `W[U8]`, got `W[Int]`; `W.of` takes `Elem = Int` from argument 2; to pass `U8` instead, write `W.of(2, v: U8(n + 1))`", "26:14: type mismatch: expected `W[U8]`, got `W[Int]`; `W.pair` takes `Elem = Int` from argument 1; to pass `U8` instead, write `W.pair(U8(n), 1)`", "27:17: type mismatch: expected `Pick[U8]`, got `Pick[Int]`; `Pick.some` takes `T = Int` from argument 1; to pass `U8` instead, write `Pick.some(U8(n))`", errors: 4
+  # `W[U8].make(n)` is refused as `W.make(n)` is, so the hint converts the
+  # argument; the next test is the program with each hint taken.
+  obj W[Elem]
+    v: Elem
+
+    fun make(v: Elem) -> Self
+      W(v: <v)
+
+    fun of(times: Int, v: Elem) -> Self
+      _ = times
+      W(v: <v)
+
+    fun pair(v: Elem, w: Elem) -> Self
+      _ = <w
+      W(v: <v)
+
+  enum Pick[T]
+    nothing
+    some(v: T)
+
+  sub main()
+    n = 5
+    # Each argument whose type is known already.
+    a: W[U8] = W.make(n)
+    b: W[U8] = W.of(2, v: n + 1)
+    c: W[U8] = W.pair(n, 1)
+    d: Pick[U8] = Pick.some(n)
+    print(a.v, b.v, c.v, d == .nothing)
+
+test "a call through a type whose argument has a type of its own fixed", "5 6 5 false"
+  obj W[Elem]
+    v: Elem
+
+    fun make(v: Elem) -> Self
+      W(v: <v)
+
+    fun of(times: Int, v: Elem) -> Self
+      _ = times
+      W(v: <v)
+
+    fun pair(v: Elem, w: Elem) -> Self
+      _ = <w
+      W(v: <v)
+
+  enum Pick[T]
+    nothing
+    some(v: T)
+
+  sub main()
+    n = 5
+    # Each argument whose type is known already.
+    a: W[U8] = W.make(U8(n))
+    b: W[U8] = W.of(2, v: U8(n + 1))
+    c: W[U8] = W.pair(U8(n), 1)
+    d: Pick[U8] = Pick.some(U8(n))
+    print(a.v, b.v, c.v, d == .nothing)
+
+fail "a call through a type whose argument is no number", "14:13: type mismatch: expected `W[Int]`, got `W[String]`; `W.make` takes `Elem = String` from argument 1", "15:13: type mismatch: expected `W[Int]`, got `W[Float]`; `W.pair` takes `Elem = Float` from argument 1", errors: 2
+  # Nothing to write: no conversion, or more than one argument to change.
+  obj W[Elem]
+    v: Elem
+
+    fun make(v: Elem) -> Self
+      W(v: <v)
+
+    fun pair(v: Elem, w: Elem) -> Self
+      _ = <w
+      W(v: <v)
+
+  s = String("a")
+  x = 2.5
+  a: W[Int] = W.make(<s)
+  b: W[Int] = W.pair(x, x)
+  print(a.v, b.v)
+
+fail "another module's type parameter in a hint", "8:21: type mismatch: expected `lib.Wrap[U8]`, got `lib.Wrap[Int]`; `lib.Wrap.make` takes `Elem = Int` from argument 1; to pass `U8` instead, write `lib.Wrap.make(U8(n))`"
   # A hint names the type parameter as the module that declares it
   # does, not by what has the same number in this one.
 
@@ -3968,7 +4044,7 @@ fail "another module's type parameter in a hint", "8:21: type mismatch: expected
       pub fun make(v: Elem) -> Self
         Wrap(v: <v)
 
-fail "another module's type parameter in a hint, past the end of this module's names", "8:21: type mismatch: expected `lib.Wrap[U8]`, got `lib.Wrap[Int]`; `lib.Wrap.make` takes `Elem = Int` from argument 1; to pass `U8` on to it, name the type: `lib.Wrap[U8].make(...)`"
+fail "another module's type parameter in a hint, past the end of this module's names", "8:21: type mismatch: expected `lib.Wrap[U8]`, got `lib.Wrap[Int]`; `lib.Wrap.make` takes `Elem = Int` from argument 1; to pass `U8` instead, write `lib.Wrap.make(U8(n))`"
   # The other module declares more than this one: its parameter's number
   # is none of this module's.
 
@@ -3996,7 +4072,7 @@ fail "another module's type parameter in a hint, past the end of this module's n
       pub fun make(v: Elem) -> Self
         Wrap(v: <v)
 
-fail "a Map's type parameter in a hint", "3:17: type mismatch: expected `!Map[Int, Int]`, got `Map[Int, Int]`", "3:6: type mismatch: expected `Bool`, got `Int?`; `Map.remove` takes `V = Int` from argument 1; to pass `Bool` on to it, name the type: `Map[Int, Bool].remove(...)`"
+fail "a Map's type parameter in a hint", "3:17: type mismatch: expected `!Map[Int, Int]`, got `Map[Int, Int]`", "3:6: type mismatch: expected `Bool`, got `Int?`; `Map.remove` takes `V = Int` from argument 1"
   sub main()
     s = Map[Int, Int]()
     if Map.remove(<s, 2)
