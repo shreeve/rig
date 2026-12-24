@@ -272,6 +272,27 @@ fail "method bounds, through an API: the header states no bound", "7:18: `Bag.ar
   sub main()
     print(Bag(v: 3).area())
 
+fail "method bounds, through an API: the method needs the bound, not its type", "10:19: `Bag.area` is declared under `T: Named`", "19:9: `Bag[Int?].area` cannot use `T = Int?`: `Bag.area` needs `T: Named`, and `Int?` does not provide `Named`; an optional provides no API of a program's own", errors: 2
+  api Named
+    fun name(?@) -> Int
+
+  api Shape
+    fun area(?@) -> Int
+
+  obj Bag[T]: Shape
+    v: T
+
+  fun Bag[T: Named].area(?@) -> Int
+    @v.name()
+
+  fun of[S: Shape](s: ?S) -> Int
+    s.area()
+
+  sub main()
+    n: Int? = 1
+    b = Bag(v: n)
+    print(of(?b))
+
 fail "method bounds, through an API: nor does it replace the default a header gives", "12:29: `Bag[String].area` needs `T: Copy`, and `String` cannot be copied", "8:18: `Bag.area` is declared under `T: Copy`, which `Bag[T]: Shape` does not state: a conformance is met only by methods its own bounds imply; take `Shape` off the header and write `add Bag[T: Copy]: Shape`, which declares `area`", errors: 2
   api Shape
     fun area(?@) -> Int

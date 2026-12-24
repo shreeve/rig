@@ -13689,12 +13689,24 @@ fn boundsHold(ctx: *SemContext, given_params: []const SymbolRef, given_args: []c
     return true;
 }
 
+/// An instance's name without its arguments: `W[String].go` is `W.go`.
+fn withoutArgs(ctx: *SemContext, inst: []const u8) std.mem.Allocator.Error![]const u8 {
+    var out: std.ArrayListUnmanaged(u8) = .empty;
+    var depth: u32 = 0;
+    for (inst) |c| switch (c) {
+        '[' => depth += 1,
+        ']' => depth -= 1,
+        else => if (depth == 0) try out.append(ctx.arena.allocator(), c),
+    };
+    return out.items;
+}
+
 /// `of` cannot use `pname = arg`, which does not provide `api`, an API
 /// of the program's own, at `at`; the fix names the header or the
 /// addition that would provide it, or the bound.
 fn reportUnprovided(ctx: *SemContext, at: u32, of: InstanceRoot, pname: []const u8, arg: TypeId, api: ApiRef) std.mem.Allocator.Error!void {
     const inst = try rootName(ctx, of);
-    const bare = if (std.mem.indexOfScalar(u8, inst, '[')) |i| inst[0..i] else inst;
+    const bare = try withoutArgs(ctx, inst);
     const aname = try formatType(ctx, arg);
     const iname = try apiName(ctx, api);
     // A box is not its value, and an object's value has no type a bound
