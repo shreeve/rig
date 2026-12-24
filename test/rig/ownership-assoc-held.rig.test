@@ -809,7 +809,10 @@ fail "assoc held under a method's own bound, an element and a clone", "27:3: typ
     h = Bh(g: X(n: 1))
     print(h.at(?l).x, h.out(?l[0]).x)
 
-fail "assoc held under a method's own bound, an item past a change of its base", "63:7: `Bg[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "66:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "69:7: `Bi[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 3
+# A method under a bound of its own answers where it is called. v0.7.10 said
+# it where the type is made: "63:7: `Bg[X]` cannot use ..." and "69:7: `Bi[X]`
+# cannot use ...", the same words after them.
+fail "assoc held under a method's own bound, an item past a change of its base", "64:12: `Bg[X].swap` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "66:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "70:12: `Bi[X].swap` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 3
   # The item views the `X` that `swap` replaces, whichever of the method's
   # bounds gives it.
 
@@ -881,6 +884,41 @@ fail "assoc held under a method's own bound, an item past a change of its base",
     z = Bi(g: X(s: text(1)))
     c = (!z).swap(X(s: text(2)))
     print(c.x)
+
+# v0.7.10 refused this one, as it refused the one above, where each type is made.
+test "assoc held under a method's own bound, an item past a change of its base, in a method no one calls", "a text long enough for the heap, 1\na text long enough for the heap, 1"
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Q[J: Mk]
+    x: J.Item
+
+  obj X: Mk
+    s: String
+
+    fun make(?@) -> ?String from @
+      @s
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: Mk].swap(!@, m: M) -> Q[M] from @
+    a = Q[M](x: ?@g.make())
+    @g = <m
+    a
+
+  fun Bg[M: Mk].kept(?@) -> Q[M] from @
+    Q[M](x: ?@g.make())
+
+  fun text(n: Int) -> String
+    String("a text long enough for the heap, ", n)
+
+  sub main()
+    x = Bg(g: X(s: text(1)))
+    print(x.g.s)
+    print(x.kept().x)
 
 # Where the program can write no bound on an associated type, the error of a
 # body that needs one says what it can do: each edit it names is made in the
@@ -1461,7 +1499,10 @@ fail "assoc held by a type of another module, read through a view", "15:3: type 
     pub obj Q[J: Mk]
       pub x: J.Item
 
-fail "assoc held by a type of another module, copied and kept past a change", "28:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: lib.Mk, M.Item: Copy]`, and take `lib.Mk` off `M` in its methods", "29:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: lib.Mk, M.Item: Copy]`, and take `lib.Mk` off `M` in its methods", "37:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "50:7: `Bg[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "55:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 5
+# A method under a bound of its own answers where it is called. v0.7.10 said
+# it where the type is made: "50:7: `Bg[X]` cannot use ...", the same
+# words after it.
+fail "assoc held by a type of another module, copied and kept past a change", "28:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: lib.Mk, M.Item: Copy]`, and take `lib.Mk` off `M` in its methods", "29:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: lib.Mk, M.Item: Copy]`, and take `lib.Mk` off `M` in its methods", "37:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "53:12: `Bg[X].swap` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "55:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 5
   # As with a type declared here.
 
   use lib
@@ -1671,7 +1712,10 @@ fail "assoc held by a type of a second module, its API of a third, read through 
       pub fun make(?@) -> ?String from @
         @s
 
-fail "assoc held by a type of a second module, its API of a third, copied and kept past a change", "29:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: make.Mk, M.Item: Copy]`, and take `make.Mk` off `M` in its methods", "30:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: make.Mk, M.Item: Copy]`, and take `make.Mk` off `M` in its methods", "38:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "51:7: `Bg[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "56:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 5
+# A method under a bound of its own answers where it is called. v0.7.10 said
+# it where the type is made: "51:7: `Bg[X]` cannot use ...", the same
+# words after it.
+fail "assoc held by a type of a second module, its API of a third, copied and kept past a change", "29:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: make.Mk, M.Item: Copy]`, and take `make.Mk` off `M` in its methods", "30:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: make.Mk, M.Item: Copy]`, and take `make.Mk` off `M` in its methods", "38:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "54:12: `Bg[X].swap` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "56:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 5
   # As with a type declared here.
 
   use hold
@@ -1886,7 +1930,10 @@ fail "assoc held by a type of a directory module whose files name each other, re
     pub fun held[M: Mk](m: ?M) -> Q[M] from m
       Q[M](x: ?m.make())
 
-fail "assoc held by a type of a directory module whose files name each other, copied and kept past a change", "28:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: lib.Mk, M.Item: Copy]`, and take `lib.Mk` off `M` in its methods", "29:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: lib.Mk, M.Item: Copy]`, and take `lib.Mk` off `M` in its methods", "37:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "50:7: `Bg[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "55:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 5
+# A method under a bound of its own answers where it is called. v0.7.10 said
+# it where the type is made: "50:7: `Bg[X]` cannot use ...", the same
+# words after it.
+fail "assoc held by a type of a directory module whose files name each other, copied and kept past a change", "28:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: lib.Mk, M.Item: Copy]`, and take `lib.Mk` off `M` in its methods", "29:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: lib.Mk, M.Item: Copy]`, and take `lib.Mk` off `M` in its methods", "37:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "53:12: `Bg[X].swap` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "55:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 5
   # As with a type declared here.
 
   use lib
