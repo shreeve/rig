@@ -14042,6 +14042,18 @@ pub fn assocSubst(ctx: *SemContext, sym: SymbolRef, subst: TypeSubst) std.mem.Al
     return assocType(ctx, arg, of.api, of.name);
 }
 
+/// Whether `subst` gives the base of associated type `sym`, or the base of
+/// that one, an argument that gives no such type (`assocSubst`): the
+/// argument is wrong, which has its error, or the program has one that says
+/// what was not found (`assocUndecided`).
+fn assocMissing(ctx: *SemContext, sym: SymbolRef, subst: TypeSubst) std.mem.Allocator.Error!bool {
+    const of = symbolAt(ctx, sym).assoc_of orelse return false;
+    const base = homeOf(ctx, sym).ref(of.base);
+    const arg = subst.lookup(base) orelse try assocSubst(ctx, base, subst) orelse return assocMissing(ctx, base, subst);
+    if (!containsPoison(ctx, arg)) assocUndecided(ctx, "substituteType, of what an argument gives an associated type,", sym, arg);
+    return true;
+}
+
 /// What the conformance by which `ty` provides `api` gives its associated
 /// type `name`, in this module's types; null when there is none, or it is
 /// not known yet.
@@ -14914,11 +14926,9 @@ pub fn substituteType(ctx: *SemContext, ty_id: TypeId, subst: TypeSubst) std.mem
     if (subst.isEmpty() or !ctx.typeInfo(ty_id).has_type_var) return ty_id;
     const ty = ctx.types.get(ty_id);
     switch (ty) {
-        .type_var => |sym| return subst.lookup(sym) orelse (try assocSubst(ctx, sym, subst)) orelse {
-            // Left as it is, it would pass for one a later instance binds.
-            if (symbolAt(ctx, sym).assoc_of) |of| if (subst.lookup(homeOf(ctx, sym).ref(of.base))) |base| if (!containsPoison(ctx, base)) assocUndecided(ctx, "substituteType, of what an argument gives an associated type,", sym, base);
-            return ty_id;
-        },
+        // One whose base is given and gives none would pass, left as it is,
+        // for one a later instance binds.
+        .type_var => |sym| return subst.lookup(sym) orelse (try assocSubst(ctx, sym, subst)) orelse if (try assocMissing(ctx, sym, subst)) ctx.types.invalid_id else ty_id,
         .ct_param => |sym| return subst.lookup(sym) orelse ty_id,
         inline .read_view, .write_view, .shared, .weak, .optional, .range, .callable, .slot => |inner, tag| {
             const new_inner = try substituteType(ctx, inner, subst);
@@ -22557,7 +22567,7 @@ test "a question about a type with no answer is answered the safe way, and is an
     t.lost = null;
     const item_ty = try ctx.intern(.{ .type_var = ctx.ref(item) });
     const left = try substituteType(ctx, item_ty, .{ .params = &.{ctx.ref(m)}, .args = &.{ctx.types.int_id} });
-    try Stop.refused(ctx, "substituteType", "cannot decide what `M.Item` is where `M` is `Int`", left == item_ty);
+    try Stop.refused(ctx, "substituteType", "cannot decide what `M.Item` is where `M` is `Int`", left == ctx.types.invalid_id);
     const all = try withAssoc(ctx, &.{ctx.ref(m)}, &.{ctx.types.int_id});
     try Stop.refused(ctx, "withAssoc", "cannot decide what `M.Item` is where `M` is `Int`", all.args.len == 2 and all.args[1] == type_unresolved);
     const asked = ctx.symbols.items[ctx.lookup(module_scope, "ask").?].ty;

@@ -891,6 +891,44 @@ fail "apis own self", "`Counter.next` takes `self` as `?@`, but `Source` declare
 
   print(Counter(n: 1).n)
 
+fail "apis own method that does not meet it, and what its associated type is there", "`X.put` takes `self` as `nothing`, but `Mk` declares `put(?@, x: Item)`; a method meets its API with the same self: write `sub put(?@, x: Item)`", "`Y.put` takes 2 parameters, but `Mk` declares `put(?@, x: Item)`; a method meets its API with the same parameters: write `sub put(?@, x: Item)`", errors: 2
+  # Neither `X` nor `Y` gives the API's `Item`, and no other error follows.
+  api Mk
+    type Item
+
+    sub put(?@, x: Item)
+
+  fun f[M: Mk](m: ?M) -> M.Item?
+    _ = m
+    none
+
+  obj Item
+    k: Int
+
+  obj X: Mk
+    n: Int
+
+    sub put(x: Item)
+      print(x.k)
+
+  obj Y: Mk
+    n: Int
+
+    sub put(?@, x: Item, _: Int)
+      print(x.k)
+
+  obj Z: Mk
+    n: Int
+
+    sub put(?@, x: Item)
+      print(x.k)
+
+  sub main()
+    x = X(n: 1)
+    y = Y(n: 1)
+    z = Z(n: 1)
+    print(f(?x), f(?y), f(?z) == none)
+
 fail "apis own parameters", "`Ruler.mark` takes `at` as `Float`, but `Marker` declares `mark(!@, at: Int)`; a method meets its API with the same parameters: write `sub mark(!@, at: Int)`", "`Pen.mark` takes 2 parameters, but `Marker` declares `mark(!@, at: Int)`; a method meets its API with the same parameters: write `sub mark(!@, at: Int)`", "`Chalk.mark` takes `at` as `?Int`, but `Marker` declares `mark(!@, at: Int)`; a method meets its API with the same parameters: write `sub mark(!@, at: Int)`"
   # Each parameter's type and mode, views included.
 

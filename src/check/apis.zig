@@ -909,6 +909,14 @@ pub fn apiMethodType(ctx: *SemContext, w: ApiMethod, conf: sema.Conformance, hav
     const a = ctx.arena.allocator();
     try params.append(a, w.home.ref(home_self));
     try args.append(a, conf.ty);
+    // An associated type no method of the type gives (`sema.inferAssoc`)
+    // stays the API's own, so what each method lacks is still said.
+    for (sema.apiAssocParams(ctx, w.api)) |p| {
+        const item = w.home.ref(p);
+        if (try sema.assocSubst(ctx, item, .{ .params = params.items[0..1], .args = args.items[0..1] }) != null) continue;
+        try params.append(a, item);
+        try args.append(a, try ctx.intern(.{ .type_var = item }));
+    }
     if (f.ct_syms.len == got.ct_syms.len) for (f.ct_syms, got.ct_syms, 0..) |p, g, i| {
         if (p.sym == sema.symbol_invalid or g.sym == sema.symbol_invalid) continue;
         try params.append(a, p);
