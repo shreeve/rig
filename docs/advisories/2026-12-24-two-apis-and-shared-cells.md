@@ -138,9 +138,10 @@ sub main()
 
 `Texts` is plain and its items are not. The call through `Second` passes the
 answer about `Texts`, and `X.count` takes it for the answer about the items. It
-copies a `String` as if it were a number, and the text is freed twice. 0.7.10
-stops with "double free or free of memory that was never allocated"; what it
-does without that check is not defined. 0.7.11 stops the build, and names
+copies a `String` as if it were a number, and the text is freed twice. A
+debug build of 0.7.10 stops with "double free or free of memory that was never
+allocated". **A `--release` build does not stop:** it prints a result, with the text
+freed twice. 0.7.11 stops the build, and names
 `Second.count` and the question.
 
 ### 3. Tasks share a Cell of an enum with a variant `b()`, a generic enum, or an error set
@@ -176,7 +177,7 @@ holds a value. The check took them for one word, and the code that runs did not:
 counted and changed in steps that another task can come between. The count of the
 handles goes wrong, so the Cell can be freed while a task still uses it. In our runs
 of 0.7.10 this program stopped with "integer overflow" or "reached unreachable
-code"; nothing makes sure that it stops.
+code"; nothing makes sure that it stops, and a `--release` build ran to its end.
 
 It is the same for an enum of another module, and however the tasks get the Cell:
 given to them, inside a List or an API object, or captured by `par.map`. Where an
@@ -252,12 +253,12 @@ sub main()
 
 `Two` makes an `Int`, which is plain, and gives a `String`, which is not. In the call
 through `Go`, `P.go` takes each answer for the other's. So `aj` copies the `String` as
-plain data, and the text is freed twice: 0.7.10 stops with "double free or free of
-memory that was never allocated". With the two questions in the API's order, 0.7.10
+plain data, and the text is freed twice: a debug build of 0.7.10 stops with "double free
+or free of memory that was never allocated", and a `--release` build runs on and prints
+the wrong answers, `2 false`. With the two questions in the API's order, 0.7.10
 runs it right.
 
 0.7.11 accepts the program, and gives each question its own answer: it prints `0 true`.
-[[OPEN D: yes to C's fix, 7940dea26]]
 
 ### 5. A call through an API runs the wrong API's method
 
@@ -328,7 +329,6 @@ closure, and in an API's default that calls another method of the API.
 0.7.11 accepts both programs and runs the method that is named: the first prints
 `direct 1 through the API 1`, and the second `static`. There is no error, so a program
 that ran with the wrong method gives another result after the upgrade.
-[[OPEN D: yes to C's fix, 7940dea26]]
 
 ## What to do
 
