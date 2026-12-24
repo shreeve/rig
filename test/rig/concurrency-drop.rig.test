@@ -705,6 +705,54 @@ test "drop by hand of a task that writes, on one branch and in a loop", seeds: 2
     >t!
     print("again", xs.len)
 
+test "drop by hand of a task that writes, bound in a deferred block", seeds: 20, '''
+  body true
+  writer ends
+  deferred true
+  body false
+  writer ends
+  deferred true
+  writer ends
+  failed true
+  f gave no
+'''
+  # The block runs as the function leaves, starts a writer of its own, ends
+  # it, and has the list back: a `defer`, and an `errdefer` on a failure.
+  use std.time
+
+  error Bad
+    no
+
+  sub fill(xs: !List[String])!
+    defer print("writer ends")
+    for _ in 0..1000
+      !xs.push(String("a text that is on the heap"))
+      time.sleep(ms: 1)!
+
+  sub f(fails: Bool)!
+    xs: List[String] = List()
+    errdefer
+      u = fill(!xs)&
+      time.sleep(ms: 10) catch pass_by()
+      <u
+      !xs.push(String("mine"))
+      print("failed", xs[xs.len - 1] == "mine")
+    defer
+      t = fill(!xs)&
+      time.sleep(ms: 10) catch pass_by()
+      <t
+      !xs.push(String("mine"))
+      print("deferred", xs[0] == "a text that is on the heap" and xs[xs.len - 1] == "mine")
+    print("body", !fails)
+    if fails
+      fail Bad.no
+
+  sub pass_by()
+    print("canceled")
+
+  f(false)!
+  f(true) catch |e| print("f gave", e)
+
 test "drop by hand of a task that writes, and what it wrote moves out", seeds: 20, "true"
   # The value the task wrote leaves the function, and the caller frees it.
   use std.time

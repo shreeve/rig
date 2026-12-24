@@ -970,7 +970,7 @@ fail "task that writes, dropped where an older view is still in use", "cannot ch
   <t
   print(r.len)
 
-fail "task that writes, dropped by a deferred body", "`t` is a task that holds a write view while it runs, so it is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
+fail "task that writes, dropped by a deferred body", "a `defer` body cannot move or drop `t`; it runs when the scope exits", errors: 1
   use std.time
 
   sub fill(xs: !List[Int])!
@@ -984,7 +984,7 @@ fail "task that writes, dropped by a deferred body", "`t` is a task that holds a
     defer <t
     print(1)
 
-fail "task that writes, dropped by an errdefer", "`t` is a task that holds a write view while it runs, so it is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
+fail "task that writes, dropped by an errdefer", "a `defer` body cannot move or drop `t`; it runs when the scope exits", errors: 1
   use std.time
 
   sub fill(xs: !List[Int])!
@@ -998,7 +998,7 @@ fail "task that writes, dropped by an errdefer", "`t` is a task that holds a wri
     errdefer <t
     >t!
 
-fail "task that writes, dropped in a deferred block", "`t` is a task that holds a write view while it runs, so it is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
+fail "task that writes, dropped in a deferred block", "a `defer` body cannot move or drop `t`; it runs when the scope exits", errors: 1
   use std.time
 
   sub fill(xs: !List[Int])!
@@ -1010,6 +1010,40 @@ fail "task that writes, dropped in a deferred block", "`t` is a task that holds 
     xs: List[Int] = List()
     t = fill(!xs)&
     defer
+      <t
+    print(1)
+
+fail "task that writes, dropped on one branch of a deferred block", "a `defer` body cannot move or drop `t`; it runs when the scope exits", errors: 1
+  use std.time
+
+  sub fill(xs: !List[Int])!
+    for i in 0..9
+      !xs.push(i)
+      time.sleep(ms: 1)!
+
+  sub main()!
+    xs: List[Int] = List()
+    t = fill(!xs)&
+    defer
+      if xs.len > 3
+        <t
+      else
+        print(2)
+    print(1)
+
+fail "task that writes, bound in a deferred block, its place used before it is dropped", "cannot use `xs` while a write view of it is still in use", errors: 1
+  use std.time
+
+  sub fill(xs: !List[Int])!
+    for i in 0..9
+      !xs.push(i)
+      time.sleep(ms: 1)!
+
+  sub main()
+    xs: List[Int] = List()
+    defer
+      t = fill(!xs)&
+      print(xs.len)
       <t
     print(1)
 

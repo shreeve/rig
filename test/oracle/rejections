@@ -7669,3 +7669,4 @@ test/reject/concurrency/task_that_writes,_dropped_where_an_older_view_is_still_i
 test/reject/concurrency/task_that_writes,_its_place_moved_before_it_is_dropped.rig main
 test/reject/concurrency/task_that_writes,_its_place_used_before_it_is_dropped.rig main
 test/reject/concurrency/task_that_writes,_waited_for_after_it_is_dropped.rig main
+test/reject/concurrency/task_that_writes,_bound_in_a_deferred_block,_its_place_used_before_it_is_dropped.rig main
