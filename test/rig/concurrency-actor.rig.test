@@ -672,6 +672,46 @@ fail "actor optional write view argument of a task returned", "a method an actor
   print(xs.len)
   >t catch return
 
+test "actor optional arguments that hold no write view", seeds: 20, '''
+  3
+  9
+'''
+  # Views to read, one of them for a task that is returned, and an owned value.
+  error Bad
+    bad
+
+  obj Log
+    n: Int
+
+    sub add(!@, v: (?List[Int])?)!
+      if v as r
+        @n += r.len
+      return Bad.bad if @n < 0
+
+    fun count(?@) -> Int
+      @n
+
+    sub take(!@, v: List[Int]?)
+      if <v as xs
+        @n += xs.len
+
+  fun some(v: ?List[Int]) -> (?List[Int])? from v
+    v
+
+  fun start(c: *Actor[Log], v: ?List[Int]) -> Task[Void!] from v
+    !c.add(some(?v))&
+
+  sub main()
+    xs = List([1, 2, 3])
+    c = *Actor(Log(n: 0))
+    !c.add(some(?xs)) catch return
+    t = start(+c, ?xs)
+    print(xs.len)
+    >t catch return
+    !c.take(<xs)
+    !c.add(none) catch return
+    print(c.count())
+
 fail "actor argument that is an item, a write view", "`send[Lines]` cannot use `S.Item = !List[Int]`: the generic body gives a `S.Item` to a method an actor runs, which takes no write view", errors: 1
   # Each instance is asked.
   api Source
@@ -708,6 +748,54 @@ fail "actor argument that is an item, a write view", "`send[Lines]` cannot use `
   c = *Actor(Log[Lines](n: 0))
   send(!s, <c, fill)
   print(s.xs.len)
+
+test "actor argument that is an item, a view to read or a copy", seeds: 20, "3 4"
+  # What `s` gives views its own text, which outlives the call.
+  api Source
+    type Item
+
+    fun take(!@) -> Item from @
+
+  obj Names: Source
+    s: String
+
+    fun take(!@) -> ?String from @
+      !@s.append("c")
+      ?@s
+
+  obj Count: Source
+    n: Int
+
+    fun take(!@) -> Int
+      @n += 1
+      @n
+
+  obj Log[S: Source, S.Item: Sends]
+    n: Int
+
+    sub add(!@, v: S.Item, f: fun(S.Item) -> Int)
+      @n += f(<v)
+
+    fun count(?@) -> Int
+      @n
+
+  sub send[S: Source, S.Item: Sends](s: !S, c: *Actor[Log[S]], f: fun(S.Item) -> Int)
+    !c.add(!s.take(), f)
+
+  fun size(s: ?String) -> Int
+    s.len
+
+  fun same(n: Int) -> Int
+    n
+
+  sub main()
+    a = Names(s: String("ab"))
+    c = *Actor(Log[Names](n: 0))
+    send(!a, +c, size)
+    b = Count(n: 3)
+    d = *Actor(Log[Count](n: 0))
+    send(!b, +d, same)
+    print(c.count(), d.count())
 
 test "actor marked call while a task reads the handle", seeds: 20, "true 1"
   # A method called through a handle is a message: its `!` makes no
