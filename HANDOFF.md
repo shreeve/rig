@@ -39,7 +39,7 @@ previous agents' private notes: what was decided is in this repository.
   release commits, `v0.7.4` is 9624b1b38, `v0.7.3` is 7a571aa52.
 - **0.7.11 holds** ([CHANGELOG](CHANGELOG.md)): three memory-safety holes closed: two
   where a type's method was held against one of two APIs that declare it, in every
-  release since 0.3.0, and a Cell of an enum with a variant `b()` shared between tasks
+  release since 0.3.0, and a Cell of an enum with a variant `b()`, or of a generic enum, shared between tasks
   ([advisory](docs/advisories/2026-12-24-two-apis-and-shared-cells.md)); APIs that
   share a name; answers that do not depend on where a type is declared; a task
   that can fail and a `Cell[T]`'s `compare_swap` asked at each instance.

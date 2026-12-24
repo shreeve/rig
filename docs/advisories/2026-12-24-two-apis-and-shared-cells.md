@@ -3,10 +3,9 @@
 **Who should upgrade:** anyone whose program does one of these two things. No
 other program is affected.
 
-- Tasks share a `*Cell[K]`, where `K` is an enum with a variant written with
-  empty parentheses, `b()`: [part
-  3](#3-tasks-share-a-cell-of-an-enum-with-a-variant-written-b). This is found
-  in ordinary code.
+- Tasks share a `*Cell[K]`, where `K` is an enum in which no variant holds a
+  value, and which has a variant written with empty parentheses, `b()`, or is
+  generic, `enum G[T]`: part 3. This is found in ordinary code.
 - An API is built on two others, `api Both: First + Second`, that each declare a
   method of the same name: parts 1 and 2.
 
@@ -151,14 +150,20 @@ sub main()
 ```
 
 A Cell that tasks share counts its handles, and changes its value, in one step
-that no other task can come between. That works for one word: an `Int`, a
-`Bool`, a `Float`, or a plain enum. An enum with a variant written `b()` is not
-stored as one, though no variant holds a value. The compiler let tasks share a
-Cell of it all the same, and counted and changed it in steps that another task
-can come between. The count of its handles goes wrong, so the Cell can be freed
-while a task still uses it. In our runs of 0.7.10 this program stopped with
-"integer overflow" or "reached unreachable code"; nothing makes sure that it
-stops. 0.7.11 refuses to share such a Cell: [[OPEN C: the message]].
+that no other task can come between. Rig does so where the value is one word: an
+`Int`, a `Bool`, a `Float`, or an enum in which no variant holds a value. An enum
+with a variant written `b()`, and a generic one, are stored in another way, also
+where no variant holds a value. The check took them for one word, and the code
+that runs did not: it counted and changed in steps that another task can come
+between. The count of the handles goes wrong, so the Cell can be freed while a
+task still uses it. In our runs of 0.7.10 this program stopped with "integer
+overflow" or "reached unreachable code"; nothing makes sure that it stops. Where
+an object holds such a Cell, the changes of the Cell's value have the same fault.
+
+0.7.11 takes such a Cell for what it is. The program above is accepted: its tasks
+stay on the thread that starts them, as tasks with a `*Cell[String]` do, so
+nothing comes between, and they run on one core. What must go to another core is
+an error, such as a `*Chan[*Cell[K]]`: [[OPEN C: the messages]].
 
 ## What to do
 
@@ -166,21 +171,22 @@ Upgrade to 0.7.11 and build again. A program it accepts needs no change.
 [MIGRATING-0.7](../MIGRATING-0.7.md#a-method-meets-every-api-that-declares-it-0711)
 says what to write in one it rejects.
 
-Until you upgrade, write such a variant without the parentheses, `b` for `b()`,
-where the enum is in a Cell that tasks share: the enum is then a plain one, and
-the program is right in 0.7.10 too. And look for an API built on two that
-declare a method of one name. Name the two on the type's header in its place,
-`obj X: First + Second`: 0.7.10 then checks the method against both, and gives
-the error 0.7.11 gives.
+Until you upgrade, where tasks share a Cell of such an enum, write the variant
+without the parentheses, `b` for `b()`, and use an enum that is not generic. The
+program is then right in 0.7.10 too. And look for an API
+built on two that declare a method of one name. Name the two on the type's header
+in its place, `obj X: First + Second`: 0.7.10 then checks the method against both,
+and gives the error 0.7.11 gives.
 
 ## How it was found, and what we did
 
-Parts 1 and 2 by a review of the change that lets APIs share a name, part 3 by
-[[OPEN C: how]]. The compiler now holds a type's method against every API that
-declares it, and asks how an enum is stored before tasks may share a Cell of it.
-Of 671 generated unsafe programs of the first two kinds, and 168 over two
-modules, 0.7.11 rejects every one, and their safe counterparts run. That is
-evidence, not proof.
+Parts 1 and 2 were found in a review of the change that lets APIs share a name.
+Part 3 was found when a reviewer saw that the build refuses `compare_swap` on such
+an enum: the check and the code that runs disagreed on which enums are one word.
+The compiler now holds a type's method against every API that declares it, and one
+question decides which enums are one word. Of 671 generated unsafe programs of the
+first two kinds, and 168 over two modules, 0.7.11 rejects every one, and their safe
+counterparts run. That is evidence, not proof.
 
 ## Which releases
 
