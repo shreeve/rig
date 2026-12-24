@@ -281,7 +281,7 @@ fn expectBound(self: *Checker, r: PlainRequirement, inst: TypeId, subst: sema.Ty
     for (subst.args) |t| if (ctx.typeInfo(t).has_type_var or sema.containsPoison(ctx, t)) return;
     var held: std.ArrayList(SymbolId) = .empty;
     try sema.reachedTypeVars(ctx, inst, &held, self.arena());
-    const home: *const sema.SemContext = if (r.module_id == 0) ctx else ctx.foreign_semas.get(r.module_id) orelse ctx;
+    const home: *const sema.SemContext = if (r.module_id == 0) ctx else sema.moduleAt(ctx, r.module_id) orelse ctx;
     for (held.items) |p| if (p < home.symbols.items.len and sema.alwaysBound(home, p)) return unbound(self, home, p, r.pos);
 }
 
@@ -429,7 +429,7 @@ pub fn checkDefaults(self: *Checker) Error!void {
     var reported: std.AutoHashMapUnmanaged(u32, void) = .empty;
     defer reported.deinit(self.gpa);
     for ([_][]const sema.BodyReach{ ctx.body_reaches.items, ctx.generic_reaches.items }) |reaches| for (reaches) |reach| {
-        const home: *const sema.SemContext = if (reach.fun.module == ctx.module_id) ctx else ctx.foreign_semas.get(reach.fun.module) orelse continue;
+        const home = sema.bodyHome(ctx, reach.fun) orelse continue;
         const subst: sema.TypeSubst = .{ .params = reach.params, .args = reach.args };
         // The body's own walk adds to `plain_reqs` as it goes.
         const count = if (home == ctx) self.plain_reqs.items.len else home.plainReqs().len;
@@ -495,7 +495,7 @@ pub fn checkReaches(self: *Checker) Error!void {
             const at = reach.call orelse reach.site;
             const subst: sema.TypeSubst = .{ .params = reach.params, .args = reach.args };
             // Another module's method's requirements are its module's.
-            const home: *const sema.SemContext = if (reach.fun.module == ctx.module_id) ctx else ctx.foreign_semas.get(reach.fun.module) orelse continue;
+            const home = sema.bodyHome(ctx, reach.fun) orelse continue;
             var ri: usize = 0;
             while (ri < (if (home == ctx) self.plain_reqs.items.len else home.plainReqs().len)) : (ri += 1) {
                 var r = if (home == ctx) self.plain_reqs.items[ri] else home.plainReqs()[ri];

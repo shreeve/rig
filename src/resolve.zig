@@ -3174,7 +3174,7 @@ pub const TypeResolver = struct {
         const name = identAt(self.ctx.source, ir.FieldOf.name(node)) orelse return self.ctx.types.invalid_id;
         return switch (self.ctx.types.get(group)) {
             .nominal => |n| if (self.ctx.owns(n)) self.ctx.types.invalid_id else blk: {
-                const foreign = self.ctx.foreign_semas.get(n.module_id) orelse break :blk self.ctx.types.invalid_id;
+                const foreign = sema.otherModule(self.ctx, n.module_id) orelse break :blk self.ctx.types.invalid_id;
                 for (foreign.symbols.items[n.sym].fields orelse &.{}) |f| {
                     if (f.is_method or f.is_variant or !std.mem.eql(u8, f.name, name)) continue;
                     break :blk try sema.importType(self.ctx, foreign, f.ty, n.module_id);
@@ -5172,7 +5172,7 @@ pub const TypeResolver = struct {
             return true;
         };
         if (self.ctx.symbols.items[mod_id].kind != .module) return false;
-        const foreign = self.ctx.foreign_semas.get(self.ctx.module_refs.get(mod_id) orelse return false) orelse return false;
+        const foreign = sema.otherModule(self.ctx, self.ctx.module_refs.get(mod_id) orelse return false) orelse return false;
         const name = identAt(self.ctx.source, ir.Member.name(node)) orelse return false;
         const fid = foreign.moduleMember(name) orelse {
             const hint = try sema.stdMemberHint(self.ctx, foreign, name, module_name);
@@ -5298,7 +5298,7 @@ pub const TypeResolver = struct {
         }
         try self.ctx.recordName(module_node, mod_id);
         const origin = self.ctx.module_refs.get(mod_id) orelse return null;
-        const foreign = self.ctx.foreign_semas.get(origin) orelse return null;
+        const foreign = sema.otherModule(self.ctx, origin) orelse return null;
         var used = name;
         const fid = foreign.moduleMember(name) orelse found: {
             const hint = try sema.stdMemberHint(self.ctx, foreign, name, module_name);

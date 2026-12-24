@@ -2034,7 +2034,7 @@ pub const Checker = struct {
             }
             // Every caller gives the fields, so another module's type
             // has none private to it.
-            if (g.module) |m| if (self.ctx.foreign_semas.get(m)) |fc| if (!(fc.is_std and self.ctx.is_std)) for (g.fields) |f| if (!f.is_pub or f.read_only) {
+            if (g.module) |m| if (sema.moduleAt(self.ctx, m)) |fc| if (!(fc.is_std and self.ctx.is_std)) for (g.fields) |f| if (!f.is_pub or f.read_only) {
                 try self.errAt(p, "group `{s}` of `{s}` is a `{s}.{s}`, whose field `{s}` is private to module `{s}`: every caller gives a group's fields", .{ gname, fname, fc.name, g.name, f.name, fc.name });
                 try self.noteGroupField(g, f);
                 ok = false;
@@ -2049,7 +2049,7 @@ pub const Checker = struct {
             // An option's default is filled in by each call, ahead of the
             // arguments after it, so it is never one made as the program
             // runs (`sema.madeDefault`), as a parameter's is not.
-            const home: *const SemContext = if (g.module) |m| self.ctx.foreign_semas.get(m) orelse self.ctx else self.ctx;
+            const home: *const SemContext = if (g.module) |m| sema.moduleAt(self.ctx, m) orelse self.ctx else self.ctx;
             for (g.fields) |f| if (f.default) |d| if (sema.madeDefault(home, d, f.ty)) {
                 try self.errAt(p, "group `{s}` of `{s}` is {s} `{s}`, whose field `{s}` has a default made as the program runs, which an option's default cannot be: an option's default is a literal or a constant, as a parameter's is", .{ gname, fname, CompatCheck.article(g.name), g.name, f.name });
                 try self.noteGroupField(g, f);

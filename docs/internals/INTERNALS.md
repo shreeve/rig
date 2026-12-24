@@ -1359,8 +1359,9 @@ later pass reads. It runs these steps in order:
    nothing, holds a task, its code is live), the caller gives that one,
    and a self-checking build reports the question (`notEstablished`).
    Where a later check would pass over what is not known, or no module of
-   the program declares the type (`declaring`), the program is an error in
-   every build (`undecided`). Both keep the first question until the stage
+   the program declares the type (`declaring`), or a module the program
+   uses is not there (`otherModule`), the program is an error in every build
+   (`undecided`). Both keep the first question until the stage
    that asked it ends (`reportLost`): the module's check, its ownership
    check and proofs, what the whole program decides, and emit. No program
    is known to reach either.
