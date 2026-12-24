@@ -932,9 +932,9 @@ lacks() {
     out=$(cd "$1" && rig check main.rig 2>&1)
     expect_rc $? 1 "$1: $out"
     expect_eq "$(grep ': error: ' <<<"$out" | LC_ALL=C sort)" "$(LC_ALL=C sort)" "$1"
-    l=$((l + 1))
+    l=$((l + 1)) lacked+=("$1")
 }
-l=0
+l=0 lacked=()
 
 # What a task that can fail has not: a method, by its name, and an API, at a
 # bound of a function, of a type, and of a method, and as a view.
@@ -1334,4 +1334,129 @@ main.rig:24:14: error: fallible call to `g` must be wrapped with `!` (propagate)
 main.rig:25:8: error: fallible call to `g` must be wrapped with `!` (propagate) or `catch` (handle)
 main.rig:25:3: error: argument 2 would make `T` of `both` a `String!`; a type parameter stands for a value, never for a value or an error: declare `Task[T!]` where `both` declares `Task[T]`
 END
-expect_eq "$l" 8 "the programs that ask a task that can fail"
+
+mkdir given bounded known each
+
+# After that error the call gives no type, so nothing that uses what it gave has
+# an error that only follows: a function with a bound,
+cat >given/main.rig <<'END'
+obj Bag[T]
+  v: T
+
+fun half(n: Int) -> Int!
+  n / 2
+
+fun show[T: Print](b: ?Bag[T]) -> String
+  "{b.v}"
+
+sub main()
+  b = Bag(v: half(4))
+  print(show(?b))
+END
+lacks given <<'END'
+main.rig:11:14: error: fallible call to `half` must be wrapped with `!` (propagate) or `catch` (handle)
+END
+
+# a method with one,
+cat >bounded/main.rig <<'END'
+obj Bag[T]
+  v: T
+
+fun half(n: Int) -> Int!
+  n / 2
+
+fun Bag[T: Print].text(?@) -> String
+  "{@v}"
+
+sub main()
+  b = Bag(v: half(4))
+  print(b.text())
+END
+lacks bounded <<'END'
+main.rig:11:14: error: fallible call to `half` must be wrapped with `!` (propagate) or `catch` (handle)
+END
+
+# a parameter of a type that is known,
+cat >known/main.rig <<'END'
+obj Bag[T]
+  v: T
+
+fun half(n: Int) -> Int!
+  n / 2
+
+sub take(b: Bag[Int])
+  print(b.v)
+
+sub main()
+  b = Bag(v: half(4))
+  take(<b)
+END
+lacks known <<'END'
+main.rig:11:14: error: fallible call to `half` must be wrapped with `!` (propagate) or `catch` (handle)
+END
+
+# or whatever else would use it.
+cat >each/main.rig <<'END'
+fun half(n: Int) -> Int!
+  n / 2
+
+sub may()!
+  print(half(4)!)
+
+fun app[U](f: ?fun() -> U) -> U
+  f()
+
+sub main()
+  x = half(4)
+  print(x + 1)
+  y = app(|| half(4))
+  z = [half(4), y]
+  print(half(4).abs(), z[0])
+  for i in 0..half(4)
+    print(i)
+  if half(4) > 1
+    print("a")
+  u = may()
+  print(u)
+END
+lacks each <<'END'
+main.rig:11:7: error: fallible call to `half` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:13:14: error: fallible call to `half` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:14:8: error: fallible call to `half` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:15:9: error: fallible call to `half` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:16:15: error: fallible call to `half` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:18:6: error: fallible call to `half` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:20:7: error: fallible call to `may` must be wrapped with `!` (propagate) or `catch` (handle)
+END
+
+expect_eq "$l" 12 "the programs refused by whole texts"
+
+# An editor is told the same of each: `rig lsp` publishes what `rig check`
+# prints, every error and note at its place.
+python3 - "$RIG" "$ROOT" "${lacked[@]}" <<'PY' || exit 1
+import os, sys
+
+rig, root, names = sys.argv[1], sys.argv[2], sys.argv[3:]
+sys.path.insert(0, os.path.join(root, "test", "cli"))
+import _lsp
+
+c = _lsp.Client(rig)
+c.request("initialize", {"capabilities": {}})
+c.notify("initialized", {})
+failed = len(names) != 12
+for name in names:
+    path = os.path.abspath(os.path.join(name, "main.rig"))
+    status, cli = _lsp.cli_diagnostics(rig, path, os.path.dirname(path))
+    got = _lsp.lsp_diagnostics(c, path)
+    if status != 1 or not cli or sorted(got) != sorted(cli):
+        failed = True
+        print(f"FAIL: {name}: `rig check` exited {status} with {len(cli)} diagnostics, and `rig lsp` published {len(got)}")
+        for d in sorted(set(cli) ^ set(got)):
+            print("  only one of them:", d)
+c.request("shutdown")
+status, err = c.finish()
+if status != 0 or err:
+    failed = True
+    print(f"FAIL: rig lsp exited {status}: {err}")
+sys.exit(1 if failed else 0)
+PY
