@@ -198,7 +198,7 @@ parentheses: declare and make it without them".
 
 ### 4. Two `$plain` answers change places (new in 0.7.10)
 
-**0.7.10 brought this fault in;** 0.7.9 runs the program right. `Go.go` asks about the
+**0.7.10 brought this fault in;** 0.7.9 runs the program with no harm. `Go.go` asks about the
 item of `Mk` first and then about the item of `Mj`. `P.go` asks the same two questions
 in the other order:
 
