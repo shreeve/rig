@@ -107,7 +107,8 @@ host.
   one too, unless the owner has approved that very difference
   ([Other Zig](#other-zig)).
 - **`wrong`** (`tools/wrong-programs.py`) breaks each program of the
-  commit three ways and holds `rig check` against the last release's (the
+  commit three ways at random, and each with an associated type in every
+  place in turn, and holds `rig check` against the last release's (the
   tag `--base` names), with `rule-off`'s two self-check builds. A crash,
   an internal error, a refusal without an error, or a check that does not
   end is red where the last release does better on the same program;
