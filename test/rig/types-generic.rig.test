@@ -4008,6 +4008,29 @@ test "a call through a type whose argument has a type of its own fixed", "5 6 5 
     d: Pick[U8] = Pick.some(U8(n))
     print(a.v, b.v, c.v, d == .nothing)
 
+fail "a call through a type whose argument is text", "8:17: type mismatch: expected `W[String]`, got `W[Static]`; `W.make` takes `Elem = Static` from argument 1; to pass `String` on to it, name the type: `W[String].make(\"abc\")`", "9:14: type mismatch: expected `W[U8]`, got `W[Static]`; `W.make` takes `Elem = Static` from argument 1; to pass `U8` on to it, name the type: `W[U8].make(\"t\")`", errors: 2
+  # Finding that the call offered is right makes this one no other.
+  obj W[Elem]
+    v: Elem
+
+    fun make(v: Elem) -> Self
+      W(v: <v)
+
+  a: W[String] = W.make("abc")
+  b: W[U8] = W.make("t")
+  print(a.v, b.v)
+
+test "a call through a type whose argument is text fixed", "abc 116"
+  obj W[Elem]
+    v: Elem
+
+    fun make(v: Elem) -> Self
+      W(v: <v)
+
+  a: W[String] = W[String].make("abc")
+  b: W[U8] = W[U8].make("t")
+  print(a.v, b.v)
+
 fail "a call through a type whose argument is no number", "14:13: type mismatch: expected `W[Int]`, got `W[String]`; `W.make` takes `Elem = String` from argument 1", "15:13: type mismatch: expected `W[Int]`, got `W[Float]`; `W.pair` takes `Elem = Float` from argument 1", errors: 2
   # Nothing to write: no conversion, or more than one argument to change.
   obj W[Elem]

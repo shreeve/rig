@@ -6430,8 +6430,11 @@ fn noteTypeArgsHint(self: *Checker, gref: SymbolRef, through: TypeCall, args: []
 
 /// Whether the call `through` checks with its type's arguments given as
 /// `types`, found by checking it quietly: it does, `value` alone is
-/// wrong, or more is. A call inside one checked so is not checked so
-/// itself: its hint is not read, and each level would double the work.
+/// wrong, or more is. The rewrites that check finds are taken back too
+/// (text made the `String` the named type asks for), or the statement
+/// would be checked again as though the call had been written so. A call
+/// inside one checked so is not checked so itself: its hint is not read,
+/// and each level would double the work.
 fn fitsNamed(self: *Checker, through: TypeCall, types: []const TypeId, args: []const Sexp, pos: u32, value: Sexp) Error!enum { fits, value_differs, differs } {
     if (self.naming) return .differs;
     self.naming = true;
@@ -6442,9 +6445,13 @@ fn fitsNamed(self: *Checker, through: TypeCall, types: []const TypeId, args: []c
     defer self.tentative -= 1;
     var nt = through.nt;
     nt.args = types;
-    const m = FlowCheck.beginQuiet(self);
+    self.ctx.quiet += 1;
+    defer self.ctx.quiet -= 1;
+    const before = self.recorded();
     _ = try associatedCall(self, through.obj, nt, through.name, pos, args, null);
-    const made = self.ctx.diagnostics.items[m.diagnostics..];
+    const made = self.ctx.diagnostics.items[before.mark.diagnostics..];
     const only_value = made.len == 1 and value != .nil and made[0].pos == self.startOf(value);
-    return if (try FlowCheck.endQuiet(self, m) == 0) .fits else if (only_value) .value_differs else .differs;
+    const fits = made.len == 0;
+    try self.takeBack(before);
+    return if (fits) .fits else if (only_value) .value_differs else .differs;
 }
