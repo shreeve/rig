@@ -2419,11 +2419,12 @@ fail "generic missing method", "no method `missing` on type `Wrap`"
   b: Wrap[Int] = Wrap(value: 5)
   print(b.missing())
 
-fail "generic nested shape hints", "25:21: type mismatch: expected `Wrap[Wrap[U8]]`, got `Wrap[Wrap[Int]]`; `Wrap.make` takes `T = Wrap[Int]` from argument 1; to pass `Wrap[U8]` on to it, name the type: `Wrap[Wrap[U8]].make(Wrap.make(1))`", "26:19: type mismatch: expected `Opt[Opt[U8]]`, got `Opt[Opt[Int]]`; `Opt.some` takes `T = Opt[Int]` from argument 1; to pass `Opt[U8]` on to it, name the type: `Opt[Opt[U8]].some(value: Opt.some(value: 1))`", "27:19: type mismatch: expected `Opt[Opt[U8]]`, got `Opt[Opt[Int]]`; `Opt.some` takes `T = Opt[Int]` from argument 1; to pass `Opt[U8]` on to it, name the type: `Opt[Opt[U8]].some(Opt.some(1))`", "28:14: type mismatch: expected `Opt[U8]`, got `Opt[Int]`; `id` takes `T = Opt[Int]` from argument 1; to pass `Opt[U8]` on to it, give it in brackets: `id[Opt[U8]](...)`", "30:5: cannot infer `U` for `pair` from its arguments or the type expected of its result; give the type where the value goes: `x: List[U] = pair(...)`, with a type in place of `U`", "31:7: cannot infer `U` for `tag` from its arguments or the type expected of its result; give `U` in brackets, naming each array, slice, or function type in them with a `type` alias"
+fail "generic nested shape hints", "26:21: type mismatch: expected `Wrap[Wrap[U8]]`, got `Wrap[Wrap[Int]]`; `Wrap.make` takes `T = Wrap[Int]` from argument 1", "27:19: type mismatch: expected `Opt[Opt[U8]]`, got `Opt[Opt[Int]]`; `Opt.some` takes `T = Opt[Int]` from argument 1", "28:19: type mismatch: expected `Opt[Opt[U8]]`, got `Opt[Opt[Int]]`; `Opt.some` takes `T = Opt[Int]` from argument 1", "29:14: type mismatch: expected `Opt[U8]`, got `Opt[Int]`; `id` takes `T = Opt[Int]` from argument 1; to pass `Opt[U8]` on to it, give it in brackets: `id[Opt[U8]](...)`", "31:5: cannot infer `U` for `pair` from its arguments or the type expected of its result; give the type where the value goes: `x: List[U] = pair(...)`, with a type in place of `U`", "32:7: cannot infer `U` for `tag` from its arguments or the type expected of its result; give `U` in brackets, naming each array, slice, or function type in them with a `type` alias"
   # A nested call whose result is not its type parameter (`Wrap.make(1)`,
   # `Opt.some(1)`) keeps the type its own arguments give it; the
-  # mismatch that follows says how to pass the expected type on. A hint
-  # never spells a type an expression cannot.
+  # mismatch that follows says which argument that is, and for a function
+  # how to pass the expected type on. A hint never spells a type an
+  # expression cannot.
 
   obj Wrap[T]
     v: T
@@ -4059,7 +4060,95 @@ fail "generic instance with a method whose signature stacks two holdings", "11:7
     a = Bg(g: *String("a text long enough for the heap"))
     print(a.g)
 
-fail "another module's type parameter in a hint", "8:21: type mismatch: expected `lib.Wrap[U8]`, got `lib.Wrap[Int]`; `lib.Wrap.make` takes `Elem = Int` from argument 1; to pass `U8` on to it, name the type: `lib.Wrap[U8].make(...)`"
+fail "a call through a type whose argument has a type of its own", "24:14: type mismatch: expected `W[U8]`, got `W[Int]`; `W.make` takes `Elem = Int` from argument 1", "25:14: type mismatch: expected `W[U8]`, got `W[Int]`; `W.of` takes `Elem = Int` from argument 2", "26:14: type mismatch: expected `W[U8]`, got `W[Int]`; `W.pair` takes `Elem = Int` from argument 1", "27:17: type mismatch: expected `Pick[U8]`, got `Pick[Int]`; `Pick.some` takes `T = Int` from argument 1", errors: 4
+  # The hint names the argument, and no call to write: `W[U8].make(n)` is
+  # refused as `W.make(n)` is. The next test converts each argument.
+  obj W[Elem]
+    v: Elem
+
+    fun make(v: Elem) -> Self
+      W(v: <v)
+
+    fun of(times: Int, v: Elem) -> Self
+      _ = times
+      W(v: <v)
+
+    fun pair(v: Elem, w: Elem) -> Self
+      _ = <w
+      W(v: <v)
+
+  enum Pick[T]
+    nothing
+    some(v: T)
+
+  sub main()
+    n = 5
+    # Each argument whose type is known already.
+    a: W[U8] = W.make(n)
+    b: W[U8] = W.of(2, v: n + 1)
+    c: W[U8] = W.pair(n, 1)
+    d: Pick[U8] = Pick.some(n)
+    print(a.v, b.v, c.v, d == .nothing)
+
+test "a call through a type whose argument has a type of its own fixed", "5 6 5 false"
+  obj W[Elem]
+    v: Elem
+
+    fun make(v: Elem) -> Self
+      W(v: <v)
+
+    fun of(times: Int, v: Elem) -> Self
+      _ = times
+      W(v: <v)
+
+    fun pair(v: Elem, w: Elem) -> Self
+      _ = <w
+      W(v: <v)
+
+  enum Pick[T]
+    nothing
+    some(v: T)
+
+  sub main()
+    n = 5
+    # Each argument whose type is known already.
+    a: W[U8] = W.make(U8(n))
+    b: W[U8] = W.of(2, v: U8(n + 1))
+    c: W[U8] = W.pair(U8(n), 1)
+    d: Pick[U8] = Pick.some(U8(n))
+    print(a.v, b.v, c.v, d == .nothing)
+
+fail "a call through a type whose argument is text", "8:16: type mismatch: expected `W[String]`, got `W[Static]`; `W.make` takes `Elem = Static` from argument 1", "9:12: type mismatch: expected `W[U8]`, got `W[Static]`; `W.make` takes `Elem = Static` from argument 1", errors: 2
+  # `W[String].make("abc")` is another call, whose text is a `String`.
+  obj W[Elem]
+    v: Elem
+
+    fun make(v: Elem) -> Self
+      W(v: <v)
+
+  a: W[String] = W.make("abc")
+  b: W[U8] = W.make("t")
+  print(a.v, b.v)
+
+fail "a call through a type whose argument is no number", "14:13: type mismatch: expected `W[Int]`, got `W[String]`; `W.make` takes `Elem = String` from argument 1", "15:13: type mismatch: expected `W[Int]`, got `W[Float]`; `W.pair` takes `Elem = Float` from argument 1", errors: 2
+  # No conversion, or more than one argument to change.
+  obj W[Elem]
+    v: Elem
+
+    fun make(v: Elem) -> Self
+      W(v: <v)
+
+    fun pair(v: Elem, w: Elem) -> Self
+      _ = <w
+      W(v: <v)
+
+  s = String("a")
+  x = 2.5
+  a: W[Int] = W.make(<s)
+  b: W[Int] = W.pair(x, x)
+  print(a.v, b.v)
+
+fail "another module's type parameter in a hint", "8:21: type mismatch: expected `lib.Wrap[U8]`, got `lib.Wrap[Int]`; `lib.Wrap.make` takes `Elem = Int` from argument 1"
   # A hint names the type parameter as the module that declares it
   # does, not by what has the same number in this one.
 
@@ -4077,7 +4166,7 @@ fail "another module's type parameter in a hint", "8:21: type mismatch: expected
       pub fun make(v: Elem) -> Self
         Wrap(v: <v)
 
-fail "another module's type parameter in a hint, past the end of this module's names", "8:21: type mismatch: expected `lib.Wrap[U8]`, got `lib.Wrap[Int]`; `lib.Wrap.make` takes `Elem = Int` from argument 1; to pass `U8` on to it, name the type: `lib.Wrap[U8].make(...)`"
+fail "another module's type parameter in a hint, past the end of this module's names", "8:21: type mismatch: expected `lib.Wrap[U8]`, got `lib.Wrap[Int]`; `lib.Wrap.make` takes `Elem = Int` from argument 1"
   # The other module declares more than this one: its parameter's number
   # is none of this module's.
 
@@ -4105,7 +4194,7 @@ fail "another module's type parameter in a hint, past the end of this module's n
       pub fun make(v: Elem) -> Self
         Wrap(v: <v)
 
-fail "a Map's type parameter in a hint", "3:17: type mismatch: expected `!Map[Int, Int]`, got `Map[Int, Int]`", "3:6: type mismatch: expected `Bool`, got `Int?`; `Map.remove` takes `V = Int` from argument 1; to pass `Bool` on to it, name the type: `Map[Int, Bool].remove(...)`"
+fail "a Map's type parameter in a hint", "3:17: type mismatch: expected `!Map[Int, Int]`, got `Map[Int, Int]`", "3:6: type mismatch: expected `Bool`, got `Int?`; `Map.remove` takes `V = Int` from argument 1"
   sub main()
     s = Map[Int, Int]()
     if Map.remove(<s, 2)

@@ -6350,7 +6350,8 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
 /// The type arguments of generic type `sym_id` that make `args` fit:
 /// each argument's type is matched against the field or parameter it
 /// fills (`inferBindings`). Null, after a diagnostic, when some
-/// parameter is left unbound or the arguments disagree on one.
+/// parameter is left unbound or the arguments disagree on one. `member`
+/// is the member called where the call names the type, `Type.member(...)`.
 pub fn inferTypeArgs(self: *Checker, gref: SymbolRef, args: []const Sexp, from: Checker.InferFrom, pos: u32, result: ?Checker.ResultType, member: ?[]const u8) Error!?TypeSubst {
     var sym = sema.symbolAt(self.ctx, gref).*;
     // Another module's generic type is named as this module spells it.
@@ -6380,30 +6381,19 @@ pub fn inferTypeArgs(self: *Checker, gref: SymbolRef, args: []const Sexp, from: 
 }
 
 /// Where an argument of `Type.member(...)` gives a type parameter
-/// another type than the one the expected type gives it, what to
-/// write for the mismatch that follows (`result_hints`): the type
-/// named, which passes the expected type on to the arguments.
-pub fn noteTypeArgsHint(self: *Checker, gref: SymbolRef, member: []const u8, inf: Checker.Inference) Error!void {
+/// another type than the one the expected type gives it, what the
+/// mismatch that follows says of it (`result_hints`): which argument
+/// gave the type. Not what to write: naming the type helps a literal and
+/// not a variable, and which it is takes a check of the call to know.
+fn noteTypeArgsHint(self: *Checker, gref: SymbolRef, member: []const u8, inf: Checker.Inference) Error!void {
     const call = self.expect.current_call orelse return;
     if (call.list.id == 0) return;
     _ = self.result_hints.remove(call.list.id);
-    const a = self.ctx.arena.allocator();
-    const types = try a.alloc(TypeId, inf.bound.len);
-    var first: ?usize = null;
-    for (inf.bound, types, 0..) |b, *ty, i| {
-        ty.* = if (b.wanted != sema.type_invalid) b.wanted else b.ty;
-        if (b.wanted != sema.type_invalid and first == null) first = i;
-    }
-    const i = first orelse return;
-    for (types) |ty| if (ty == sema.type_invalid) return;
+    const i = for (inf.bound, 0..) |b, i| {
+        if (b.wanted != sema.type_invalid) break i;
+    } else return;
     var sym = sema.symbolAt(self.ctx, gref).*;
     if (!self.ctx.owns(gref)) sym.name = try sema.formatTypeValue(self.ctx, self.ctx.arena.allocator(), .{ .nominal = gref });
     const b = inf.bound[i];
-    const took = try a.print("`{s}.{s}` takes `{s} = {s}` from argument {d}", .{ sym.name, member, sema.symbolAt(self.ctx, inf.own[i]).name, try self.tyName(b.ty), b.arg });
-    const named = try self.ctx.intern(.{ .parameterized_nominal = .{ .sym = gref, .args = try self.ctx.dupeIds(types) } });
-    // The call whole, as the reader writes it.
-    var args: std.ArrayList(u8) = .empty;
-    for (ir.Call.args(call), 0..) |arg, n| try args.print(a, "{s}{s}", .{ if (n > 0) ", " else "", CallCheck.sourceText(self, arg) });
-    const hint = if (CompatCheck.spelledInBrackets(self.ctx, named)) try a.print("{s}; to pass `{s}` on to it, name the type: `{s}.{s}({s})`", .{ took, try self.tyName(types[i]), try self.tyName(named), member, args.items }) else took;
-    try self.result_hints.put(self.ctx.allocator, call.list.id, hint);
+    try self.result_hints.put(self.ctx.allocator, call.list.id, try self.ctx.arena.allocator().print("`{s}.{s}` takes `{s} = {s}` from argument {d}", .{ sym.name, member, sema.symbolAt(self.ctx, inf.own[i]).name, try self.tyName(b.ty), b.arg }));
 }
