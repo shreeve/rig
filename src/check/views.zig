@@ -1328,9 +1328,14 @@ fn ownLeaf(self: *Checker, l: Sexp) bool {
     return l.isKind(.move) or (l == .list and hands(self, l).kind == .made);
 }
 
-/// The value an operator reads from `e` (`operandValue`).
+/// The value an operator reads from `e` (`operandValue`). An operand that
+/// yields one of its parts, `(a if c else b) + 1`, is read, which emit asks
+/// of it (`recordUse`); a name alone is read where it is. A branching
+/// number literal, `x + (1 if c else 2)`, owns nothing, and is checked
+/// again once the operand beside it gives its type, which records its use.
 pub fn synthOperandValue(self: *Checker, e: Sexp) Error!TypeId {
     const ty = try PatternCheck.synthExpr(self, e);
+    if (e == .list and !self.isPoison(ty) and !StdFormCheck.isLiteralType(self, ty)) try recordUse(self, e, .read);
     return readThrough(self, e, ty, CompatCheck.operandValue(self.ctx, ty));
 }
 
@@ -1618,11 +1623,11 @@ pub fn meetsOwnerBounds(self: *Checker, m: Field, owner: sema.Symbol, module: ?u
         } else try self.err(pos, "`{s}` needs `{s}: {s}`, and `{s}` {s}{s}", .{ inst, pname, @tagName(api), shown, sema.cannotDo(api), try sema.lackDetail(self.ctx, a, arg, api, lack) });
         return false;
     }
-    const ws = (try sema.ownerWitnesses(self.ctx, m.owner_bounds, args)) orelse return false;
+    const ws = (try sema.argWitnesses(self.ctx, home, m.own_params, args)) orelse return false;
     if (self.expect.current_call) |call| {
         const params = try a.alloc(sema.SymbolRef, m.own_params.len);
         for (m.own_params, params) |p, *out| out.* = home.ref(p);
-        try self.ctx.record(.owner_witnesses, call, .{ .witnesses = ws, .self_arg = self_arg, .params = params, .args = args });
+        try self.ctx.record(.owner_witnesses, call, .{ .params = params, .args = args, .witnesses = ws, .self_arg = self_arg });
     }
     return true;
 }
@@ -5322,7 +5327,14 @@ pub fn defaultIntLiteral(self: *Checker, e: Sexp) Error!void {
 /// (`sema.cteval.foldInt`), and the emitter types it so. A constant shift
 /// amount must be below that width.
 pub fn recordLiteralType(self: *Checker, e: Sexp, target: TypeId) Error!void {
-    const h = e.kind() orelse return;
+    const h = e.kind() orelse {
+        // A float literal is written with its type.
+        if (e == .src and sema.isFloatLiteralText(self.text(e))) switch (self.ctx.types.get(target)) {
+            .float, .type_var => try self.ctx.recordType(e, target),
+            else => {},
+        };
+        return;
+    };
     switch (h) {
         .neg => try recordLiteralType(self, ir.Neg.operand(e), target),
         .@"if" => {
@@ -5335,12 +5347,18 @@ pub fn recordLiteralType(self: *Checker, e: Sexp, target: TypeId) Error!void {
         },
         .@"<<", .@"<<%", .@">>" => {
             try recordLiteralType(self, ir.get(e, .left), target);
-            if (self.ctx.types.get(target) != .int) return;
-            const amount = ir.get(e, .right);
-            const bits = self.ctx.types.get(target).int.width();
-            if (ExprCheck.constInt(self, amount)) |v| if (v >= bits) {
-                try self.errAt(amount, arith.shift_range_text, .{ v, try self.tyName(target), bits - 1 });
-            };
+            switch (self.ctx.types.get(target)) {
+                .int => |info| {
+                    const amount = ir.get(e, .right);
+                    const bits = info.width();
+                    if (ExprCheck.constInt(self, amount)) |v| if (v >= bits) {
+                        try self.errAt(amount, arith.shift_range_text, .{ v, try self.tyName(target), bits - 1 });
+                    };
+                },
+                // Each instance's width is its own (`requireHoldsParts`).
+                .type_var => {},
+                else => return,
+            }
         },
         else => return,
     }

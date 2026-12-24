@@ -3,9 +3,9 @@
 //! A generic body is checked once with no value of a type parameter's type
 //! carrying a loan (`generic.zig`). What that walk leaves open only an
 //! instance can say, and each such question is a `sema.Fact`: whether what a
-//! parameter stands for can hold a view, runs a `drop` body that reads one, or
-//! is freed when dropped; whether one type can own what another views; whether
-//! a `$plain` branch is compiled.
+//! parameter stands for can hold a view, runs a `drop` body that reads one, is
+//! freed when dropped, or is a task that can fail; whether one type can own
+//! what another views; whether a `$plain` branch is compiled.
 //!
 //!  1. `record` walks the body again with every fact true. That walk carries
 //!     every loan and drops none for want of an answer, so a body it accepts
@@ -37,6 +37,7 @@ const types = @import("types.zig");
 const notes = @import("notes.zig");
 const generic = @import("generic.zig");
 const transfer = @import("transfer.zig");
+const exits = @import("exits.zig");
 const Checker = state.Checker;
 const self_check = @import("build_options").self_check;
 
@@ -45,10 +46,15 @@ pub const Asks = struct {
     /// The instance that answers; null where every fact is true.
     at: ?Instance = null,
     asked: std.ArrayList(sema.FactAnswer) = .empty,
+    /// The body walked.
+    body: Sexp = .nil,
     /// The calls of function values: what they require of an instance is kept
     /// (`record`), since a second walk gives no value that could hold a view
     /// only in a type parameter's the views such a call may put in it.
     value_calls: std.ArrayList(u32) = .empty,
+    /// The names that lose a task's error (`exits.checkLostTasks`), by where
+    /// each is declared.
+    lost: std.AutoHashMapUnmanaged(u32, sema.BodyFailure.Lost) = .empty,
 };
 
 /// An instance of a body of module `home`, as checker `by` sees it.
@@ -139,6 +145,20 @@ pub fn viewsItself(self: *const Checker, node: Sexp, callee: Sexp) Error!bool {
     return assoc.base != base or assoc.api != .iter or try yes(self, .{ .itself = item });
 }
 
+/// Whether a value of `ty`, a type parameter's or an associated type's, may be
+/// a task or a set of tasks that can fail here; false in a first walk, and for
+/// a type that copies, which no task does.
+pub fn mayFail(self: *const Checker, ty: sema.TypeId) Error!bool {
+    const ctx = self.sema;
+    const s = switch (ctx.types.get(ty)) {
+        .type_var => |r| if (ctx.owns(r)) r.sym else return false,
+        else => return false,
+    };
+    if (sema.boundApis(ctx, ctx.symbols.items[s]).contains(.Copy)) return false;
+    if (self.asks == null) differs(self);
+    return yes(self, .{ .fails = s });
+}
+
 /// The first type parameter or associated type a value of `ty` reaches that
 /// may hold a view here; null for none, and in a first walk.
 pub fn holder(self: *const Checker, ty: sema.TypeId) Error!?SymbolId {
@@ -194,6 +214,7 @@ fn factAt(by: *Checker, home: *const sema.SemContext, fact: Fact, subst: sema.Ty
             const t = try generic.standsFor(by, home, s, subst) orelse return true;
             return sema.argDropRunsBody(ctx, t) and types.mayCarryLoan(by, t);
         },
+        .fails => |s| return sema.losesError(ctx, try generic.standsFor(by, home, s, subst) orelse return true),
         .frees => |s| return sema.typeHasDropGlue(ctx, try generic.standsFor(by, home, s, subst) orelse return true),
         .compiled => |s| return sema.plainKnown(ctx, home.ref(s), subst.params, subst.args),
         .other => |s| return !(ctx.plain_answers.get(try generic.standsFor(by, home, s, subst) orelse return true) orelse false),
@@ -232,6 +253,7 @@ pub fn record(self: *Checker, body: sema.BodyAgain, tvars: []const SymbolId, req
     const diags = self.diagnostics.items.len;
     const found = self.errors_found;
     var asks: Asks = .{};
+    defer asks.lost.deinit(self.gpa);
     defer asks.value_calls.deinit(self.gpa);
     self.asks = &asks;
     const walked = if (open or self_check) transfer.walkFunOnce(self, body.root, body.name, body.tparams, body.params, body.returns, body.body);
@@ -380,9 +402,10 @@ fn walkAt(self: *Checker, home: *const sema.SemContext, body: *const sema.BodyAg
     };
     var c = try Checker.init(self.gpa, home.source, in);
     defer c.deinit();
-    var asks: Asks = .{ .at = .{ .by = self, .home = home, .subst = subst } };
+    var asks: Asks = .{ .at = .{ .by = self, .home = home, .subst = subst }, .body = body.body };
     defer asks.asked.deinit(self.gpa);
     defer asks.value_calls.deinit(self.gpa);
+    defer asks.lost.deinit(self.gpa);
     c.asks = &asks;
     c.decl_phase = .code;
     c.decl_owner = body.owner;
@@ -391,13 +414,17 @@ fn walkAt(self: *Checker, home: *const sema.SemContext, body: *const sema.BodyAg
     const a = in.arena.allocator();
     var failure: ?sema.BodyFailure = null;
     for (c.diagnostics.items, 0..) |d, i| if (d.severity == .@"error") {
+        // A lost error is said only where nothing else is wrong: a method may
+        // never be called, and then loses none (`checkInstance`).
+        const lost: ?sema.BodyFailure.Lost = if (std.mem.endsWith(u8, d.message, exits.lost_error)) asks.lost.get(d.pos) orelse .{ .name = "", .discard = false } else null;
+        if (lost != null and failure != null) continue;
         var said: std.ArrayList(sema.BodyFailure.Note) = .empty;
         for (c.diagnostics.items[i + 1 ..]) |n| {
             if (n.severity != .note) break;
             try said.append(a, .{ .pos = n.pos, .message = try a.dupe(u8, n.message) });
         }
-        failure = .{ .pos = d.pos, .message = try a.dupe(u8, d.message), .notes = said.items };
-        break;
+        failure = .{ .pos = d.pos, .message = try a.dupe(u8, d.message), .notes = said.items, .lost = if (lost) |l| .{ .name = try a.dupe(u8, l.name), .discard = l.discard } else null };
+        if (lost == null) break;
     };
     return .{ .asked = try a.dupe(sema.FactAnswer, asks.asked.items), .failure = failure };
 }
@@ -409,32 +436,63 @@ pub fn checkInstance(self: *Checker, site: u32, shown: []const u8, param: sema.S
     const on = generic.reqsOf(self, param);
     for (on.list) |r0| {
         const r = on.on(ctx, r0, param) orelse continue;
-        const f = try failureAt(self, on.home, r.again orelse continue, subst) orelse continue;
-        try notes.err(self, site, "`{s}` breaks a rule in the generic body{s}: {s}", .{ shown, try where(self, on.home, f, subst), f.failure.message });
+        const body = r.again orelse continue;
+        const f = try failureAt(self, on.home, body, subst) orelse continue;
+        if (f.failure.lost != null and whereReached(on.home, body)) continue;
+        if (try unwritten(self, on.home, body, f.failure)) |u| {
+            try notes.err(self, site, "`{s}.{s}` breaks a rule in the generic body{s}: {s}", .{ shown, u.method, try where(self, on.home, f, subst), u.message });
+        } else try notes.err(self, site, "`{s}` breaks a rule in the generic body{s}: {s}", .{ shown, try where(self, on.home, f, subst), f.failure.message });
         try noteFailure(self, r.module_id, f.failure);
         return true;
     }
     return false;
 }
 
+/// For an error lost in a method no call names, which its type is refused for
+/// where it is made: that method, and the message with a way out that fits.
+fn unwritten(self: *Checker, home: *const sema.SemContext, body: *const sema.BodyAgain, f: sema.BodyFailure) Error!?struct { method: []const u8, message: []const u8 } {
+    const lost = f.lost orelse return null;
+    if (body.tparams.items().len > 0) return null;
+    const method = sema.unwrittenMethod(home, body.owner orelse return null, body.method orelse return null) orelse return null;
+    const a = self.arena();
+    const discard = if (lost.discard) try a.print("throw it away with `<{s}` where that scope ends, or ", .{lost.name}) else "";
+    return .{ .method = method, .message = try a.print("{s}. Rig calls `{s}` by itself, so it is checked where the type is made, used or not: {s}wait for the task first, and make the type of what it gives", .{ f.message[0 .. f.message.len - exits.lost_call.len], method, discard }) };
+}
+
+/// Whether an error `body` loses is asked for where the program reaches it
+/// (`checkReaches`), not at each instance of its type: a generic type's method
+/// with no type parameter of its own, which a call names.
+fn whereReached(home: *const sema.SemContext, body: *const sema.BodyAgain) bool {
+    const owner = body.owner orelse return false;
+    const pos = body.method orelse return false;
+    return home.symbols.items[owner].kind == .generic_type and body.tparams.items().len == 0 and !sema.methodCalledUnwritten(home, owner, pos);
+}
+
 /// What of the instance `subst` makes the generic body of `home` break the
-/// rule, as `, where ...`: what holds a view, or is freed; empty for neither.
+/// rule, as `, where ...`: what holds a view, is a task that can fail, or is
+/// freed; empty for none.
 pub fn where(self: *Checker, home: *const sema.SemContext, f: Refusal, subst: sema.TypeSubst) Error![]const u8 {
-    for ([_]std.meta.Tag(Fact){ .holds, .frees }) |kind| for (f.asked) |q| {
+    const kinds: []const std.meta.Tag(Fact) = if (f.failure.lost != null) &.{.fails} else &.{ .holds, .frees };
+    for (kinds) |kind| for (f.asked) |q| {
         if (!q.yes or q.fact != kind) continue;
         const s = switch (q.fact) {
-            .holds, .frees => |s| s,
+            .holds, .fails, .frees => |s| s,
             else => unreachable,
         };
         const t = try generic.standsFor(self, home, s, subst) orelse continue;
         const sym = home.symbols.items[s];
-        return std.fmt.allocPrint(self.arena(), ", where `{s} = {s}` {s}", .{ sym.name, try sema.formatTypeIn(self.sema, self.arena(), t), if (kind == .holds) "can hold a view" else "owns what it frees" });
+        return std.fmt.allocPrint(self.arena(), ", where `{s} = {s}` {s}", .{ sym.name, try sema.formatTypeIn(self.sema, self.arena(), t), switch (kind) {
+            .holds => "can hold a view",
+            .fails => if (sema.isTaskSet(self.sema, t)) "is a set of tasks that can fail" else "is a task that can fail",
+            else => "owns what it frees",
+        } });
     };
     return "";
 }
 
 /// Report each API's default and addition's method the program reaches
-/// (`sema.BodyReach`) that breaks a rule at the type it is reached on.
+/// (`sema.BodyReach`) that breaks a rule at the type it is reached on, and
+/// each method of a generic type's own that loses an error there.
 pub fn checkReaches(self: *Checker) Error!void {
     const ctx = self.sema;
     var reported: std.AutoHashMapUnmanaged(u32, void) = .empty;
@@ -443,12 +501,21 @@ pub fn checkReaches(self: *Checker) Error!void {
         if (reported.contains(reach.site)) continue;
         const home: *const sema.SemContext = if (reach.fun.module == ctx.module_id) ctx else ctx.foreign_semas.get(reach.fun.module) orelse continue;
         for (if (home == ctx) self.plain_reqs.items else home.plainReqs()) |r| {
-            if (r.again == null or r.method != reach.fun.pos or r.module_id != 0) continue;
+            const body = r.again orelse continue;
+            if (r.module_id != 0) continue;
+            const own = r.method == null and body.method == reach.fun.pos and whereReached(home, body);
+            if (!own and r.method != reach.fun.pos) continue;
             const subst: sema.TypeSubst = .{ .params = reach.params, .args = reach.args };
-            const f = try failureAt(self, home, r.again.?, subst) orelse continue;
+            const f = try failureAt(self, home, body, subst) orelse continue;
+            if (own and f.failure.lost == null) continue;
             try reported.put(self.gpa, reach.site, {});
             const tname = try sema.formatTypeIn(ctx, self.arena(), reach.recv);
-            try notes.err(self, reach.site, "`{s}.{s}`, which {s} gives `{s}`, breaks a rule in the generic body{s}: {s}; give `{s}` its own `{s}`", .{ tname, reach.method, if (addedBy(home, r.again.?.*) != null) "an `add`" else "an API", tname, try where(self, home, f, subst), f.failure.message, tname, reach.method });
+            if (own) {
+                try notes.err(self, reach.site, "`{s}.{s}` breaks a rule in the generic body{s}: {s}", .{ tname, reach.method, try where(self, home, f, subst), f.failure.message });
+                try noteFailure(self, home.module_id, f.failure);
+                continue;
+            }
+            try notes.err(self, reach.site, "`{s}.{s}`, which {s} gives `{s}`, breaks a rule in the generic body{s}: {s}; give `{s}` its own `{s}`", .{ tname, reach.method, if (addedBy(home, body.*) != null) "an `add`" else "an API", tname, try where(self, home, f, subst), f.failure.message, tname, reach.method });
             try noteFailure(self, home.module_id, f.failure);
         }
     }

@@ -937,6 +937,14 @@ pub fn satisfies(ctx: *SemContext, ty: TypeId, req: Requirement) Error!bool {
         },
         .float => ctx.types.get(ty) == .float,
         .fits => |v| sema.isNumeric(ctx, ty) and CompatCheck.holdsInt(ctx, ty, v),
+        .constant => |each| switch (ctx.types.get(ty)) {
+            .int => |info| each[sema.eachIndex(info)] != null,
+            else => false,
+        },
+        .divisor => |each| switch (ctx.types.get(ty)) {
+            .int => |info| each[sema.eachIndex(info)] != @as(?sema.Wide, 0),
+            else => true,
+        },
         .wide_float => switch (ctx.types.get(ty)) {
             .float => |f| f.bits != 32,
             else => false,
@@ -976,6 +984,8 @@ pub fn satisfies(ctx: *SemContext, ty: TypeId, req: Requirement) Error!bool {
         .named => sema.unnameable(ctx, ty) == null,
         .frozen => (try sema.frozenBlocker(ctx, ty)) == null,
         .no_task => !sema.holdsTask(ctx, ty),
+        .word => sema.isWordValue(ctx, ty),
+        .counted => ty == ctx.types.int_id,
         .task => |reach| (try sema.taskBlocker(ctx, ty, reach)) == null,
         .meets => |api| (try sema.lacks(ctx, ty, api)) == null,
         .order => (try sema.lacks(ctx, ty, .Ord)) == null,

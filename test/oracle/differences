@@ -164,11 +164,18 @@ test/reject/types/generic_body_copies_resource_ownership.rig main prod-rejects p
 # a compiler stricter than the Core. Each entry's note is the compiler's
 # message.
 test/reject/concurrency/chan_made_in_a_bounded_generic_needs_Owned.rig mk prod-rejects ref-gap `T` is bounded by `Sends`, which does not give a value that holds no view, which a channel keeps
-test/reject/concurrency/sets_lost.rig main prod-rejects ref-gap the tasks of `ws` can fail, and they are dropped where its scope ends without being waited for, so their errors would be lost
-test/reject/concurrency/task_fallible_lost.rig main prod-rejects ref-gap the task `u` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost
+test/reject/concurrency/sets_lost.rig main prod-rejects prod-strict the tasks of `ws` can fail, and they are dropped where its scope ends without being waited for, so their errors would be lost
+test/reject/concurrency/task_fallible_lost.rig main prod-rejects prod-strict the task `u` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost
+test/reject/concurrency/task_fallible_lost_in_a_generic_body.rig main prod-rejects prod-strict `eat[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped where its scope ends without being waited for, so its error would be lost
+test/reject/concurrency/task_fallible_lost_in_a_generic_type's_method_and_an_API's_default.rig main prod-rejects prod-strict `P.eat` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped where its scope ends without being waited for, so its error would be lost
+test/reject/concurrency/task_fallible_lost_by_a_name_that_owns_it.rig main prod-rejects prod-strict `popped[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped where its scope ends without being waited for, so its error would be lost: wait for it before the call, and pass what it gives
+test/reject/concurrency/task_fallible_lost_in_a_method_Rig_calls_by_itself.rig main prod-rejects prod-strict `Ea[Task[Int!]].eq` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped where its scope ends without being waited for, so its error would be lost. Rig calls `eq` by itself, so it is checked where the type is made, used or not: throw it away with `<y` where that scope ends, or wait for the task first, and make the type of what it gives
+test/reject/concurrency/task_fallible_lost_in_a_method_Rig_calls_by_itself,_read_by_a_`defer`.rig main prod-rejects prod-strict `Ea[Task[Int!]].eq` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped where its scope ends without being waited for, so its error would be lost. Rig calls `eq` by itself, so it is checked where the type is made, used or not: wait for the task first, and make the type of what it gives
+test/reject/concurrency/task_fallible_lost_in_`next`.rig main prod-rejects prod-strict `Up[Task[Int!]].next` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped where its scope ends without being waited for, so its error would be lost: wait for it before the call, and pass what it gives
+test/reject/concurrency/task_fallible_lost_in_a_method_of_an_API_the_program_declares.rig main prod-rejects prod-strict `Mine[Task[Int!]].size` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped where its scope ends without being waited for, so its error would be lost: wait for it before the call, and pass what it gives
 test/reject/ctfun/ctfun_view_of_a_call_outlives_it.rig main prod-rejects ref-gap a view of the temporary `sq[3]` outlives its statement, which drops it
 test/reject/ctfun/ctfun_returned_view_of_a_call.rig get prod-rejects ref-gap cannot return a view of `sq[3]`, which belongs to this function
-test/reject/never/a_path_that_reaches_the_scope's_end_still_waits_for_its_tasks.rig main prod-rejects ref-gap the tasks of `ts` can fail, and they are dropped where its scope ends without being waited for, so their errors would be lost
+test/reject/never/a_path_that_reaches_the_scope's_end_still_waits_for_its_tasks.rig main prod-rejects prod-strict the tasks of `ts` can fail, and they are dropped where its scope ends without being waited for, so their errors would be lost
 test/reject/ownership/apis_the_API's_keeps,_not_the_instance's.rig run prod-rejects ref-gap cannot let this call store a view of `t` in `w`: `w` outlives it
 test/reject/ownership/apis_the_API's_keeps,_not_the_instance's.rig mine prod-rejects ref-gap cannot let this call store a view of `t` in `w`: `w` outlives it
 test/reject/ownership/cell_vec_element_view.rig put prod-rejects ref-gap cannot store a view of `s` in a `Cell`: every handle to it could reach the view
@@ -202,7 +209,7 @@ test/reject/probes/review-syntax-b-2-v01_call_ret_write_written.rig main prod-re
 test/reject/probes/review-syntax-b-2-v07_method_ret_write_ok.rig main prod-rejects ref-gap a view reached through `(!h).get()` outlives its statement, which holds `(!h).get()`, itself a view, only while it runs
 test/reject/probes/review-text2-e10.rig main prod-rejects ref-gap cannot store a view of `t` in a `Cell`: every handle to it could reach the view
 doc/SPEC/54c68b0f3f5e twice prod-rejects ref-gap `f` is called at most once (`once`), and it is used up already
-doc/learn-04-concurrency/790513e82178 main prod-rejects ref-gap the task `t` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost
+doc/learn-04-concurrency/790513e82178 main prod-rejects prod-strict the task `t` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost
 box.recv_view_then_write.ctor run prod-rejects ref-gap a view of the temporary `^N(v: 5)` outlives its statement, which drops it
 
 # test/rig/ownership-names.rig.test, the 0.7.2 safety review's hand

@@ -875,7 +875,7 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
                 try madePartMark(self, source, owner);
                 elem_poisoned = true;
             } else if (marked_made and peeled_hands.kind == .made) {
-                try madeMark(self, source, binding);
+                try madeMark(self, node, source);
                 elem_poisoned = true;
             } else elem_ty = try elementTypeForLoop(self, source, peeled_source, source_ty, eff);
             if (elem_poisoned) elem_ty = self.t().invalid_id;
@@ -904,7 +904,7 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
             // `first(?ls)` gives).
             const views_on = sema.isReadOrWriteView(self.ctx, source_ty) and sema.livesIn(self.ctx, source).onlyPlaces();
             if ((mode == .read or mode == .write) and !views_on and !(unbound and list) and !source_hands.hasStorage() and !self.isPoison(source_ty) and !self.isPoison(elem_ty) and sema.moves(self.ctx, sema.unwrapViews(self.ctx, source_ty)) == .yes) {
-                try madeMark(self, source, binding);
+                try madeMark(self, node, source);
             }
         }
     }
@@ -933,7 +933,7 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
             });
             // An element of an array the loop takes is the body's own.
             if (eff == .move and !source.isKind(.@"..")) try self.owned_bindings.put(self.ctx.allocator, sym, {});
-            if ((mode == .iter or mode == .read) and !source.isKind(.@"..") and ViewCheck.hands(self, source).hasStorage() and !sema.isReadOrWriteView(self.ctx, elem_ty)) try self.copied_from.put(self.ctx.allocator, sym, .{ .place = source, .kind = .loop });
+            if ((mode == .iter or mode == .read) and !source.isKind(.@"..") and ViewCheck.hands(self, source).hasStorage() and !sema.isReadOrWriteView(self.ctx, elem_ty)) try self.copied_from.put(self.ctx.allocator, sym, .{ .place = source, .kind = .loop, .index = index_binding });
         }
         if (self.ctx.symbolOf(index_binding)) |sym| {
             (try self.ctx.symbolMut(sym)).ty = self.t().int_id;
@@ -1231,9 +1231,13 @@ fn mixedList(self: *Checker, source: Sexp, source_ty: TypeId) Error!bool {
 }
 
 /// Report the sigil a `for` writes on `source`, a value its header makes.
-fn madeMark(self: *Checker, source: Sexp, binding: Sexp) Error!void {
+fn madeMark(self: *Checker, node: Sexp, source: Sexp) Error!void {
     const shown = CallCheck.sourceText(self, source);
-    try self.errAt(source, "the loop would walk a view of the temporary `{s}` after its header drops it; take it with `for {s} in {s}`, or bind it to a name first", .{ shown, if (binding == .src) self.text(binding) else "_", shown });
+    const binding = ir.For.@"var"(node);
+    const name = if (binding == .src) self.text(binding) else "_";
+    const index = ir.For.index(node);
+    const names = if (index != .nil) try self.ctx.arena.allocator().print("{s}, {s}", .{ self.text(index), name }) else name;
+    try self.errAt(source, "the loop would walk a view of the temporary `{s}` after its header drops it; take it with `for {s} in {s}`, or bind it to a name first", .{ shown, names, shown });
 }
 
 /// Whether a `for` is a loop over an iterator `it`, which is the

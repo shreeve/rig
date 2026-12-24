@@ -860,14 +860,17 @@ pub fn isBytes(self: *Checker, ty: TypeId) bool {
     };
 }
 
-/// Integer division by a constant zero is rejected; float division
-/// gives an infinity or NaN.
+/// Integer division by a constant zero is rejected, in each instance whose
+/// type a constant wraps to zero in; float division gives an infinity or NaN.
 pub fn checkDivisor(self: *Checker, op: Tag, ty: TypeId, divisor: Sexp) Error!bool {
     if (op != .@"/" and op != .@"%") return true;
     switch (self.ctx.types.get(ty)) {
         .float, .float_literal => return true,
         else => {},
     }
+    if (self.ctx.types.get(ty) == .type_var) if (try constAtEach(self, divisor)) |each| {
+        try require(self, self.ctx.localSym(self.ctx.types.get(ty).type_var), .{ .divisor = each }, self.startOf(divisor), @tagName(op));
+    };
     if ((constInt(self, divisor) orelse return true) != 0) return true;
     try self.errAt(divisor, "division by zero", .{});
     return false;
@@ -1086,25 +1089,92 @@ pub fn boundedHeader(self: *Checker, keyword: []const u8, name: []const u8, tpar
 
 /// A literal operand next to a generic `T` becomes a `T`, so every
 /// `T` must hold it: a float literal needs a float `T`, an integer
-/// one a `T` that holds its value.
+/// one a `T` that holds its value. Arithmetic on literals, and a branch
+/// that gives one, is computed in `T` as it is in a concrete type
+/// (`recordLiteralType`), and each of its constants is one of `T`'s
+/// (`requireHoldsParts`).
 pub fn requireHoldsLiteral(self: *Checker, tv: TypeId, lit_ty: TypeId, lit: Sexp, pos: u32, op: []const u8) Error!void {
     const param = self.ctx.localSym(self.ctx.types.get(tv).type_var);
     if (ViewCheck.integerOnlyOp(lit)) |int_op| try require(self, param, .integer, self.startOf(int_op), @tagName(int_op.kind().?));
-    if (lit_ty == self.t().float_literal_id) {
-        try require(self, param, .float, pos, op);
-        // The literal is a `T`, as it is beside an F32 or a Float: each
-        // instance reads it in its own type, so an F32's needs it in
-        // range (`checkFloatConstant`, which a `T` passes by).
-        try self.ctx.recordType(lit, tv);
-        const fits = switch (sema.cteval.foldFloat(f32, self.ctx, lit, false)) {
-            .value => |v| std.math.isFinite(v),
-            .not_finite => false,
-            .unknown => true,
-        };
-        if (!fits) try require(self, param, .wide_float, pos, op);
+    const float = lit_ty == self.t().float_literal_id;
+    if (float or lit_ty == self.t().int_literal_id) {
+        if (float) {
+            try require(self, param, .float, pos, op);
+            try self.ctx.recordType(lit, tv);
+        }
+        try ViewCheck.recordLiteralType(self, lit, tv);
+        try requireHoldsParts(self, tv, lit, lit_ty, pos, op);
     }
-    if (lit_ty == self.t().int_literal_id) if (constInt(self, lit)) |v| try require(self, param, .{ .fits = v }, pos, op);
     if (CompatCheck.wholeDivision(self.ctx.source, lit)) |div| try require(self, param, .whole_division, self.startOf(div), CallCheck.sourceText(self, div));
+}
+
+/// The values of constant `e` that wraps, a `T`'s (`cteval.constAtEach`),
+/// recorded for emit (`each_constants`) and kept for a requirement.
+fn constAtEach(self: *Checker, e: Sexp) Error!?*const sema.IntEach {
+    const found = sema.cteval.constAtEach(self.ctx, e) orelse return null;
+    const each = try self.ctx.arena.allocator().create(sema.IntEach);
+    each.* = found;
+    try self.ctx.recordEachConstant(e, each);
+    return each;
+}
+
+/// `T` is wider than each shift in constant `e` of literals.
+fn requireShifts(self: *Checker, param: SymbolId, e: Sexp) Error!void {
+    if (e != .list) return;
+    if (e.isKind(.@"<<") or e.isKind(.@">>")) {
+        const amount = ir.get(e, .right);
+        if (constInt(self, amount)) |v| try require(self, param, .{ .shift = v }, self.startOf(amount), @tagName(e.kind().?));
+    }
+    for (e.items()) |c| try requireShifts(self, param, c);
+}
+
+/// What literal arithmetic `e` needs of the `T` it is computed in, as
+/// `checkLiteralFits` and `checkFloatConstant` ask it of a concrete type:
+/// `T` holds each constant part, as the value `T` gives it, holds -1 where a
+/// part chosen when the program runs is negated, and is wider than each
+/// shift. In float arithmetic each integer literal is exact in `T`, and each
+/// constant in range. A constant's own parts may pass `T`'s range, since
+/// only its value is a `T` (`300 - 250` beside a `U8`).
+fn requireHoldsParts(self: *Checker, tv: TypeId, e: Sexp, lit_ty: TypeId, pos: u32, op: []const u8) Error!void {
+    const param = self.ctx.localSym(self.ctx.types.get(tv).type_var);
+    const float = lit_ty == self.t().float_literal_id;
+    const whole = if (float) null else constInt(self, e);
+    if (whole) |v| {
+        try require(self, param, .{ .fits = v }, pos, op);
+        try requireShifts(self, param, e);
+    }
+    // One that wraps has a value for each integer type.
+    if (!float) if (try constAtEach(self, e)) |each| return require(self, param, .{ .constant = each }, pos, op);
+    // An F32's float literal and constant need the range (a `T` passes
+    // `checkFloatConstant` by).
+    if (float and sema.cteval.foldFloat(f32, self.ctx, e, false) == .not_finite) return require(self, param, .wide_float, pos, op);
+    const h = e.kind() orelse {
+        if (float) if (constInt(self, e)) |v| try require(self, param, .{ .fits = v }, pos, op);
+        return;
+    };
+    switch (h) {
+        .@"<<", .@"<<%", .@">>" => if (whole == null) {
+            const amount = ir.get(e, .right);
+            if (constInt(self, amount)) |v| if (v >= 0) try require(self, param, .{ .shift = v }, self.startOf(amount), @tagName(h));
+            try requireHoldsParts(self, tv, ir.get(e, .left), lit_ty, pos, op);
+        },
+        .neg => if (whole == null) {
+            if (!float) try require(self, param, .{ .fits = -1 }, pos, op);
+            try requireHoldsParts(self, tv, ir.Neg.operand(e), lit_ty, pos, op);
+        },
+        // Each value a branch gives is a literal of its own, which a
+        // block's or an arm's no walk of the arithmetic reached.
+        .@"if", .match, .block => if (whole == null) {
+            try self.ctx.recordType(e, tv);
+            var parts = sema.valueParts(e);
+            while (parts.next()) |p| try requireHoldsLiteral(self, tv, lit_ty, p.node, pos, op);
+        },
+        .@"+", .@"-", .@"*", .@"/", .@"%", .@"+%", .@"-%", .@"*%", .@"+|", .@"-|", .@"&", .@"|", .@"^" => if (whole == null) {
+            try requireHoldsParts(self, tv, ir.get(e, .left), lit_ty, pos, op);
+            try requireHoldsParts(self, tv, ir.get(e, .right), lit_ty, pos, op);
+        },
+        else => {},
+    }
 }
 
 pub fn synthNeg(self: *Checker, e: Sexp) Error!TypeId {

@@ -5381,6 +5381,344 @@ fail "apis one name a method that meets one API of two, `obj X: B + A`", errors:
   sub main()
     print(X(n: 1).n)
 
+fail "apis one name two results, an owned String for an Int", errors: 1, "`X.give` is to meet `First`, which declares `give(?@, o: ?Self) -> String`, and `Second`, which declares `give(?@, o: ?Self) -> Int`; no one method meets both: rename it in one of the two, or provide them on two types"
+  # The caller that reads an `Int` never drops the String.
+
+  api First
+    fun give(?@, o: ?Self) -> String
+
+  api Second
+    fun give(?@, o: ?Self) -> Int
+
+  api Both: First + Second
+    fun size(?@) -> Int
+
+  obj X: Both
+    s: String
+
+    fun give(?@, o: ?X) -> String
+      _ = o
+      String("made for the caller, on the heap ", @s.len)
+
+    fun size(?@) -> Int
+      @s.len
+
+  fun go[M: Second](x: ?M) -> Int
+    print(x.give(x))
+    0
+
+  sub main()
+    x = X(s: String("a text that lives in the heap ", 5))
+    _ = go(?x)
+
+fail "apis one name two results, an owned String for an Int, a type parameter of its own", errors: 1, "`X.give` is to meet `First`, which declares `give[T](?@, o: ?T) -> String`, and `Second`, which declares `give[T](?@, o: ?T) -> Int`; no one method meets both: rename it in one of the two, or provide them on two types"
+  api First
+    fun give[T](?@, o: ?T) -> String
+
+  api Second
+    fun give[T](?@, o: ?T) -> Int
+
+  api Both: First + Second
+    fun size(?@) -> Int
+
+  obj X: Both
+    s: String
+
+    fun give[T](?@, o: ?T) -> String
+      _ = o
+      String("made for the caller, on the heap ", @s.len)
+
+    fun size(?@) -> Int
+      @s.len
+
+  fun go[M: Second](x: ?M) -> Int
+    _ = x.give(?7)
+    0
+
+  sub main()
+    x = X(s: String("a text that lives in the heap ", 5))
+    _ = go(?x)
+
+fail "apis one name two results, an Int for an owned String", errors: 1, "`X.give` is to meet `First`, which declares `give(?@, o: ?Self) -> Int`, and `Second`, which declares `give(?@, o: ?Self) -> String`; no one method meets both: rename it in one of the two, or provide them on two types"
+  # It reads nothing it should not, but gives no String.
+
+  api First
+    fun give(?@, o: ?Self) -> Int
+
+  api Second
+    fun give(?@, o: ?Self) -> String
+
+  api Both: First + Second
+    fun size(?@) -> Int
+
+  obj X: Both
+    s: String
+
+    fun give(?@, o: ?X) -> Int
+      _ = o
+      41
+
+    fun size(?@) -> Int
+      @s.len
+
+  fun go[M: Second](x: ?M) -> Int
+    v = x.give(x)
+    print(v)
+    0
+
+  sub main()
+    x = X(s: String("a text that lives in the heap ", 5))
+    _ = go(?x)
+
+fail "apis one name two results, an Int for an owned String, a type parameter of its own", errors: 1, "`X.give` is to meet `First`, which declares `give[T](?@, o: ?T) -> Int`, and `Second`, which declares `give[T](?@, o: ?T) -> String`; no one method meets both: rename it in one of the two, or provide them on two types"
+  api First
+    fun give[T](?@, o: ?T) -> Int
+
+  api Second
+    fun give[T](?@, o: ?T) -> String
+
+  api Both: First + Second
+    fun size(?@) -> Int
+
+  obj X: Both
+    s: String
+
+    fun give[T](?@, o: ?T) -> Int
+      _ = o
+      41
+
+    fun size(?@) -> Int
+      @s.len
+
+  fun go[M: Second](x: ?M) -> Int
+    v = x.give(?7)
+    print(v)
+    0
+
+  sub main()
+    x = X(s: String("a text that lives in the heap ", 5))
+    _ = go(?x)
+
+fail "apis one name two results, an owned String for a view", errors: 1, "`X.give` is to meet `First`, which declares `give(?@, o: ?Self) -> String`, and `Second`, which declares `give(?@, o: ?Self) -> ?String`; no one method meets both: rename it in one of the two, or provide them on two types"
+  # The caller that reads a view never drops the String.
+
+  api First
+    fun give(?@, o: ?Self) -> String
+
+  api Second
+    fun give(?@, o: ?Self) -> ?String from @
+
+  api Both: First + Second
+    fun size(?@) -> Int
+
+  obj X: Both
+    s: String
+
+    fun give(?@, o: ?X) -> String
+      _ = o
+      String("made for the caller, on the heap ", @s.len)
+
+    fun size(?@) -> Int
+      @s.len
+
+  sub go[M: Second](x: ?M)
+    print(x.give(x))
+
+  sub main()
+    x = X(s: String("a text"))
+    go(?x)
+
+fail "apis one name two results, a view for a Static", errors: 1, "`X.give` is to meet `First`, which declares `give(?@, o: ?Self) -> ?String`, and `Second`, which declares `give(?@, o: ?Self) -> Static`; no one method meets both: rename it in one of the two, or provide them on two types"
+  # The caller keeps a `Static` past the value the view reads.
+
+  api First
+    fun give(?@, o: ?Self) -> ?String from @
+
+  api Second
+    fun give(?@, o: ?Self) -> Static
+
+  api Both: First + Second
+    fun size(?@) -> Int
+
+  obj X: Both
+    s: String
+
+    fun give(?@, o: ?X) -> ?String from @
+      _ = o
+      @s
+
+    fun size(?@) -> Int
+      @s.len
+
+  fun name[M: Second](x: ?M) -> Static
+    x.give(x)
+
+  fun go() -> Static
+    x = X(s: String("a text that lives in the heap ", 5))
+    name(?x)
+
+  sub main()
+    r = go()
+    t = String("something else in its place now ", 6)
+    print(r)
+    print(t)
+
+fail "apis one name two results, a view for a Static, a type parameter of its own", errors: 1, "`X.give` is to meet `First`, which declares `give[T](?@, o: ?T) -> ?String`, and `Second`, which declares `give[T](?@, o: ?T) -> Static`; no one method meets both: rename it in one of the two, or provide them on two types"
+  api First
+    fun give[T](?@, o: ?T) -> ?String from @
+
+  api Second
+    fun give[T](?@, o: ?T) -> Static
+
+  api Both: First + Second
+    fun size(?@) -> Int
+
+  obj X: Both
+    s: String
+
+    fun give[T](?@, o: ?T) -> ?String from @
+      _ = o
+      @s
+
+    fun size(?@) -> Int
+      @s.len
+
+  fun name[M: Second](x: ?M) -> Static
+    x.give(?7)
+
+  fun go() -> Static
+    x = X(s: String("a text that lives in the heap ", 5))
+    name(?x)
+
+  sub main()
+    r = go()
+    t = String("something else in its place now ", 6)
+    print(r)
+    print(t)
+
+fail "apis one name two results, a write view for a box", errors: 1, "`X.give` is to meet `First`, which declares `give(!@, o: ?Self) -> !Int`, and `Second`, which declares `give(!@, o: ?Self) -> ^Int`; no one method meets both: rename it in one of the two, or provide them on two types"
+  # The caller takes the view for a box it owns; dropping it frees nothing.
+
+  api First
+    fun give(!@, o: ?Self) -> !Int from @
+
+  api Second
+    fun give(!@, o: ?Self) -> ^Int
+
+  api Both: First + Second
+    fun size(?@) -> Int
+
+  obj X: Both
+    n: Int
+
+    fun give(!@, o: ?X) -> !Int from @
+      _ = o
+      !@n
+
+    fun size(?@) -> Int
+      @n
+
+  sub go[M: Second](x: !M, y: ?M)
+    b = !x.give(y)
+    print(b)
+
+  sub main()
+    x = X(n: 1)
+    y = X(n: 2)
+    go(!x, ?y)
+    print(x.n)
+
+fail "apis one name two results, a box for a write view", errors: 1, "`X.give` is to meet `First`, which declares `give(!@, o: ?Self) -> ^Int`, and `Second`, which declares `give(!@, o: ?Self) -> !Int`; no one method meets both: rename it in one of the two, or provide them on two types"
+  # The caller that writes through a view never frees the box.
+
+  api First
+    fun give(!@, o: ?Self) -> ^Int
+
+  api Second
+    fun give(!@, o: ?Self) -> !Int from @
+
+  api Both: First + Second
+    fun size(?@) -> Int
+
+  obj X: Both
+    n: Int
+
+    fun give(!@, o: ?X) -> ^Int
+      _ = o
+      ^@n
+
+    fun size(?@) -> Int
+      @n
+
+  sub go[M: Second](x: !M, y: ?M)
+    _ = !x.give(y)
+
+  sub main()
+    x = X(n: 1)
+    y = X(n: 2)
+    go(!x, ?y)
+    print(x.n)
+
+test "apis one name two results that agree", '''
+  made 7 a text
+  made 7 a text
+  made 7 kept
+  made 7 kept
+'''
+  # The twin of the nine above: a method whose result is what both APIs say
+  # gives it through each, and all it makes is dropped.
+
+  api First
+    fun give(?@, o: ?Self) -> String
+
+    fun look[T](?@, o: ?T) -> ?String from @
+
+  api Second
+    fun give(?@, o: ?Self) -> String
+
+    fun look[T](?@, o: ?T) -> ?String from @
+
+  api Both: First + Second
+    fun size(?@) -> Int
+
+  obj X: Both
+    s: String
+
+    fun give(?@, o: ?X) -> String
+      String("made ", o.size())
+
+    fun look[T](?@, o: ?T) -> ?String from @
+      _ = o
+      @s
+
+    fun size(?@) -> Int
+      7
+
+  obj Vw: Both
+    v: ?String
+
+    fun give(?@, o: ?Vw) -> String
+      String(o.v)
+
+    fun look[T](?@, o: ?T) -> ?String from @
+      _ = o
+      @v
+
+    fun size(?@) -> Int
+      1
+
+  sub one[M: First](x: ?M)
+    print(x.give(x), x.look(?1))
+
+  sub two[M: Second](x: ?M)
+    print(x.give(x), x.look("k"))
+
+  sub main()
+    for s in ["a text", "kept"]
+      x = X(s: String(s))
+      one(?x)
+      two(?x)
+
 fail "apis one name a method that meets neither of two APIs", errors: 1, "`X.area` is to meet `A`, which declares `area(?@) -> Int`, and `B`, which declares `area(?@) -> String`; no one method meets both: rename it in one of the two, or provide them on two types"
   # Neither is what it should write, since the other would still be broken.
 
@@ -9667,11 +10005,114 @@ test "apis an API and one built on it, whose default uses the associated type", 
     fun make(?@) -> Int
       @n
 
+  obj Vw: Mk
+    v: ?String
+
+    fun make(?@) -> ?String from @
+      @v
+
   sub main()
     x = X(n: 1)
     print(x.twice())
     y = Y(n: 2)
     print(y.boxed().x)
+
+fail "apis two of one name by the bound a method has of its own, a copy", "19:7: a bound on `M.Item` could mean the `Item` of `Mj` too, so do it in a generic bounded by `Mk` alone, `[N: Mk, N.Item: Copy]`", errors: 1
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun give(?@) -> Item from @
+
+  api C: Mk + Mj
+    fun other(?@) -> Int
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: C].d(?@) -> Int
+    q = ?@g.make()
+    a = q
+    _ = ?a
+    _ = ?q
+    1
+
+  obj Vw: C
+    v: ?String
+
+    fun make(?@) -> ?String from @
+      @v
+
+    fun give(?@) -> Int
+      1
+
+    fun other(?@) -> Int
+      1
+
+  sub main()
+    print(1)
+
+fail "apis two of one name, one by the type's bound and one by the method's, a copy", "19:7: a bound on `M.Item` could mean the `Item` of `Mj` too, so do it in a generic bounded by `Mk` alone, `[N: Mk, N.Item: Copy]`", errors: 1
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun give(?@) -> Item from @
+
+  api C: Mk + Mj
+    fun other(?@) -> Int
+
+  obj Bg[M: Mj]
+    g: M
+
+  fun Bg[M: Mk].d(?@) -> Int
+    q = ?@g.make()
+    a = q
+    _ = ?a
+    _ = ?q
+    1
+
+  obj Vw: C
+    v: ?String
+
+    fun make(?@) -> ?String from @
+      @v
+
+    fun give(?@) -> Int
+      1
+
+    fun other(?@) -> Int
+      1
+
+  sub main()
+    print(1)
+
+fail "apis an associated type bounded in the header by no API of its own, given where one is asked for", "14:3: `M.Item` does not provide `Pr`; give it the bound: `[M.Item: Pr]`", errors: 1
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Pr
+    fun pr(?@) -> Int
+
+  fun need[T: Pr](t: ?T) -> Int
+    t.pr()
+
+  fun two[M: Mk](m: ?M) -> Int
+    q = m.make()
+    need(?q)
+
+  sub main()
+    print(1)
 
 fail "apis two of one name by one bound that builds on both, a clone", "19:17: `M.Item of Mk` has no bound, so it does not give a value that clones; where the body owns `p` and is done with it, `<p` moves it; a bound on `M.Item` could mean the `Item` of `Mj` too, so do it in a generic bounded by `Mk` alone, `[N: Mk, N.Item: Clone]`", "20:17: `M.Item of Mk` has no bound, so it does not give a value that clones; where the body owns `p` and is done with it, `<p` moves it; a bound on `M.Item` could mean the `Item` of `Mj` too, so do it in a generic bounded by `Mk` alone, `[N: Mk, N.Item: Clone]`", errors: 2
   api Mk
@@ -9699,3 +10140,47 @@ fail "apis two of one name by one bound that builds on both, a clone", "19:17: `
 
   sub main()
     print(1)
+
+fail "apis one name a method that takes a `Self`, and what its result views", "`X.f` may give a view of `@`, but `Dd.f` does not", errors: 1
+  api Aa
+    fun f(?@, o: ?Self) -> ?String from @
+
+  api Dd
+    fun f(?@, o: ?Self) -> ?String from o
+
+  api Ee: Aa + Dd
+    fun size(?@) -> Int
+
+  obj X: Ee
+    s: String
+
+    fun f(?@, o: ?X) -> ?String from @
+      @s
+
+    fun size(?@) -> Int
+      @s.len
+
+  sub main()
+    print(X(s: String("a")).size())
+
+fail "apis one name a method that takes a `Self`, and what it keeps", "`X.f` keeps `o`, but `Dd.f` keeps nothing", errors: 1
+  api Aa
+    sub f(!@, o: ?String, x: ?Self) keeps o
+
+  api Dd
+    sub f(!@, o: ?String, x: ?Self)
+
+  api Ee: Aa + Dd
+    fun size(?@) -> Int
+
+  obj X: Ee
+    s: ?String
+
+    sub f(!@, o: ?String, x: ?X) keeps o
+      @s = o
+
+    fun size(?@) -> Int
+      @s.len
+
+  sub main()
+    print(X(s: "a").size())

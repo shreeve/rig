@@ -1472,3 +1472,57 @@ test "generic plain passed on for an `Item` that two APIs name", "1 1 1\n2 2 2"
     print(f(?a), h(?a), g(?a))
     b = Ms(z: 1)
     print(f(?b), h(?b), g(?b))
+
+test "generic a type parameter no body names", "1 2 3 4 5 6 7 8 9"
+  # Zig refuses a parameter no body names, and a discard of one the top of
+  # the body names: a body whose instances are asked, as one that takes a
+  # value of a `U` or a self, names its type parameters there, and one with a
+  # table for a `T: Shape` names that `T`.
+
+  api Shape
+    fun area(?@) -> Int
+
+  add Int: Shape
+    fun area(?@) -> Int
+      @
+
+  api Kept
+    fun gone[T](<@) -> Int
+      1
+
+    fun both[T, U](<@, u: U) -> Int
+      2
+
+    fun sized[T, n: Int](<@) -> Int
+      3
+
+    fun seen[T](?@) -> Int
+      4
+
+  obj X: Kept
+    a: Int
+
+    fun own[T, U](?@, u: U) -> Int
+      5
+
+    fun shaped[T: Shape](?@) -> Int
+      6
+
+  obj W[E]
+    e: E
+
+    fun own[T, U](<@, u: U) -> Int
+      7
+
+  fun W[E: Shape].bound(?@) -> Int
+    8
+
+  fun f[T: Shape, U](u: U) -> Int
+    9
+
+  sub main()
+    x = X(a: 0)
+    y = X(a: 0)
+    z = X(a: 0)
+    w = W(e: 0)
+    print((<x).gone[Bool](), (<y).both[Bool, String](String("s")), (<z).sized[Bool, 4](), X(a: 0).seen[Bool](), X(a: 0).own[Bool, String](String("s")), X(a: 0).shaped[Int](), W(e: 0).own[Bool, Int](1), w.bound(), f[Int, String](String("s")))

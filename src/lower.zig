@@ -429,7 +429,11 @@ pub fn lowerModule(gpa: std.mem.Allocator, ctx: *SemContext, tree: Sexp, opts: O
     // ownership checker walks though it never runs.
     const decls: []const Sexp = if (tree.isKind(.module)) ir.Module.decls(tree) else &.{};
     var owners: std.ArrayList(Module.Owner) = .empty;
-    for (ctx.frame_owners.items) |fo| try owners.append(a, .{ .root = fo.root, .parent = fo.parent });
+    if (opts.only) |root| {
+        // The cost is that of the body, whatever else its module declares.
+        const tree_of = try ctx.ownerTreeOf(root);
+        for (tree_of.owners, 0..) |fo, i| try owners.append(a, .{ .root = fo.root, .parent = if (i == 0) null else fo.parent.? - tree_of.from });
+    } else for (ctx.frame_owners.items) |fo| try owners.append(a, .{ .root = fo.root, .parent = fo.parent });
     for (decls) |d| if (rig.isCtFun(d)) try owners.append(a, .{ .root = rig.unpub(d), .parent = null, .ct = true });
     if (opts.checked) {
         const n = owners.items.len;
@@ -440,10 +444,9 @@ pub fn lowerModule(gpa: std.mem.Allocator, ctx: *SemContext, tree: Sexp, opts: O
     for (m.owners, 0..) |o, i| try m.roots.put(a, sema.decisionKeyOf(o.root).?, @intCast(i));
     var l: Lowerer = .{ .a = a, .ma = a, .gpa = gpa, .ctx = ctx, .module = &m, .opts = opts };
     defer l.deinit();
-    try l.coercibleNodes();
+    if (opts.only == null) try l.coercibleNodes();
     for (m.owners, 0..) |o, i| {
-        if (o.root.isKind(.lambda)) continue;
-        if (opts.only) |r| if (sema.decisionKeyOf(o.root).? != sema.decisionKeyOf(r).?) continue;
+        if (o.root.isKind(.lambda) or (opts.only != null and i > 0)) continue;
         // The module's compile-time body goes in an arena of its own,
         // freed once the checker has walked it (`dropConstants`), unless
         // a closure in it was lowered with it.
@@ -1507,7 +1510,7 @@ const Lowerer = struct {
     fn coerce(l: *Lowerer, e: Sexp, id: ExprId) Error!void {
         const ctx = l.ctx;
         const key = sema.decisionKeyOf(e) orelse return;
-        if (!l.coercible.contains(key)) return;
+        if (l.opts.only == null and !l.coercible.contains(key)) return;
         var list: [8]lir.Coercion = undefined;
         var n: usize = 0;
         // Outermost first.
@@ -2353,7 +2356,7 @@ const Lowerer = struct {
     }
 
     /// How call `c` passes what it is given (`lir.Args`), in the order
-    /// emit writes it: the witnesses a method under bounds takes and its
+    /// emit writes it: what a method under bounds takes and its
     /// compile-time arguments, after a self passed as an argument, then
     /// its run-time ones in parameter order, keyword arguments in their
     /// parameters' places and defaults for omitted ones. A call through
@@ -2373,8 +2376,10 @@ const Lowerer = struct {
         var out: std.ArrayList(lir.Args.Slot) = .empty;
         for (0..n + 1) |i| {
             if (owner_ws) |ow| if (i == @min(@intFromBool(ow.self_arg), n)) {
-                for (ow.witnesses) |w| try out.append(l.ma, .{ .witness = w });
-                for (ow.bits) |b| try out.append(l.ma, .{ .bit = b });
+                for (0..ow.args.len) |arg| {
+                    for (ow.witnesses) |w| if (w.arg == arg) try out.append(l.ma, .{ .witness = w.witness });
+                    for (ow.plain) |b| if (b.arg == arg) try out.append(l.ma, .{ .plain = b });
+                }
             };
             if (i == @min(ct_at, n) and ct_count > 0) try out.append(l.ma, .ct);
             if (i == n) break;

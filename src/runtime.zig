@@ -1027,6 +1027,13 @@ fn namedNiche(comptime T: type) NicheAt {
     return switch (@typeInfo(F)) {
         .int => .{ .offset = offset, .Word = F, .value = none, .spare = 1 },
         .@"enum" => |e| .{ .offset = offset, .Word = e.tag_type, .value = @backingInt(none), .spare = 1 },
+        // An enum with a variant written `a()`, and a generic one, is a
+        // union none of whose variants holds a thing: its tag alone.
+        .@"union" => |u| blk: {
+            const Tag = u.tag_type.?;
+            if (@sizeOf(F) != @sizeOf(Tag)) @compileError("rig: an object names its none by an integer or a plain enum");
+            break :blk .{ .offset = offset, .Word = @typeInfo(Tag).@"enum".tag_type, .value = @backingInt(std.meta.activeTag(none)), .spare = 1 };
+        },
         else => @compileError("rig: an object names its none by an integer or a plain enum"),
     };
 }
@@ -1083,7 +1090,9 @@ fn Niche(comptime T: type, comptime n: NicheAt) type {
 /// none (`none id == 0`): a run-time value its constructor is given may
 /// be it.
 pub inline fn notNone(comptime T: type, comptime why: []const u8, x: T) T {
-    if (@field(x, T.__rig_none_field) == T.__rig_none) noneHeld(why);
+    const held = @field(x, T.__rig_none_field);
+    const is_none = if (@typeInfo(@TypeOf(held)) == .@"union") std.meta.activeTag(held) == std.meta.activeTag(@as(@TypeOf(held), T.__rig_none)) else held == T.__rig_none;
+    if (is_none) noneHeld(why);
     return x;
 }
 
@@ -1334,6 +1343,45 @@ fn isShared(comptime T: type) bool {
     };
 }
 
+/// The answer to `$plain` of a type parameter's associated type,
+/// `question` by the API that declares it (`.@"Mk.Item"`), as a generic
+/// takes it (`Emitter.writePlainType`). Each question has a type of its
+/// own, so Zig refuses the answer to another in its place.
+pub fn PlainOf(comptime question: @EnumLiteral()) type {
+    return struct {
+        yes: bool,
+
+        pub const asks = question;
+    };
+}
+
+/// Stop the build unless witness `W` is a table of type `T` for the API
+/// `api` (`.@"lib.Shape"`): it says whose it is and of which APIs, its own
+/// and each that one builds on. A generic checks each that it takes, so a
+/// call that hands on another table, or two in each other's place, never
+/// builds (`Emitter.writeTableCheck`).
+pub fn isTable(comptime T: type, comptime W: type, comptime api: @EnumLiteral()) void {
+    if (comptime tableFault(T, W, api)) |what| @compileError("internal error: " ++ what ++ "; please report it");
+}
+
+/// Why `W` is no table of type `T` for `api`; null when it is one.
+fn tableFault(comptime T: type, comptime W: type, comptime api: @EnumLiteral()) ?[]const u8 {
+    if (W.__rig_table_for != T) return "a table of `" ++ @typeName(W.__rig_table_for) ++ "` where one of `" ++ @typeName(T) ++ "` is taken";
+    inline for (W.__rig_table_of) |a| if (a == api) return null;
+    return "a table that is not of `" ++ @tagName(api) ++ "` where one is taken";
+}
+
+test "a table is taken only for its own type and APIs" {
+    const One = struct {
+        pub const __rig_table_for = u8;
+        pub const __rig_table_of = .{ .Mk, .@"lib.Mk" };
+    };
+    try std.testing.expect(comptime tableFault(u8, One, .Mk) == null);
+    try std.testing.expect(comptime tableFault(u8, One, .@"lib.Mk") == null);
+    try std.testing.expectEqualStrings("a table of `u8` where one of `u16` is taken", comptime tableFault(u16, One, .Mk).?);
+    try std.testing.expectEqualStrings("a table that is not of `Mj` where one is taken", comptime tableFault(u8, One, .Mj).?);
+}
+
 /// The compiler's classification of a type the program declares, which
 /// the emitted type carries as `__rig_repr` (`Emitter.emitRepr`): the
 /// runtime's mirrors of the compiler's classifiers (`needsDrop`,
@@ -1352,6 +1400,9 @@ pub const Repr = struct {
     /// A word-sized object (`sema.wordBits`): its read views copy it, and
     /// held as one word it keeps its halves' alignment.
     word_sized: bool = false,
+    /// An enum of one word (`sema.isWordEnum`): the checker lets a
+    /// `*Cell` of it go to other tasks, so the Cell is atomic (`isWord`).
+    one_word: bool = false,
 };
 
 /// The `Repr` `T` carries, or null for a type that carries none.
@@ -2877,12 +2928,37 @@ inline fn intOrder(a: anytype, b: anytype) std.math.Order {
 /// they cross cores.
 fn synchronized(comptime T: type) bool {
     if (@typeInfo(T) != .@"struct") return false;
-    if (@hasDecl(T, decl(.synced))) return true;
+    if (@hasDecl(T, decl(.synced))) {
+        if (concurrent) inline for (@typeInfo(T).@"struct".field_types) |F| if (plainCell(F)) disagree(T);
+        return true;
+    }
     // An actor's handles go to other tasks (`tasks.Actor`).
     if (@hasDecl(T, "__rig_actor")) return true;
     // So do a channel's (`tasks.Chan`).
     if (@hasDecl(T, "__rig_chan")) return true;
     return @hasDecl(T, "__rig_word") and T.__rig_word;
+}
+
+/// Whether `T` is a Cell that one task changes at a time.
+fn plainCell(comptime T: type) bool {
+    return @typeInfo(T) == .@"struct" and @hasDecl(T, "__rig_word") and !T.__rig_word;
+}
+
+/// The checker let `T` go to other tasks, and here it is not atomic.
+fn disagree(comptime T: type) noreturn {
+    @compileError("rig: the checker and the runtime disagree on whether `" ++ @typeName(T) ++ "` goes to other tasks");
+}
+
+/// Stop the build where a task that any core may run is given a handle to
+/// a Cell, or a view of one, that is not atomic (`tasks.Task.spawn`): the
+/// checker makes such a task a local one. `Args` is the task's arguments,
+/// as a tuple's type.
+pub fn assertCrosses(comptime Args: type) void {
+    comptime for (@typeInfo(Args).@"struct".field_types) |Arg| {
+        var T = Arg;
+        while (@typeInfo(T) == .pointer and @typeInfo(T).pointer.size == .one) T = @typeInfo(T).pointer.child;
+        if (@typeInfo(T) == .@"struct" and @hasDecl(T, "__rig_shared") and plainCell(@FieldType(T, "value"))) disagree(Arg);
+    };
 }
 
 /// The counted allocation behind `*T`. `strong` counts owning handles;
@@ -2997,9 +3073,16 @@ fn Counted(comptime T: type, comptime is_frozen: bool) type {
 }
 
 /// One machine word, which a Cell many tasks change holds: an `Int`, a
-/// `Bool`, a `Float`, or a plain enum.
+/// `Bool`, a `Float`, or a plain enum. For an enum the program declares the
+/// checker decides (`Repr.one_word`), by which it lets the Cell's handles go
+/// to other tasks; one Zig does not hold as an `enum` cannot be changed at
+/// once, so the build stops where the two disagree.
 fn isWord(comptime T: type) bool {
-    return T == i64 or T == bool or T == f64 or @typeInfo(T) == .@"enum";
+    if (T == i64 or T == bool or T == f64) return true;
+    const held = @typeInfo(T) == .@"enum";
+    const r = reprOf(T) orelse return held;
+    if (r.one_word != held) @compileError("rig: the checker and the runtime disagree on whether `" ++ @typeName(T) ++ "` is one word");
+    return held;
 }
 
 // Releasing a box can release the boxes its value holds, recursively: a
@@ -3309,7 +3392,7 @@ pub fn Cell(comptime T: type) type {
         /// sequentially consistent, so a program sees one order of all of
         /// them and none is lost (`synchronized`). Elsewhere a Cell is
         /// plain memory.
-        pub const __rig_word = concurrent and isWord(T);
+        pub const __rig_word = isWord(T) and concurrent;
         const atomic = __rig_word;
 
         // A `Float` is exchanged and compared through its bits.

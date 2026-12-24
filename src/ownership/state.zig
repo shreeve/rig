@@ -297,6 +297,13 @@ pub const Var = struct {
     /// A run-time parameter of the function or closure being checked:
     /// its index in the signature (a method's self is 0).
     param_index: ?u8 = null,
+
+    /// Whether it names a value where it stands in a place that still owns
+    /// it, by how what it is bound from is taken. A type that says so is a
+    /// view; a type parameter's does not, in a generic body.
+    pub fn standsInPlace(v: Var) bool {
+        return v.payload_view or v.loop_view or v.elem_view or v.as_view or v.ref != .none;
+    }
 };
 
 pub const ScopeKind = enum {

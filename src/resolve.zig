@@ -1708,7 +1708,14 @@ pub fn resolveDeclarations(ctx: *SemContext, tree: Sexp, module_scope: ScopeId) 
     for (ir.Module.decls(tree)) |decl| {
         if ((if (decl.isKind(.@"pub")) ir.Pub.decl(decl) else decl).isKind(.errors)) tr.declares_errors = true;
     }
-    // A union of error sets is resolved first, so any type that names it
+    // Each plain enum has its variants first: a compile-time parameter's
+    // type and an object's `none` ask for a plain enum, wherever the enum
+    // is declared.
+    for (ir.Module.decls(tree)) |decl| {
+        const d = rig.unpub(decl);
+        if (sema.cteval.isBareEnum(d)) try resolveVariantsEarly(ctx, d);
+    }
+    // A union of error sets is resolved next, so any type that names it
     // (a task's `Task[T!L]`) sees the sets it joins, wherever it is
     // declared.
     for (ir.Module.decls(tree)) |decl| {
@@ -1854,9 +1861,10 @@ fn resolveAssocBounds(ctx: *SemContext) Error!void {
 
 /// Resolve the variants of plain enum `decl` (an `enum` none of whose
 /// variants has a payload), with their values, ahead of the other
-/// declarations, once: a compile-time function may use them before the
-/// declarations are resolved in order. Its methods, which may name any
-/// type, are resolved in order (`TypeResolver.part`).
+/// declarations, once: a constant's compile-time function may use them
+/// before any declaration is resolved, and a signature or an object's
+/// `none` before the enum's own. Its methods, which may name any type,
+/// are resolved in order (`TypeResolver.part`).
 fn resolveVariantsEarly(ctx: *SemContext, decl: Sexp) Error!void {
     const gop = try ctx.ct.early.getOrPut(ctx.allocator, decl.list.id);
     if (gop.found_existing) return;
@@ -1948,7 +1956,7 @@ fn resolveEnumsNamed(ctx: *SemContext, node: Sexp) Error!void {
                 if (target != .src) return resolveEnumsNamed(ctx, target);
                 id = ctx.lookupInScopeOnly(sema.module_scope, identAt(ctx.source, target) orelse return) orelse return;
             }
-            if (ctx.symbols.items[id].kind != .nominal_type) return;
+            if (ctx.symbols.items[id].kind != .nominal_type and ctx.symbols.items[id].kind != .generic_type) return;
             try resolveVariantsEarly(ctx, sema.cteval.plainEnumDecl(ctx, id) orelse return);
         },
         .list => for (node.items()) |c| try resolveEnumsNamed(ctx, c),
@@ -2340,8 +2348,44 @@ fn declaredIntType(ctx: *const SemContext, node: Sexp) ?sema.IntInfo {
 /// The checks on declared types that need to know what every type holds
 /// (`sema.computeContents`).
 pub fn checkDeclarations(ctx: *SemContext) Error!void {
-    for (ctx.deferred_checks.items) |c| try runCheck(ctx, c);
+    // A bound an instance lacks is reported once, at the parameter to
+    // write it on, and holds from there on as though written: the types
+    // that name that one have it implied, and an instance that met the
+    // bounds before is asked again. So a type that only names one that
+    // lacks a bound is not told to write it, whichever stands first (one
+    // that names the `Signal` itself is, where it stands first).
+    var met: std.ArrayList(DeferredCheck.Asked) = .empty;
+    defer met.deinit(ctx.allocator);
+    var added = false;
+    for (ctx.deferred_checks.items) |check| switch (check) {
+        .bounds => |c| if (try meetsBounds(ctx, c)) try met.append(ctx.allocator, c) else {
+            added = true;
+        },
+        else => try runCheck(ctx, check),
+    };
+    while (added) {
+        added = false;
+        var i: usize = 0;
+        while (i < met.items.len) {
+            if (try meetsBounds(ctx, met.items[i])) {
+                i += 1;
+                continue;
+            }
+            _ = met.orderedRemove(i);
+            added = true;
+        }
+    }
     ctx.deferred_checks.clearAndFree(ctx.allocator);
+}
+
+/// Whether the instance `c` spells meets its bounds; one it lacks is
+/// reported, and implied from then on by what names it (`impliedFixpoint`).
+fn meetsBounds(ctx: *SemContext, c: DeferredCheck.Asked) Error!bool {
+    const pn = ctx.types.get(c.ty).parameterized_nominal;
+    if (sema.symbolAt(ctx, pn.sym).type_params == null) return true;
+    const met = try sema.checkBounds(ctx, sema.paramRefs(ctx, pn.sym), pn.args, c.pos, .{ .type = c.ty });
+    if (!met) try impliedFixpoint(ctx);
+    return met;
 }
 
 /// A rule on a spelled type that depends on what other types hold.
@@ -2358,11 +2402,13 @@ pub const DeferredCheck = union(enum) {
     /// while declarations are resolved: its arguments meet its bounds by
     /// the declaration's, or those of a method under bounds of its own,
     /// asked once every implied bound is known (`TypeResolver.instanceOf`).
-    bounds: struct { pos: u32, ty: TypeId },
+    bounds: Asked,
     /// `*fun(...) -> R`, with the function type spelled at `node`.
     /// A type spelled at `node` that stands at `home`, where a value
     /// holding a Cell may not (`sema.misplaced`).
     cell_home: struct { node: Sexp, ty: TypeId, home: sema.Home },
+
+    const Asked = struct { pos: u32, ty: TypeId };
 };
 
 fn runCheck(ctx: *SemContext, check: DeferredCheck) Error!void {
@@ -2380,10 +2426,7 @@ fn runCheck(ctx: *SemContext, check: DeferredCheck) Error!void {
         },
         .builtin => |c| if (try builtinElementError(ctx, c.sym, c.args)) |msg| try ctx.err(c.pos, "{s}", .{msg}),
         .instance_stacking => |c| try sema.checkInstanceStacked(ctx, c.ty, c.pos),
-        .bounds => |c| {
-            const pn = ctx.types.get(c.ty).parameterized_nominal;
-            if (sema.symbolAt(ctx, pn.sym).type_params != null) _ = try sema.checkBounds(ctx, sema.paramRefs(ctx, pn.sym), pn.args, c.pos, .{ .type = c.ty });
-        },
+        .bounds => |c| _ = try meetsBounds(ctx, c),
         .cell_home => |c| if (sema.misplaced(ctx, c.ty, c.home) == .cell) {
             const shown = try sema.formatType(ctx, c.ty);
             try ctx.errAt(c.node, sema.cell_misplaced, .{ shown, shown });
@@ -3724,14 +3767,13 @@ pub const TypeResolver = struct {
         var names: std.StringHashMapUnmanaged(u32) = .empty;
         defer names.deinit(self.ctx.allocator);
         const sym_name = self.ctx.symbols.items[sym_id].name;
-        if (generic) try self.resolveValueParams(ir.get(node, .tparams));
+        if (generic and self.part != .rest) try self.resolveValueParams(ir.get(node, .tparams));
         // Only a plain enum, without payloads or generic parameters, has
         // values, which its variants' fields record (`Field.value`). A
         // variant written with an empty payload, `a()`, is bare, as
         // `sema.isPlainEnum` counts it.
-        const plain_enum = head == .@"enum" and for (members) |m| {
-            if (m.isKind(.variant) and ir.Variant.params(m).items().len > 0) break false;
-        } else true;
+        const bare = sema.cteval.isBareEnum(node);
+        const plain_enum = bare and !generic;
         if (head == .@"enum") for (members) |m| {
             if (m.isKind(.valued)) self.ctx.symbols.items[sym_id].flags.enum_valued = true;
             if (m.isKind(.variant)) self.ctx.symbols.items[sym_id].flags.enum_union = true;
@@ -3755,7 +3797,7 @@ pub const TypeResolver = struct {
         for (members) |m| {
             // A variant is resolved with the variants, any other member
             // with the rest.
-            const variant = m == .src or m.isKind(.valued);
+            const variant = m == .src or m.isKind(.valued) or (bare and m.isKind(.variant));
             if ((rest and variant) or (self.part == .variants and !variant)) continue;
             switch (m) {
                 .src => |s| {
@@ -3870,7 +3912,7 @@ pub const TypeResolver = struct {
         self.ctx.symbols.items[sym_id].fields = owned;
         if (none_line) |line| try self.resolveNone(line, head, sym_id, owned);
 
-        if (generic) try self.checkTypeParamNames(sym_id, members);
+        if (generic and self.part != .variants) try self.checkTypeParamNames(sym_id, members);
         if (head == .@"struct") {
             for (members) |m| {
                 if (m.isKind(.drop_decl)) try self.enforceDropBody(ir.DropDecl.body(m));

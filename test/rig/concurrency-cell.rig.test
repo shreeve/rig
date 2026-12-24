@@ -143,6 +143,126 @@ fail "cell compare text by type", "`compare_swap` compares and stores at once, s
   b = *Cell(1.5)
   print(Cell.add(!b, 1.0))
 
+fail "cell compare in a generic body", "`put[*Int]` cannot use `T = *Int`: the generic body calls `compare_swap` on a `Cell[T]`, which compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum): change the Cell with `set` or `swap`", "`compare_swap` called here", "`put[String]` cannot use `T = String`", "`put[P]` cannot use `T = P`", "`put[U8]` cannot use `T = U8`", errors: 4
+  # At a handle it leaked the value it stored over; at a `String` or an
+  # object Zig stopped the build.
+  fun put[T: Owned](c: !Cell[T], a: T, b: T) -> Bool
+    (!c).compare_swap(<a, <b)
+
+  fun two[U: Owned](c: !Cell[U], a: U, b: U) -> Bool
+    put(!c, <a, <b)
+
+  obj P
+    x: Int
+
+  sub main()
+    a = *Cell(*3)
+    print(two(!a, *3, *4))
+    b = *Cell(String("a"))
+    print(put(!b, String("a"), String("b")))
+    c = *Cell(P(x: 1))
+    print(put(!c, P(x: 1), P(x: 2)))
+    d: *Cell[U8] = *Cell(1)
+    print(put(!d, 1, 2))
+
+fail "cell compare in a generic type's method", "`compare_swap` on a `Cell[T]`", errors: 1
+  # Asked where the method is reached, so the first `Slot[String]` stands.
+  obj Slot[T: Owned]
+    c: Cell[T]
+
+    fun put(!@, a: T, b: T) -> Bool
+      (!@c).compare_swap(<a, <b)
+
+  sub main()
+    s = *Slot(c: Cell(String("a")))
+    _ = ?s
+    t = *Slot(c: Cell(*3))
+    print((!t).put(*3, *4))
+
+fail "cell compare in a generic type's `next`", "`compare_swap` on a `Cell[T]`", errors: 1
+  # A `for` calls it without a call written.
+  obj Steps[T: Copy + Owned]
+    c: *Cell[T]
+    v: T
+
+    fun next(!@) -> T?
+      return none if (!@c).compare_swap(@v, @v)
+      @v
+
+  sub main()
+    s: Steps[U8] = Steps(c: *Cell(1), v: 1)
+    for x in <s
+      print(x)
+
+fail "cell compare in a generic body, of a type that holds the parameter", "`compare_swap` compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum); this is a `Cell[T?]`: change it with `set` or `swap`", errors: 1
+  fun put[T: Owned](c: !Cell[T?], a: T) -> Bool
+    (!c).compare_swap(none, <a)
+
+  sub main()
+    c: *Cell[Int?] = *Cell(none)
+    print(put(!c, 4))
+
+fail "cell counts in a generic body", "`inc[String]` cannot use `T = String`: the generic body calls `add` on a `Cell[T]`, which counts, so it is a `Cell[Int]`'s: change the Cell with `set`, `swap`, or `compare_swap`", "`inc[Float]` cannot use `T = Float`", "`dec[U8]` cannot use `T = U8`: the generic body calls `sub`", errors: 3
+  fun inc[T: Owned](c: !Cell[T], a: T) -> T
+    !c.add(<a)
+
+  fun dec[T: Owned](c: !Cell[T], a: T) -> T
+    !c.sub(<a)
+
+  sub main()
+    a = *Cell(String("x"))
+    print(inc(!a, String("y")))
+    b = *Cell(1.5)
+    print(inc(!b, 1.0))
+    c: *Cell[U8] = *Cell(1)
+    print(dec(!c, 1))
+
+test "cell compare and count in a generic body", '''
+  true true true true false 2
+  3 2
+  true false
+  1
+'''
+  enum Col
+    red
+    blue
+
+  fun put[T: Owned](c: !Cell[T], a: T, b: T) -> Bool
+    (!c).compare_swap(<a, <b)
+
+  fun inc[T: Owned](c: !Cell[T], a: T) -> T
+    !c.add(<a)
+
+  fun dec[T: Owned](c: !Cell[T], a: T) -> T
+    !c.sub(<a)
+
+  # What a `$plain` keeps out of an instance is not asked of it.
+  fun plain[T: Owned](c: !Cell[T], a: T, b: T) -> Bool
+    if $plain(T)
+      (!c).compare_swap(a, b)
+    else
+      false
+
+  # Nor is a method no code calls.
+  obj Slot[T: Owned]
+    c: Cell[T]
+
+    fun put(!@, a: T, b: T) -> Bool
+      (!@c).compare_swap(<a, <b)
+
+  sub main()
+    c = *Cell(1)
+    d = *Cell(true)
+    e = *Cell(1.5)
+    f = *Cell(Col.red)
+    print(put(!c, 1, 2), put(!d, true, false), put(!e, 1.5, 2.5), put(!f, Col.red, Col.blue), put(!c, 1, 3), c.get())
+    print(inc(!c, 1), dec(!c, 1))
+    g = *Cell(String("a"))
+    print(plain(!c, 2, 3), plain(!g, String("a"), String("b")))
+    s = *Slot(c: Cell(String("a")))
+    _ = ?s
+    print(1)
+
 fail "cell read view counts", "cannot make a write view through a read view `?*Cell[Int]`", errors: 1
   # A read view only reads, a Cell's too.
   a = *Cell(0)
@@ -554,3 +674,170 @@ test "cell views breaker a task in a set", seeds: 20, "true"
   _ = !h.bump()
   for r in >ts
     print(r >= 2000)
+
+test "cell of an enum with an empty payload, many handles", seeds: 20, "done true"
+  # `K` holds nothing and is no Zig `enum`, so its Cell is no word: its
+  # handle stays with one task, and so do the tasks given one.
+  enum K
+    a
+    b()
+
+  sub flip(c: *Cell[K], n: Int)
+    for i in 0..n
+      d = +c
+      !d.set(.b() if i % 2 == 0 else .a)
+
+  c: *Cell[K] = *Cell(.a)
+  ts = Tasks[Void]()
+  for 0..4
+    !ts.add(flip(+c, 20000)&)
+  >ts
+  print("done", c.get() == .a or c.get() != .a)
+
+test "cell of a generic enum that holds nothing, many handles", seeds: 20, "true"
+  enum G[T]
+    a
+    b
+
+  obj Held
+    g: Cell[G[Int]]
+    n: Cell[Int]
+
+  sub flip(c: *Cell[G[Int]], h: *Held, n: Int)
+    for i in 0..n
+      d = +c
+      e = +h
+      !d.set(.b if i % 2 == 0 else .a)
+      !e.g.set(d.get())
+      !e.n.add(1)
+
+  c: *Cell[G[Int]] = *Cell(.a)
+  h = *Held(g: Cell(.a), n: Cell(0))
+  ts = Tasks[Void]()
+  for 0..4
+    !ts.add(flip(+c, +h, 20000)&)
+  >ts
+  print(h.n.get() == 80000)
+
+test "cell of an enum of one word across tasks", seeds: 20, "80000"
+  # Variants written bare: the Cell is one word, and its handles go to any
+  # task. `V`'s variants declare values, and `One` has one variant.
+  enum K
+    a
+    b
+
+  enum V
+    x = 7
+    y = 9
+
+  enum One
+    only
+
+  sub flip(c: *Cell[K], v: *Cell[V], o: *Cell[One], n: *Cell[Int])
+    for 0..20000
+      while not (!c).compare_swap(.a, .b)
+        _ = v.get()
+      !v.set(.x if v.get() == .y else .y)
+      !o.set(.only)
+      !c.set(.a)
+      !n.add(1)
+
+  c: *Cell[K] = *Cell(.a)
+  v: *Cell[V] = *Cell(.x)
+  o: *Cell[One] = *Cell(.only)
+  n = *Cell(0)
+  ts = Tasks[Void]()
+  for 0..4
+    !ts.add(flip(+c, +v, +o, +n)&)
+  >ts
+  print(n.get())
+
+fail "cell compare an enum with an empty payload", "9:14: `compare_swap` compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum); this is a `Cell[K]`: change it with `set` or `swap`; `K` is no such enum, since its variant `b()` is written with parentheses: declare and make it without them", errors: 1
+  enum K
+    a
+    b()
+
+  sub main()
+    x: K = .a
+    y: K = .b()
+    c: *Cell[K] = *Cell(x)
+    print((!c).compare_swap(x, y))
+
+fail "cell compare a generic enum", "; `G[Int]` is a generic enum's, which is no such enum: declare one without type parameters", errors: 1
+  enum G[T]
+    a
+    b
+
+  sub main()
+    x: G[Int] = .a
+    c: *Cell[G[Int]] = *Cell(x)
+    print((!c).compare_swap(x, x))
+
+fail "cell compare an enum with an empty payload, in a generic body", "`put[K]` cannot use `T = K`", "change the Cell with `set` or `swap`; `K` is no such enum, since its variant `b()` is written with parentheses: declare and make it without them", errors: 1
+  enum K
+    a
+    b()
+
+  fun put[T: Copy + Owned](c: !Cell[T], a: T, b: T) -> Bool
+    (!c).compare_swap(a, b)
+
+  sub main()
+    x: K = .a
+    c: *Cell[K] = *Cell(x)
+    print(put(!c, x, x))
+
+fail "cell of an enum with an empty payload goes down no channel", "goes to other tasks; `K` is no such enum, since its variant `b()` is written with parentheses: declare and make it without them", errors: 1
+  enum K
+    a
+    b()
+
+  sub take(ch: *Chan[*Cell[K]])
+    _ = ?ch
+
+  sub main()
+    ch = *Chan[*Cell[K]](2)
+    t = take(+ch)&
+    >t
+
+fail "cell object with a Cell of an enum with an empty payload stays", "holds a Cell and `k: Cell[K]`, a Cell of more than one word, so it stays with one task; `K` is no such enum, since its variant `b()` is written with parentheses: declare and make it without them", errors: 1
+  enum K
+    a
+    b()
+
+  obj O
+    k: Cell[K]
+
+  sub take(ch: *Chan[*O])
+    _ = ?ch
+
+  sub main()
+    ch = *Chan[*O](2)
+    t = take(+ch)&
+    >t
+
+fail "cell of an error set goes down no channel", "goes to other tasks; `E` is an error set, which is no such enum: declare an enum of the same variants", errors: 1
+  error E
+    bad
+    worse
+
+  sub take(ch: *Chan[*Cell[E]])
+    _ = ?ch
+
+  sub main()
+    ch = *Chan[*Cell[E]](2)
+    t = take(+ch)&
+    >t
+
+code "cell of an enum: the type says whether it is one word", "pub const __rig_repr: rig.Repr = .{ .drops = false, .copied = true, .one_word = true };", "pub const __rig_repr: rig.Repr = .{ .drops = false, .copied = true };"
+  # The runtime makes a Cell atomic by the checker's answer.
+  enum K
+    a
+    b
+
+  enum U
+    a
+    b()
+
+  c: *Cell[K] = *Cell(.a)
+  d: *Cell[U] = *Cell(.a)
+  print(c.get() == .a, d.get() == .a)

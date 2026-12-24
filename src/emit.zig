@@ -626,10 +626,6 @@ const Scope = struct {
     flags: std.ArrayList(facts.NodeKey) = .empty,
 };
 
-/// A compile-time parameter a method under bounds on its type's
-/// parameters takes: its name, and its type in Zig, `type` or `bool`.
-const OwnerParam = struct { name: []const u8, of: []const u8 };
-
 /// State for the function whose body is being emitted.
 const FunState = struct {
     /// What a failure's trace names the function by (`markSite`): its
@@ -668,10 +664,10 @@ const FunState = struct {
     rarely: Sexp = .nil,
     /// A closure's environment parameter, when no capture is used.
     unused_env: []const u8 = "",
-    /// The witness parameters of a method under bounds on its type's
-    /// parameters (`W_T_Shape`), and its bits (`__rig_plain_T_Item`), read
-    /// by type at the top of its body.
-    owner_witnesses: []const OwnerParam = &.{},
+    /// The parameters of its own that a method under bounds has
+    /// (`Field.own_params`), whose tables and answers, taken after self, are
+    /// checked and read by type at the top of its body.
+    own_params: []const SymbolId = &.{},
     /// The captures a closure called exactly once takes from its
     /// environment, bound at the top of its body as parameters are
     /// (`SemContext.recordOnceClosure`).
@@ -1381,11 +1377,10 @@ pub const Emitter = struct {
         const prev = try self.enterNominal(ir.Enum.name(node), false, members);
         defer self.nominal = prev;
 
-        // How the enum is held, as resolve recorded it: `sema.enumBytes`
-        // reads the same flags for its size.
-        const flags = self.facts.symbols.items[self.nominal.?.sym].flags;
-        const has_values = flags.enum_valued;
-        if (flags.enum_union) {
+        // How the enum is held (`sema.enumHeld`), which the checker counts
+        // words by too; `sema.enumBytes` reads the same for its size.
+        const has_values = self.facts.symbols.items[self.nominal.?.sym].flags.enum_valued;
+        if (self.facts.layout(.enumHeld, self.nominal.?.sym) == .tagged_union) {
             try self.w.print("pub const {f} = union(enum) {{\n", .{ident(name)});
             try self.emitUnionVariants(1);
         } else {
@@ -1440,6 +1435,7 @@ pub const Emitter = struct {
         const members = ir.GenericEnum.members(node);
         const prev = try self.enterNominal(ir.GenericEnum.name(node), true, members);
         defer self.nominal = prev;
+        if (self.facts.layout(.enumHeld, self.nominal.?.sym) != .tagged_union) return self.unsupported(node, "a generic enum held as no union");
         try self.emitGenericHead(ir.GenericEnum.tparams(node), "union(enum)");
         try self.emitUnionVariants(2);
         try self.emitRigName(2);
@@ -1648,6 +1644,9 @@ pub const Emitter = struct {
         try self.w.print("\n    pub const " ++ runtime_names.decl(.name) ++ " = .{{ .module = \"{s}\", .name = \"{s}\" }};\n", .{ self.facts.nameModule(), sym.name });
         try self.w.writeAll("};\n\n");
         try self.w.print("pub fn __rig_table_{s}_of(comptime __rig_T: type, comptime __rig_W: type, comptime __rig_H: " ++ rt(.ApiHolding) ++ ") *const __rig_table_{s} {{\n", .{ sym.name, sym.name });
+        try self.w.writeAll("    comptime " ++ rt(.isTable) ++ "(__rig_T, __rig_W, ");
+        try self.writeApiTag(.{ .module_id = self.facts.moduleId(), .sym = id });
+        try self.w.writeAll(");\n");
         try self.w.writeAll("    return &struct {\n");
         try self.w.print("        const __rig_table: __rig_table_{s} = .{{", .{sym.name});
         var n: usize = 0;
@@ -1736,28 +1735,35 @@ pub const Emitter = struct {
         try self.w.print("__rig_table_{s}", .{sym.name});
     }
 
-    /// The witness parameters of type parameter `sym`, after its own: one
-    /// for each API of a program's own its bounds name, `, comptime
-    /// W_T_Shape: type`.
+    /// What the generic takes for type parameter `sym` after it, as a
+    /// parameter list goes on (`facts.handedFor`): `, comptime W_T_Shape:
+    /// type` for a witness, and the bit of each `$plain`.
     fn writeWitnessParams(self: *Emitter, sym: SymbolId) Error!void {
-        for (self.facts.symbols.items[sym].user_apis) |api| try self.w.print(", comptime {s}: type", .{try self.witnessParamName(sym, api)});
-        for (try self.plainBitParams(sym)) |b| {
-            try self.w.writeAll(", comptime ");
-            try self.w.writeAll(try self.plainBitName(b));
-            try self.w.writeAll(": bool");
+        for (try self.handedFor(sym)) |h| {
+            try self.w.writeAll(", ");
+            try self.writeHandedParam(sym, h);
         }
     }
 
-    /// The bits type parameter `sym` takes after its witnesses: its own
-    /// instance's `$plain`, then each of its associated types', where one
-    /// takes a bit (`facts.needsPlainBit`).
-    fn plainBitParams(self: *Emitter, sym: SymbolId) Error![]const SymbolId {
-        var out: std.ArrayList(SymbolId) = .empty;
-        if (self.facts.layout(.needsPlainBit, sym)) try out.append(self.arena.allocator(), sym);
-        for (self.facts.symbols.items[sym].assoc) |assoc| {
-            if (self.facts.layout(.needsPlainBit, assoc)) try out.append(self.arena.allocator(), assoc);
+    fn writeHandedParam(self: *Emitter, sym: SymbolId, h: facts.Handed) Error!void {
+        try self.w.print("comptime {s}: ", .{try self.handedName(sym, h)});
+        switch (h) {
+            .table => try self.w.writeAll("type"),
+            .plain => |b| try self.writePlainType(self.facts.symbols.items[b].assoc_of),
         }
-        return out.items;
+    }
+
+    fn handedFor(self: *Emitter, sym: SymbolId) Error![]const facts.Handed {
+        return self.facts.layout(.handedFor, .{ self.arena.allocator(), sym });
+    }
+
+    /// The name by which a body has what is handed to it for type parameter
+    /// `sym`.
+    fn handedName(self: *Emitter, sym: SymbolId, h: facts.Handed) Error![]const u8 {
+        return switch (h) {
+            .table => |api| self.witnessParamName(sym, api),
+            .plain => |b| self.plainBitName(b),
+        };
     }
 
     /// `__rig_plain_T`, or `@"__rig_plain_I.Source.Item"` for an
@@ -1768,11 +1774,24 @@ pub const Emitter = struct {
         const s = self.facts.symbols.items[sym];
         const of = s.assoc_of orelse return self.fmt("__rig_plain_{s}", .{s.name});
         const base = self.facts.symbols.items[of.base].name;
-        const name = switch (of.api) {
-            .user => |u| try self.facts.layout(.apiMember, .{ self.arena.allocator(), u.api, of.name }),
-            .iter => try self.fmt("Iter.{s}", .{of.name}),
+        return self.fmt("{f}", .{exactIdent(try self.fmt("__rig_plain_{s}.{s}", .{ base, try self.assocMember(of) }))});
+    }
+
+    /// The type of the bit of a parameter's `$plain`, `bool`, or of its
+    /// associated type `of`: a type of its own for each declaration, so
+    /// that a call which passes the answer of another, or passes them in
+    /// another order, stops the build (`rig.PlainOf`).
+    fn writePlainType(self: *Emitter, of: ?facts.AssocOf) Error!void {
+        const assoc = of orelse return self.w.writeAll("bool");
+        try self.w.print("{s}(.{f})", .{ rt(.PlainOf), exactIdent(try self.assocMember(assoc)) });
+    }
+
+    /// An associated type by the API that declares it, `Mk.Item`.
+    fn assocMember(self: *Emitter, of: facts.AssocOf) Error![]const u8 {
+        return switch (of.api) {
+            .user => |u| self.facts.layout(.apiMember, .{ self.arena.allocator(), u.api, of.name }),
+            .iter => self.fmt("Iter.{s}", .{of.name}),
         };
-        return self.fmt("{f}", .{exactIdent(try self.fmt("__rig_plain_{s}.{s}", .{ base, name }))});
     }
 
     /// What `$plain` gives where the bits come from the generic's own:
@@ -1788,6 +1807,7 @@ pub const Emitter = struct {
                 for (ls, 0..) |l, i| {
                     if (i > 0) try self.w.writeAll(" and ");
                     try self.w.writeAll(try self.plainBitName(l));
+                    if (self.facts.symbols.items[l].assoc_of != null) try self.w.writeAll(".yes");
                 }
                 try self.w.writeAll(")");
             },
@@ -1798,27 +1818,39 @@ pub const Emitter = struct {
     fn writePlainArgs(self: *Emitter, bits: []const facts.PlainArg, arg: usize) Error!void {
         for (bits) |b| if (b.arg == arg) {
             try self.w.writeAll(", ");
-            try self.writePlainBit(b.bit);
+            try self.writePlainArg(b);
         };
     }
 
-    /// Type parameter `sym`'s witnesses, which a body may not call
-    /// through: read by their type, so Zig finds each used and none
-    /// discarded in vain.
+    fn writePlainArg(self: *Emitter, b: facts.PlainArg) Error!void {
+        if (b.of != null) {
+            try self.writePlainType(b.of);
+            try self.w.writeAll("{ .yes = ");
+        }
+        try self.writePlainBit(b.bit);
+        if (b.of != null) try self.w.writeAll(" }");
+    }
+
+    /// What is handed on for type parameter `sym`, which a body may not
+    /// name: each witness is checked to be of the type and of the API it is
+    /// taken for (`rig.isTable`), and each bit is read by its type, so Zig
+    /// finds each used and none discarded in vain.
     fn discardWitnesses(self: *Emitter, sym: SymbolId, depth: u32) Error!void {
-        for (self.facts.symbols.items[sym].user_apis) |api| {
-            try self.writeIndent(depth);
-            try self.w.print("_ = @TypeOf({s});\n", .{try self.witnessParamName(sym, api)});
-        }
-        const bits = try self.plainBitParams(sym);
-        for (bits) |b| {
-            try self.writeIndent(depth);
-            try self.w.writeAll("_ = @TypeOf(");
-            try self.w.writeAll(try self.plainBitName(b));
-            try self.w.writeAll(");\n");
-        }
+        var bits: usize = 0;
+        for (try self.handedFor(sym)) |h| switch (h) {
+            .table => |api| {
+                try self.writeIndent(depth);
+                try self.writeTableCheck(sym, api, try self.witnessParamName(sym, api));
+                try self.w.writeAll("\n");
+            },
+            .plain => |b| {
+                bits += 1;
+                try self.writeIndent(depth);
+                try self.w.print("_ = @TypeOf({s});\n", .{try self.plainBitName(b)});
+            },
+        };
         // A body may read only the bit of a parameter it tests.
-        if (bits.len > 0) {
+        if (bits > 0) {
             try self.writeIndent(depth);
             try self.w.writeAll("_ = @TypeOf(");
             try self.writeTypeParam(sym);
@@ -1826,25 +1858,32 @@ pub const Emitter = struct {
         }
     }
 
-    /// The witness parameters of the method named at `name_node` when it
-    /// is declared under bounds on its type's parameters
-    /// (`Field.owner_bounds`): `W_T_Shape` for each API of a program's own
-    /// they name, in order; then its bits (`facts.ownerBitParams`).
-    fn ownerWitnessParams(self: *Emitter, name_node: Sexp) Error![]const OwnerParam {
+    /// `comptime rig.isTable(T, W_T_Shape, .@"Shape");`: the witness `name`
+    /// taken for type parameter `sym` and `api` is of both, or the build
+    /// stops (`rig.isTable`).
+    fn writeTableCheck(self: *Emitter, sym: SymbolId, api: facts.ApiRef, name: []const u8) Error!void {
+        try self.w.writeAll("comptime " ++ rt(.isTable) ++ "(");
+        try self.writeTypeParam(sym);
+        try self.w.print(", {s}, ", .{name});
+        try self.writeApiTag(api);
+        try self.w.writeAll(");");
+    }
+
+    /// API `api` as the emitted Zig tells it from every other, by its module
+    /// and name: `.@"lib.Shape"`.
+    fn writeApiTag(self: *Emitter, api: facts.ApiRef) Error!void {
+        try self.w.print(".{f}", .{exactIdent(try self.facts.layout(.apiTag, .{ self.arena.allocator(), api }))});
+    }
+
+    /// The parameters of its own that the method named at `name_node` has,
+    /// declared under bounds on its type's (`Field.owner_bounds`).
+    fn ownParams(self: *Emitter, name_node: Sexp) []const SymbolId {
         const nom = self.nominal orelse return &.{};
         if (name_node != .src or nom.sym == facts.symbol_invalid) return &.{};
-        const sym = self.facts.symbols.items[nom.sym];
-        const field = for (sym.fields orelse return &.{}) |f| {
-            if (f.is_method and f.decl_pos == name_node.src.pos) break f;
-        } else return &.{};
-        const own = field.own_params;
-        var out: std.ArrayList(OwnerParam) = .empty;
-        for (field.owner_bounds) |b| {
-            if (b.param >= own.len) return self.unsupported(name_node, "a bound on a parameter its type does not have");
-            for (b.user_apis) |api| try out.append(self.arena.allocator(), .{ .name = try self.witnessParamName(own[b.param], api), .of = "type" });
+        for (self.facts.symbols.items[nom.sym].fields orelse return &.{}) |f| {
+            if (f.is_method and f.decl_pos == name_node.src.pos) return f.own_params;
         }
-        for (try self.facts.layout(.ownerBitParams, .{ self.arena.allocator(), own })) |b| try out.append(self.arena.allocator(), .{ .name = try self.plainBitName(b), .of = "bool" });
-        return out.items;
+        return &.{};
     }
 
     /// `W_T_Shape`: type parameter `sym`'s witness for `api`.
@@ -1940,6 +1979,18 @@ pub const Emitter = struct {
             try self.w.writeAll("    return struct {\n");
         } else try self.w.print("pub const {s} = struct {{\n", .{name});
         const depth: u32 = if (params.len > 0) 2 else 1;
+        // Which APIs it is a table of, and whose (`rig.isTable`).
+        try self.writeIndent(depth);
+        try self.w.writeAll("pub const " ++ runtime_names.decl(.table_for) ++ " = ");
+        try self.emitTypeTy(conf.ty);
+        try self.w.writeAll(";\n");
+        try self.writeIndent(depth);
+        try self.w.writeAll("pub const " ++ runtime_names.decl(.table_of) ++ " = .{");
+        for (try self.facts.layout(.reachedApis, .{ a, &.{conf.api} }), 0..) |api, i| {
+            try self.w.writeAll(if (i == 0) " " else ", ");
+            try self.writeApiTag(api);
+        }
+        try self.w.writeAll(" };\n");
         // What it gives each associated type, which a body bounded by the
         // API names through the witness (`W_S_Source.@"Source.Item"`), by
         // the API that declares it: two it builds on may each declare one
@@ -1989,11 +2040,7 @@ pub const Emitter = struct {
                     for (params, 0..) |p, i| {
                         if (i > 0) try self.w.writeAll(", ");
                         try self.w.print("{f}", .{ident(self.facts.symbols.items[p].name)});
-                        for (self.facts.symbols.items[p].user_apis) |api| try self.w.print(", {s}", .{try self.witnessParamName(p, api)});
-                        for (try self.plainBitParams(p)) |b| {
-                            try self.w.writeAll(", ");
-                            try self.w.writeAll(try self.plainBitName(b));
-                        }
+                        for (try self.handedFor(p)) |h| try self.w.print(", {s}", .{try self.handedName(p, h)});
                     }
                     try self.w.writeAll(")");
                 }
@@ -2009,7 +2056,12 @@ pub const Emitter = struct {
                 const api_sym = self.facts.layout(.apiSymbol, api) orelse return self.unsupported(.nil, "a default of an unknown API");
                 try self.w.print("__rig_defaults_{s}(", .{api_sym.name});
                 try self.emitTypeTy(conf.ty);
-                try self.w.writeAll(", @This()");
+                const tables = self.facts.defaultTables(index, api);
+                if (tables.len == 0) return self.unsupported(.nil, "a default whose type does not provide its API");
+                for (tables) |t| {
+                    try self.w.writeAll(", ");
+                    try self.writeWitness(t.witness);
+                }
                 try self.writePlainArgs(self.facts.defaultBits(index, api), 0);
                 try self.w.print(").{f};\n", .{ident(m.name)});
             },
@@ -2033,11 +2085,16 @@ pub const Emitter = struct {
 
     /// Method `name` of a witness, where a call through the API passes
     /// other bits than it takes (`sema.Unanswered`): an error of the
-    /// build, which Zig gives only where it compiles such a call.
+    /// build, which Zig gives only where it compiles such a call. Where
+    /// the API builds on two that ask apart, the method can't mend it.
     fn writeUnanswered(self: *Emitter, name: []const u8, u: facts.Unanswered, added: bool, depth: u32) Error!void {
         const api = (self.facts.layout(.apiSymbol, u.api) orelse return self.unsupported(.nil, "a method of an unknown API")).name;
         const place = try self.shownPos(u.pos);
-        const why = if (!u.asks)
+        const why = if (u.apart) |ref| apart: {
+            const other = (self.facts.layout(.apiSymbol, ref) orelse return self.unsupported(.nil, "a method of an unknown API")).name;
+            const by = (self.facts.layout(.apiSymbol, u.by) orelse return self.unsupported(.nil, "a method of an unknown API")).name;
+            break :apart try self.fmt("{s}: `{s}.{s}` asks `$plain({s})` and `{s}.{s}` does not, and `{s}` builds on both, so no method `{s}` serves both; ask the same in `{s}.{s}` and `{s}.{s}`, or, where calls go through only one of the two, name `{s} + {s}` in place of `{s}`", .{ place, api, name, u.param, other, name, by, name, api, name, other, name, api, other, by });
+        } else if (!u.asks)
             try self.fmt("{s}: `{s}.{s}` asks `$plain({s})`, and this `{s}` does not, so a call through `{s}` passes an answer it does not take; ask it here too, `_ = $plain({s})`", .{ place, api, name, u.param, name, api, u.param })
         else
             try self.fmt("{s}: `{s}` asks `$plain({s})`, itself or in what it calls, and a call through `{s}` does not pass the answer, since `{s}.{s}` does not ask; {s}", .{ place, name, u.param, api, api, name, if (added) "ask it in a generic function of its own, not in this method" else try self.fmt("call it by name, `x.{s}(...)`, or ask it in a generic function of its own", .{name}) });
@@ -2212,15 +2269,17 @@ pub const Emitter = struct {
     /// classify the type being emitted, which the runtime's mirrors read
     /// (`rig.Repr`): whether it drops (`sema.typeHasDropGlue`), whether a
     /// read view copies it (`sema.viewByValue`), whether a table of it is
-    /// reserved as zeros (`sema.tableFill`, `rig.Table`), and whether it is
-    /// word-sized (`sema.wordBits`). A generic type's instances differ in
-    /// the first two, which it leaves to the runtime.
+    /// reserved as zeros (`sema.tableFill`, `rig.Table`), whether it is
+    /// word-sized (`sema.wordBits`), and whether it is an enum of one word
+    /// (`sema.isWordEnum`). A generic type's instances differ in the first
+    /// two, which it leaves to the runtime.
     fn emitRepr(self: *Emitter, depth: u32) Error!void {
         const sym = self.nominal.?.sym;
         const ty: ?TypeId = if (self.facts.symbols.items[sym].type_params == null) self.facts.types.find(.{ .nominal = self.facts.refOf(sym) }) else null;
         const zeros = self.facts.layout(.declFill, sym) == .zeros;
         const word = self.facts.layout(.wordBitsOfSym, sym) != null;
-        if (ty == null and !zeros and !word) return;
+        const one_word = self.facts.layout(.isWordEnum, sym);
+        if (ty == null and !zeros and !word and !one_word) return;
         try self.writeIndent(depth);
         try self.w.writeAll("pub const " ++ runtime_names.decl(.repr) ++ ": " ++ rt(.Repr) ++ " = .{");
         var sep: []const u8 = " ";
@@ -2232,7 +2291,11 @@ pub const Emitter = struct {
             try self.w.print("{s}.zeros = true", .{sep});
             sep = ", ";
         }
-        if (word) try self.w.print("{s}.word_sized = true", .{sep});
+        if (word) {
+            try self.w.print("{s}.word_sized = true", .{sep});
+            sep = ", ";
+        }
+        if (one_word) try self.w.print("{s}.one_word = true", .{sep});
         try self.w.writeAll(" };\n");
     }
 
@@ -2518,17 +2581,17 @@ pub const Emitter = struct {
         try self.bindParams(params, inlined);
         const ps = params.items();
         const recv: usize = @intFromBool(self.nominal != null and !self.facts.isBuiltinOwner(self.nominal.?.sym) and ps.len > 0 and self.isSelfParam(ps[0]));
-        // A method under bounds on its type's parameters takes a witness
-        // for each that names an API of a program's own, after self.
-        self.fun.owner_witnesses = try self.ownerWitnessParams(name_node);
+        // A method under bounds on its type's parameters takes what they
+        // add to what its type takes, after self.
+        self.fun.own_params = self.ownParams(name_node);
         var n: usize = 0;
         // The arguments a cut function passes on to the unit that owns it.
         var args: std.Io.Writer.Allocating = .init(self.arena.allocator());
         for ([_][]const Sexp{ ps[0..recv], tparams.items(), ps[recv..] }, 0..) |group, g| {
-            if (g == 1) for (self.fun.owner_witnesses) |w| {
+            if (g == 1) for (self.fun.own_params) |p| for (try self.handedFor(p)) |h| {
                 if (n > 0) try self.w.writeAll(", ");
                 n += 1;
-                try self.w.print("comptime {s}: {s}", .{ w.name, w.of });
+                try self.writeHandedParam(p, h);
             };
             for (group) |p| {
                 if (n > 0) try self.w.writeAll(", ");
@@ -2701,9 +2764,9 @@ pub const Emitter = struct {
             const local = self.localOf(facts.syntax.paramNameNode(p) orelse continue) orelse continue;
             try self.discardWitnesses(local.sym, self.indent);
         }
-        const owner_ws = self.fun.owner_witnesses;
-        self.fun.owner_witnesses = &.{};
-        for (owner_ws) |w| try self.line("_ = @TypeOf({s});", .{w.name});
+        const own_params = self.fun.own_params;
+        self.fun.own_params = &.{};
+        for (own_params) |p| try self.discardWitnesses(p, self.indent);
         // A closure its callee calls at most once marks its environment
         // called: the call owns what the environment held, which the
         // environment drops only when it was never called.
@@ -2714,6 +2777,16 @@ pub const Emitter = struct {
         const once_caps = self.fun.once_caps;
         self.fun.once_caps = &.{};
         for (once_caps) |sym| try self.bindParamLocal(self.localBySym(sym) orelse continue);
+    }
+
+    /// Whether `sym` is a type parameter that the top of the body names,
+    /// used or not, in its `askedLine` or the check of a table handed on for
+    /// it (`discardWitnesses`): Zig refuses a discard of what is used.
+    fn namedAtTop(self: *Emitter, sym: SymbolId) Error!bool {
+        if (self.facts.symbols.items[sym].kind != .generic_param) return false;
+        if (self.fun.asked.len > 0) return true;
+        for (try self.handedFor(sym)) |h| if (h == .table) return true;
+        return false;
     }
 
     /// A parameter's local, or a capture a closure called once takes,
@@ -2742,7 +2815,7 @@ pub const Emitter = struct {
             try self.writeIndent(self.indent);
             try self.emitGuard(local);
             try self.w.writeAll("\n");
-        } else if (!self.facts.layout(.isUsed, local.sym) and !std.mem.eql(u8, local.zig_name, "_") and !(self.fun.cut_reads and local.param_name.len == 0)) {
+        } else if (!self.facts.layout(.isUsed, local.sym) and !std.mem.eql(u8, local.zig_name, "_") and !(self.fun.cut_reads and local.param_name.len == 0) and !try self.namedAtTop(local.sym)) {
             // Zig discards no error by value, so an error, or a value
             // whose type an instance gives (which may be one), is
             // discarded by address.
@@ -7792,6 +7865,25 @@ pub const Emitter = struct {
         };
     }
 
+    /// The type parameter whose value the branch `e` gives, each of its
+    /// parts literals; null for any other. (No branch gives a literal
+    /// beside a `T`, so its first leaf tells.)
+    fn literalBranchTy(self: *Emitter, e: Sexp) ?TypeId {
+        const t = self.typeOf(e) orelse return null;
+        if (self.facts.types.get(t) != .type_var) return null;
+        var leaf = e;
+        while (true) leaf = switch (leaf.kind() orelse break) {
+            .@"if", .match, .block => blk: {
+                var parts = facts.syntax.valueParts(leaf);
+                break :blk (parts.next() orelse return null).node;
+            },
+            .neg => ir.Neg.operand(leaf),
+            .@"+", .@"-", .@"*", .@"/", .@"%", .@"+%", .@"-%", .@"*%", .@"+|", .@"-|", .@"&", .@"|", .@"^", .@"<<", .@"<<%", .@">>" => ir.get(leaf, .left),
+            else => return null,
+        };
+        return if (leaf == .src and isNumberText(self.srcText(leaf))) t else null;
+    }
+
     fn hasPayloadVariants(self: *Emitter, ty: TypeId) bool {
         const decl = self.facts.nominalDecl(ty) orelse return false;
         for (decl.symbol().fields orelse return false) |f| {
@@ -8228,14 +8320,77 @@ pub const Emitter = struct {
         try self.emitBare(inner);
     }
 
+    /// The value of constant arithmetic `e` on integer literals, where a
+    /// part of it is not surely a value of every integer type that holds
+    /// the whole (`300 - 250`, `3 - 5 + 7`); null for any other.
+    fn passesItsType(self: *Emitter, e: Sexp) ?Wide {
+        const v = self.facts.constIntOf(e) orelse return null;
+        for (rig.children(e)) |c| if (c != .nil) {
+            const part = self.facts.constIntOf(c) orelse return null;
+            if (part < 0 or part > std.math.maxInt(i8) or self.passesItsType(c) != null) return v;
+        };
+        return null;
+    }
+
+    /// Constant arithmetic `e`, of value `v`, as type parameter `ty`'s: an
+    /// integer type is given the value, as a concrete one is, and a float
+    /// type computes it, each operation rounded.
+    fn emitConstantOf(self: *Emitter, ty: TypeId, e: Sexp, v: Wide) Error!void {
+        try self.w.writeAll("(if (@typeInfo(");
+        try self.emitTypeTy(ty);
+        try self.w.writeAll(") == .float) ");
+        try self.emitRounded(ty, e);
+        try self.w.writeAll(" else ");
+        try self.writeAsOpen(ty);
+        try self.w.print("{d}))", .{v});
+    }
+
+    /// A constant that wraps, as type parameter `ty`'s: the value its integer
+    /// type gives. An instance whose type gives none was refused
+    /// (`Requirement.constant`); one that was not stops the build.
+    fn emitEach(self: *Emitter, ty: TypeId, each: facts.IntEach) Error!void {
+        try self.writeAsOpen(ty);
+        try self.w.writeAll("switch (");
+        try self.emitTypeTy(ty);
+        try self.w.writeAll(") {");
+        for (facts.int_each, each) |info, v| if (v) |x| try self.w.print(" {s}{d} => {d},", .{ if (info.signed) "i" else "u", info.width(), x });
+        try self.w.writeAll(" else => @compileError(\"internal error: a constant that this type does not hold; please report it\") })");
+    }
+
+    /// Constant arithmetic `e` computed in float type `ty`. (One with
+    /// another operator is an integer's: `Requirement.whole_division`,
+    /// `.integer`.)
+    fn emitRounded(self: *Emitter, ty: TypeId, e: Sexp) Error!void {
+        if (e == .src) return self.writeTypedNumber(ty, self.srcText(e));
+        switch (e.kind().?) {
+            .neg => {
+                try self.w.writeAll("-");
+                try self.emitRounded(ty, ir.Neg.operand(e));
+            },
+            .@"+", .@"-", .@"*" => {
+                try self.w.writeAll("(");
+                try self.emitRounded(ty, ir.get(e, .left));
+                try self.w.print(" {s} ", .{@tagName(e.kind().?)});
+                try self.emitRounded(ty, ir.get(e, .right));
+                try self.w.writeAll(")");
+            },
+            else => {
+                try self.writeAsOpen(ty);
+                try self.w.print("{d})", .{self.facts.constIntOf(e) orelse return self.unsupported(e, "a constant of a type parameter")});
+            },
+        }
+    }
+
     fn emitList(self: *Emitter, sexp: Sexp, tail: bool, bare: bool, literal_ty: ?TypeId) Error!void {
         const head = sexp.kind().?;
         const saved_rt = self.rt_names;
         defer self.rt_names = saved_rt;
+        if (self.facts.eachConstantOf(sexp)) |each| return self.emitEach(self.typeOf(sexp).?, each.*);
         switch (head) {
             // Literal operands of float or type-parameter arithmetic take
             // its type.
             .@"+", .@"-", .@"*", .@"/", .@"%", .neg => if (literal_ty orelse self.literalTypeOf(sexp)) |f| {
+                if (self.facts.types.get(f) == .type_var) if (self.passesItsType(sexp)) |v| return self.emitConstantOf(f, sexp, v);
                 self.literal_ty = f;
             },
             else => {},
@@ -8574,7 +8729,7 @@ pub const Emitter = struct {
             .@"if", .match => {
                 // Literal branches under a run-time condition need the
                 // result's type spelled out.
-                const num = self.numericValueTy(sexp);
+                const num = self.numericValueTy(sexp) orelse self.literalBranchTy(sexp);
                 if (num) |t| {
                     try self.writeAsOpen(t);
                 } else if (!bare and head == .@"if") try self.w.writeAll("(");
@@ -11419,7 +11574,7 @@ pub const Emitter = struct {
             sep = true;
             switch (slot) {
                 .witness => |w| try self.writeWitness(w),
-                .bit => |b| try self.writePlainBit(b),
+                .plain => |b| try self.writePlainArg(b),
                 .ct => try self.emitCtArgs(self.facts.node(.genericCallOf, call), self.facts.node(.ctArgsOf, call)),
                 .arg => |ai| try self.emitArg(args[ai], rec.params[ai]),
                 .default => |d| try self.emitDefault(self.facts.moduleWithSource(d.value.source) orelse return self.unsupported(call, "this default argument"), d.value.expr, d.param, false),
@@ -13143,7 +13298,7 @@ pub const Emitter = struct {
         // the bound that declares it (`W_S_Source.@"Source.Item"`), or, for an
         // iterator's item, by what its `next` gives (`rig.IterItem(I)`).
         if (self.facts.symbols.items[sym].assoc_of) |of| switch (of.api) {
-            .user => |u| return self.w.print("{s}.{f}", .{ try self.witnessParamName(of.base, u.via), ident(try self.facts.layout(.apiMember, .{ self.arena.allocator(), u.api, of.name })) }),
+            .user => |u| return self.w.print("{s}.{f}", .{ try self.witnessParamName(of.base, u.api), ident(try self.facts.layout(.apiMember, .{ self.arena.allocator(), u.api, of.name })) }),
             .iter => {
                 try self.w.writeAll(rt(.IterItem) ++ "(");
                 try self.writeTypeParam(of.base);

@@ -1678,6 +1678,500 @@ fail "task fallible lost", "the task `u` can fail, and it is dropped where its s
   u = half(3)&
   print(>t catch -1)
 
+fail "task fallible lost in a generic body", "`eat[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped where its scope ends without being waited for, so its error would be lost: wait for it before the call, and pass what it gives", "`eat[Tasks[Int!]]` breaks a rule in the generic body, where `T = Tasks[Int!]` is a set of tasks that can fail", "`two[Task[Int!]]` breaks a rule", "`pick[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped", errors: 4
+  error Parity
+    odd
+
+  fun half(x: Int) -> Int!
+    return Parity.odd if x % 2 == 1
+    x / 2
+
+  sub eat[T](x: T)
+    print("eaten")
+
+  sub two[U](x: U)
+    y = <x
+    print("two")
+
+  # On one path only.
+  fun pick[T](x: T, c: Bool) -> T?
+    y = <x
+    return <y if c
+    none
+
+  sub main()
+    eat(half(3)&)
+    ts: Tasks[Int!] = Tasks()
+    !ts.add(half(3)&)
+    eat(<ts)
+    two(half(3)&)
+    print((pick(half(3)&, false) == none))
+
+fail "task fallible lost in a generic type's method and an API's default", "`P.eat` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail", "`Q[Task[Int!]].put` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped", errors: 2
+  error Parity
+    odd
+
+  fun half(x: Int) -> Int!
+    return Parity.odd if x % 2 == 1
+    x / 2
+
+  api Eats
+    sub eat[T](?@, x: T)
+      print("eaten")
+
+  obj P: Eats
+    n: Int
+
+  obj Q[T]
+    n: Int
+
+    sub put(?@, x: T)
+      print(@n)
+
+  sub main()
+    p = P(n: 1)
+    p.eat(half(3)&)
+    q = Q[Task[Int!]](n: 1)
+    q.put(half(3)&)
+
+test "task in a generic body read where it stands", '''
+  in a list 1
+  in a list, for a view 1
+  in a field
+  in a variant
+  in a map
+  waited for 2 2
+  waited for 2 2
+  waited for 2
+'''
+  # A name for an element, a field, or a payload that something else owns
+  # loses nothing where its scope ends: the list, the object, the enum, or
+  # the map still holds the task.
+
+  fun half(x: Int) -> Int!
+    x / 2
+
+  obj Two[A]
+    a: A
+    o: A?
+
+  enum Slot[A]
+    full(x: A)
+    empty
+
+  sub each[T](xs: ?List[T])
+    for x in xs
+      _ = ?x
+      print("in a list", xs.len)
+    for x in ?xs
+      _ = ?x
+      print("in a list, for a view", xs.len)
+
+  sub field[T](p: ?Two[T])
+    if p.o as x
+      _ = ?x
+      print("in a field")
+
+  sub payload[T](s: ?Slot[T])
+    match s
+      .full(x) =>
+        _ = ?x
+        print("in a variant")
+      .empty => print("empty")
+
+  sub values[T](m: ?Map[Int, T])
+    for _, x in m
+      _ = ?x
+      print("in a map")
+
+  sub main()
+    xs = List[Task[Int!]]()
+    !xs.push(half(4)&)
+    each(?xs)
+    p = Two[Task[Int!]](a: half(4)&, o: half(4)&)
+    field(?p)
+    s = Slot[Task[Int!]].full(half(4)&)
+    payload(?s)
+    m: Map[Int, Task[Int!]] = Map()
+    !m.put(1, half(4)&)
+    values(?m)
+    if !xs.pop() as t
+      if !m.remove(1) as u
+        print("waited for", >t catch 0, >u catch 0)
+    if <p.o as t
+      a = <p.a
+      print("waited for", >t catch 0, >a catch 0)
+    match <s
+      .full(t) => print("waited for", >t catch 0)
+      .empty => print("empty")
+
+fail "task fallible lost by a name that owns it", "`taken[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped", "`field[Task[Int!]]` breaks a rule", "`payload[Task[Int!]]` breaks a rule", "`popped[Task[Int!]]` breaks a rule", errors: 4
+  # The same four, each taking what it names.
+
+  fun half(x: Int) -> Int!
+    x / 2
+
+  obj Two[A]
+    a: A
+    o: A?
+
+  enum Slot[A]
+    full(x: A)
+    empty
+
+  sub taken[T](xs: List[T])
+    for x in <xs
+      _ = ?x
+
+  sub field[T](p: !Two[T])
+    if <p.o as x
+      _ = ?x
+
+  sub payload[T](s: Slot[T])
+    match <s
+      .full(x) =>
+        _ = ?x
+      .empty => print("empty")
+
+  sub popped[T](xs: !List[T])
+    if !xs.pop() as x
+      _ = ?x
+
+  sub main()
+    xs = List[Task[Int!]]()
+    !xs.push(half(4)&)
+    popped(!xs)
+    taken(<xs)
+    p = Two[Task[Int!]](a: half(4)&, o: half(4)&)
+    field(!p)
+    payload(Slot[Task[Int!]].full(half(4)&))
+
+test "task in a generic body that loses no error", '''
+  eaten
+  thrown away
+  eaten
+  kept 2
+  other
+  popped 2
+'''
+  error Parity
+    odd
+
+  fun half(x: Int) -> Int!
+    return Parity.odd if x % 2 == 1
+    x / 2
+
+  fun inc(x: Int) -> Int
+    x + 1
+
+  sub eat[T](x: T)
+    print("eaten")
+
+  sub discard[T](x: T)
+    _ = <x
+    print("thrown away")
+
+  fun same[T](x: T) -> T
+    <x
+
+  # An instance at a task does not compile the first branch.
+  sub plain[T](x: T)
+    if $plain(T)
+      y = <x
+      print("plain")
+    else
+      _ = <x
+      print("other")
+
+  # Only a call of `skip` loses an error.
+  obj Stack[T]
+    xs: List[T] = List()
+
+    sub push(!@, x: T)
+      !@xs.push(<x)
+
+    fun pop(!@) -> T?
+      !@xs.pop()
+
+    sub skip(!@)
+      if !@xs.pop() as x
+        print("skipped")
+
+  sub main()
+    # A task that cannot fail loses nothing, and `_ =` throws one away.
+    eat(inc(1)&)
+    discard(half(3)&)
+    eat(String("s"))
+    t = same(half(4)&)
+    print("kept", >t catch 0)
+    plain(half(3)&)
+    s: Stack[Task[Int!]] = Stack()
+    !s.push(half(4)&)
+    if !s.pop() as p
+      print("popped", >p catch 0)
+
+fail "task fallible lost in a method Rig calls by itself", "`Ea[Task[Int!]].eq` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped where its scope ends without being waited for, so its error would be lost. Rig calls `eq` by itself, so it is checked where the type is made, used or not: throw it away with `<y` where that scope ends, or wait for the task first, and make the type of what it gives", "`Oa[Task[Int!]].order` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped where its scope ends without being waited for, so its error would be lost. Rig calls `order` by itself, so it is checked where the type is made, used or not: throw it away with `<y` where that scope ends, or wait for the task first, and make the type of what it gives", "`Ha[Task[Int!]].hash_into` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped where its scope ends without being waited for, so its error would be lost. Rig calls `hash_into` by itself, so it is checked where the type is made, used or not: throw it away with `<y` where that scope ends, or wait for the task first, and make the type of what it gives", "`Pa[Task[Int!]].print` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped where its scope ends without being waited for, so its error would be lost. Rig calls `print` by itself, so it is checked where the type is made, used or not: throw it away with `<y` where that scope ends, or wait for the task first, and make the type of what it gives", errors: 4
+  # Each is checked where its type is made, though nothing here compares,
+  # orders, hashes, or prints one.
+
+  obj Ea[T]: Eq
+    n: Int
+    l: List[T]
+
+    fun eq(?@, other: ?Ea[T]) -> Bool
+      z = List[T]()
+      while !z.pop() as y
+        _ = ?y
+      @n == other.n
+
+  obj Oa[T]: Eq + Ord
+    n: Int
+    l: List[T]
+
+    fun order(?@, other: ?Oa[T]) -> Order
+      z = List[T]()
+      while !z.pop() as y
+        _ = ?y
+      @n.order(other.n)
+
+    fun eq(?@, other: ?Oa[T]) -> Bool
+      @n == other.n
+
+  obj Ha[T]: Eq + Hash
+    n: Int
+    l: List[T]
+
+    sub hash_into(?@, h: !Hasher)
+      z = List[T]()
+      while !z.pop() as y
+        _ = ?y
+      !h.add(@n)
+
+    fun eq(?@, other: ?Ha[T]) -> Bool
+      @n == other.n
+
+  obj Pa[T]: Print
+    n: Int
+    l: List[T]
+
+    sub print(?@, out: !Printer)
+      z = List[T]()
+      while !z.pop() as y
+        _ = ?y
+      !out.value(@n)
+
+  sub main()
+    e = Ea[Task[Int!]](n: 1, l: List())
+    o = Oa[Task[Int!]](n: 2, l: List())
+    h = Ha[Task[Int!]](n: 3, l: List())
+    p = Pa[Task[Int!]](n: 4, l: List())
+    print(e.n + o.n + h.n + p.n)
+
+fail "task fallible lost in a method Rig calls by itself, read by a `defer`", "Rig calls `eq` by itself, so it is checked where the type is made, used or not: wait for the task first, and make the type of what it gives", errors: 1
+  # `<y` before the `defer` runs is refused, so the message leaves it out.
+
+  obj Ea[T]: Eq
+    n: Int
+
+    fun eq(?@, other: ?Ea[T]) -> Bool
+      z = List[T]()
+      while !z.pop() as y
+        defer
+          _ = ?y
+        print("later")
+      @n == other.n
+
+  sub main()
+    e = Ea[Task[Int!]](n: 1)
+    print(e.n)
+
+test "task in a method Rig calls by itself, thrown away", '''
+  true true true 4
+  true true true 4
+'''
+  # The twins of the four: `<y` drops the task at once, and so does
+  # `_ = <y`; a task that cannot fail loses nothing.
+
+  obj Ea[T]: Eq
+    n: Int
+    l: List[T]
+
+    fun eq(?@, other: ?Ea[T]) -> Bool
+      z = List[T]()
+      while !z.pop() as y
+        <y
+      @n == other.n
+
+  obj Oa[T]: Eq + Ord
+    n: Int
+    l: List[T]
+
+    fun order(?@, other: ?Oa[T]) -> Order
+      z = List[T]()
+      while !z.pop() as y
+        <y
+      @n.order(other.n)
+
+    fun eq(?@, other: ?Oa[T]) -> Bool
+      @n == other.n
+
+  obj Ha[T]: Eq + Hash
+    n: Int
+    l: List[T]
+
+    sub hash_into(?@, h: !Hasher)
+      z = List[T]()
+      while !z.pop() as y
+        <y
+      !h.add(@n)
+
+    fun eq(?@, other: ?Ha[T]) -> Bool
+      @n == other.n
+
+  obj Pa[T]: Print
+    n: Int
+    l: List[T]
+
+    sub print(?@, out: !Printer)
+      z = List[T]()
+      while !z.pop() as y
+        <y
+      !out.value(@n)
+
+  obj Eb[T]: Eq
+    n: Int
+
+    fun eq(?@, other: ?Eb[T]) -> Bool
+      z = List[T]()
+      while !z.pop() as y
+        _ = <y
+      @n == other.n
+
+  obj Ec[T]: Eq
+    n: Int
+
+    fun eq(?@, other: ?Ec[T]) -> Bool
+      z = List[T]()
+      while !z.pop() as y
+        _ = ?y
+      @n == other.n
+
+  sub all[A](e: Ea[A], o: Oa[A], h: Ha[A], p: Pa[A])
+    print(e == e, o.order(?o) == .equal, h.hash() == h.hash(), p)
+
+  sub main()
+    all(Ea[Task[Int!]](n: 1, l: List()), Oa[Task[Int!]](n: 2, l: List()), Ha[Task[Int!]](n: 3, l: List()), Pa[Task[Int!]](n: 4, l: List()))
+    all(Ea[Int](n: 1, l: List()), Oa[Int](n: 2, l: List()), Ha[Int](n: 3, l: List()), Pa[Int](n: 4, l: List()))
+    b = Eb[Task[Int!]](n: 1)
+    c = Ec[Task[Int]](n: 1)
+    _ = b == b
+    _ = c == c
+
+test "task in a method Rig calls by itself, waited for", "true"
+  # A `T` cannot be waited for; a `Task[T!]` can.
+
+  obj Ea[T: Copy]: Eq
+    n: Int
+
+    fun eq(?@, other: ?Ea[T]) -> Bool
+      z = List[Task[T!]]()
+      while !z.pop() as y
+        _ = >y catch return false
+      @n == other.n
+
+  sub main()
+    e = Ea[Int](n: 1)
+    print(e == e)
+
+fail "task fallible lost in `next`", "`Up[Task[Int!]].next` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped", errors: 1
+  # `next` is checked where something iterates.
+
+  obj Up[T]
+    n: Int
+
+    fun next(!@) -> Int?
+      z = List[T]()
+      while !z.pop() as y
+        _ = ?y
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  sub main()
+    k = Up[Task[Int!]](n: 2)
+    for x in !k
+      print(x)
+
+test "task in a `next` that nothing calls, and in one that throws it away", '''
+  2
+  1
+  0
+'''
+  obj Up[T]
+    n: Int
+
+    fun next(!@) -> Int?
+      z = List[T]()
+      while !z.pop() as y
+        _ = ?y
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Down[T]
+    n: Int
+
+    fun next(!@) -> Int?
+      z = List[T]()
+      while !z.pop() as y
+        <y
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  sub main()
+    k = Up[Task[Int!]](n: 2)
+    print(k.n)
+    d = Down[Task[Int!]](n: 2)
+    for x in !d
+      print(x)
+
+fail "task fallible lost in a method of an API the program declares", "`Mine[Task[Int!]].size` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped where its scope ends without being waited for, so its error would be lost: wait for it before the call, and pass what it gives", errors: 1
+  # It is checked where it is called.
+
+  api Sized
+    fun size(?@) -> Int
+
+  obj Mine[T]: Sized
+    n: Int
+
+    fun size(?@) -> Int
+      z = List[T]()
+      while !z.pop() as y
+        _ = ?y
+      @n
+
+  sub main()
+    m = Mine[Task[Int!]](n: 1)
+    print(m.size())
+
+test "task in a method of an API the program declares, that nothing calls", "1"
+  api Sized
+    fun size(?@) -> Int
+
+  obj Mine[T]: Sized
+    n: Int
+
+    fun size(?@) -> Int
+      z = List[T]()
+      while !z.pop() as y
+        _ = ?y
+      @n
+
+  sub main()
+    m = Mine[Task[Int!]](n: 1)
+    print(m.n)
+
 fail "task temporary", "a view of the temporary `make(5)` outlives its statement", errors: 1
   obj Counter
     n: Int
