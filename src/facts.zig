@@ -78,6 +78,7 @@ pub const CtHidden = sema.cteval.Hidden;
 pub const GenericCall = sema.GenericCall;
 pub const PlainBit = sema.PlainBit;
 pub const PlainArg = sema.PlainArg;
+pub const AssocOf = sema.AssocOf;
 pub const Unanswered = sema.Unanswered;
 pub const Use = sema.Use;
 pub const Header = sema.Header;

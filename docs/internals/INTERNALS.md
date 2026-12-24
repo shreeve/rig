@@ -3028,6 +3028,15 @@ each test in a body, this module's or another's (`plain_tests`,
 (`defaultBitsAgree`). A bit no one can say (`PlainBit.unknown`) is
 written as a `@compileError`, never as `false`. A program that tests no
 `$plain` takes no bit, and its Zig is unchanged.
+A call through an API passes what the API's method takes, and the type's
+method takes its own, so the two must ask the same. Associated types are
+matched by the API that declares each and its name (`AssocOf.same`), by
+whatever path a bound reaches it, and a parameter's stand in one order
+(`AssocOf.before`), whichever a body names first. `unanswered` compares
+the two lists, and a difference is an error of the build. The bit of an
+associated type is no `bool` but a type of its question's,
+`rig.PlainOf(.@"Mk.Item")`, so Zig refuses the answer to one in the place
+of another.
 A call through an API of a program's own (`t.look(?k)` on a bounded
 `T`, `c.look(?k)` on a type that provides it, `Keyed.look(?c, ?k)`)
 records an `ApiCall` once (`api_call_set`): the type that provides

@@ -1343,6 +1343,18 @@ fn isShared(comptime T: type) bool {
     };
 }
 
+/// The answer to `$plain` of a type parameter's associated type,
+/// `question` by the API that declares it (`.@"Mk.Item"`), as a generic
+/// takes it (`Emitter.writePlainType`). Each question has a type of its
+/// own, so Zig refuses the answer to another in its place.
+pub fn PlainOf(comptime question: @EnumLiteral()) type {
+    return struct {
+        yes: bool,
+
+        pub const asks = question;
+    };
+}
+
 /// The compiler's classification of a type the program declares, which
 /// the emitted type carries as `__rig_repr` (`Emitter.emitRepr`): the
 /// runtime's mirrors of the compiler's classifiers (`needsDrop`,

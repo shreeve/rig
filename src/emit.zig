@@ -1739,7 +1739,8 @@ pub const Emitter = struct {
         for (try self.plainBitParams(sym)) |b| {
             try self.w.writeAll(", comptime ");
             try self.w.writeAll(try self.plainBitName(b));
-            try self.w.writeAll(": bool");
+            try self.w.writeAll(": ");
+            try self.writePlainType(self.facts.symbols.items[b].assoc_of);
         }
     }
 
@@ -1763,11 +1764,24 @@ pub const Emitter = struct {
         const s = self.facts.symbols.items[sym];
         const of = s.assoc_of orelse return self.fmt("__rig_plain_{s}", .{s.name});
         const base = self.facts.symbols.items[of.base].name;
-        const name = switch (of.api) {
-            .user => |u| try self.facts.layout(.apiMember, .{ self.arena.allocator(), u.api, of.name }),
-            .iter => try self.fmt("Iter.{s}", .{of.name}),
+        return self.fmt("{f}", .{exactIdent(try self.fmt("__rig_plain_{s}.{s}", .{ base, try self.assocMember(of) }))});
+    }
+
+    /// The type of the bit of a parameter's `$plain`, `bool`, or of its
+    /// associated type `of`: a type of its own for each declaration, so
+    /// that a call which passes the answer of another, or passes them in
+    /// another order, stops the build (`rig.PlainOf`).
+    fn writePlainType(self: *Emitter, of: ?facts.AssocOf) Error!void {
+        const assoc = of orelse return self.w.writeAll("bool");
+        try self.w.print("{s}(.{f})", .{ rt(.PlainOf), exactIdent(try self.assocMember(assoc)) });
+    }
+
+    /// An associated type by the API that declares it, `Mk.Item`.
+    fn assocMember(self: *Emitter, of: facts.AssocOf) Error![]const u8 {
+        return switch (of.api) {
+            .user => |u| self.facts.layout(.apiMember, .{ self.arena.allocator(), u.api, of.name }),
+            .iter => self.fmt("Iter.{s}", .{of.name}),
         };
-        return self.fmt("{f}", .{exactIdent(try self.fmt("__rig_plain_{s}.{s}", .{ base, name }))});
     }
 
     /// What `$plain` gives where the bits come from the generic's own:
@@ -1783,6 +1797,7 @@ pub const Emitter = struct {
                 for (ls, 0..) |l, i| {
                     if (i > 0) try self.w.writeAll(" and ");
                     try self.w.writeAll(try self.plainBitName(l));
+                    if (self.facts.symbols.items[l].assoc_of != null) try self.w.writeAll(".yes");
                 }
                 try self.w.writeAll(")");
             },
@@ -1793,7 +1808,12 @@ pub const Emitter = struct {
     fn writePlainArgs(self: *Emitter, bits: []const facts.PlainArg, arg: usize) Error!void {
         for (bits) |b| if (b.arg == arg) {
             try self.w.writeAll(", ");
+            if (b.of != null) {
+                try self.writePlainType(b.of);
+                try self.w.writeAll("{ .yes = ");
+            }
             try self.writePlainBit(b.bit);
+            if (b.of != null) try self.w.writeAll(" }");
         };
     }
 

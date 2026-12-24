@@ -1422,7 +1422,9 @@ pub const Symbol = struct {
     /// API's own `type Item`, or `S.Item` of a type parameter `S` whose
     /// bounds declare it (`assocParam`). Null for every other symbol.
     assoc_of: ?AssocOf = null,
-    /// A type parameter: the associated types made for it, each once.
+    /// A type parameter: the associated types made for it, each once, in
+    /// `AssocOf.before`'s order: a generic takes their `$plain` in it, and
+    /// a call through an API passes them in it.
     assoc: []const SymbolId = &.{},
 
     /// Whether this symbol, declared in a body, is not yet visible at
@@ -1441,6 +1443,30 @@ pub const AssocOf = struct {
     base: SymbolId,
     api: AssocApi,
     name: []const u8,
+
+    /// Whether `x` and `y`, of two parameters that stand for one, are one
+    /// declaration: its API's and its name, by whatever path a bound
+    /// reaches it.
+    pub fn same(x: AssocOf, y: AssocOf) bool {
+        return x.api.sameApi(y.api) and std.mem.eql(u8, x.name, y.name);
+    }
+
+    /// The one order a parameter's associated types stand in, whatever
+    /// body names which first: `Iter`'s, then each API's by where it is
+    /// declared.
+    fn before(x: AssocOf, y: AssocOf) bool {
+        const p: [2]u64 = switch (x.api) {
+            .iter => .{ 0, 0 },
+            .user => |u| .{ @as(u64, u.api.module_id) + 1, u.api.sym },
+        };
+        const q: [2]u64 = switch (y.api) {
+            .iter => .{ 0, 0 },
+            .user => |u| .{ @as(u64, u.api.module_id) + 1, u.api.sym },
+        };
+        if (p[0] != q[0]) return p[0] < q[0];
+        if (p[1] != q[1]) return p[1] < q[1];
+        return std.mem.lessThan(u8, x.name, y.name);
+    }
 };
 
 /// The API that declares an associated type: the built-in `Iter`, whose
@@ -4404,9 +4430,9 @@ pub const PlainBit = union(enum) {
 
 /// A bit an instance passes after its argument `arg` and the witnesses
 /// that argument gives: `$plain` of the argument, or of one of its
-/// associated types, in the order the generic declares them
+/// associated types, `of`, in the order of `Symbol.assoc`
 /// (`needsPlainBit`).
-pub const PlainArg = struct { arg: u32, bit: PlainBit };
+pub const PlainArg = struct { arg: u32, of: ?AssocOf = null, bit: PlainBit };
 
 /// `plainLeafRefs` of `ty` as the bit a generic passes on.
 pub fn plainBitOf(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!PlainBit {
@@ -4436,7 +4462,7 @@ pub fn plainArgs(ctx: *SemContext, params: []const SymbolRef, args: []const Type
             const of = home.symbols.items[assoc].assoc_of.?;
             const ty = if (containsPoison(ctx, args[i])) null else try assocType(ctx, args[i], of.api, of.name);
             // `.unknown` is a second net: `plainBitsAgree` rejects the instance.
-            try out.append(ctx.arena.allocator(), .{ .arg = @intCast(i), .bit = if (ty) |t| try plainBitOf(ctx, t) else .unknown });
+            try out.append(ctx.arena.allocator(), .{ .arg = @intCast(i), .of = of, .bit = if (ty) |t| try plainBitOf(ctx, t) else .unknown });
         }
     }
     return out.items;
@@ -4498,40 +4524,73 @@ fn unanswered(ctx: *SemContext, conf: Conformance, m: WitnessMember) std.mem.All
     if (ctx.types.get(field.ty) != .function) return null;
     const own = ctx.types.get(field.ty).function;
     const a = ctx.arena.allocator();
-    // What each parameter of the method asks: the first API's that asks
-    // otherwise than this method, or than an API before it.
-    const Asked = struct { param: []const u8, api: ApiRef, asks: bool };
-    var before: std.ArrayList([]const Asked) = .empty;
+    const mine = try asksOf(ctx, ctx, own.ct_params);
+    var before: std.ArrayList(struct { api: ApiRef, asks: []const Ask }) = .empty;
     var found: ?Unanswered = null;
     for (try apiClosure(ctx, a, conf.api)) |api| {
         const home = apiContext(ctx, api) orelse continue;
         const declared = methodNamed((apiSymbol(ctx, api) orelse continue).fields orelse continue, m.name) orelse continue;
         if (home.types.get(declared.ty) != .function) continue;
-        const theirs = home.types.get(declared.ty).function;
-        if (own.ct_params.len != theirs.ct_params.len) continue;
-        var asked: std.ArrayList(Asked) = .empty;
-        for (own.ct_params, theirs.ct_params) |mine, other| {
-            const p = typeParamOf(ctx, mine) orelse continue;
-            const q = typeParamOf(home, other) orelse continue;
-            const name = symbolAt(ctx, p).name;
-            const theirs_asks = needsPlainBitAt(home, q);
-            try asked.append(a, .{ .param = name, .api = api, .asks = theirs_asks });
-            if (found == null and needsPlainBitAt(ctx, p) != theirs_asks) found = .{ .pos = field.decl_pos, .param = name, .api = api, .asks = !theirs_asks, .by = conf.api };
-            for (symbolAt(ctx, p).assoc, 0..) |assoc, i| {
-                const given = symbolAt(home, q).assoc;
-                const given_asks = i < given.len and needsPlainBit(homeOf(home, q), given[i]);
-                const assoc_name = homeOf(ctx, p).symbols.items[assoc].name;
-                try asked.append(a, .{ .param = assoc_name, .api = api, .asks = given_asks });
-                if (found == null and needsPlainBit(homeOf(ctx, p), assoc) != given_asks) found = .{ .pos = field.decl_pos, .param = assoc_name, .api = api, .asks = !given_asks, .by = conf.api };
-            }
+        const params = home.types.get(declared.ty).function.ct_params;
+        if (own.ct_params.len != params.len) continue;
+        const theirs = try asksOf(ctx, home, params);
+        for (before.items) |x| {
+            const x_asks = askMissing(x.asks, theirs);
+            const q = x_asks orelse askMissing(theirs, x.asks) orelse continue;
+            return .{ .pos = field.decl_pos, .param = try askShown(ctx, a, own.ct_params, q), .api = if (x_asks != null) x.api else api, .asks = false, .by = conf.api, .apart = if (x_asks != null) api else x.api };
         }
-        for (before.items) |list| for (list) |x| for (asked.items) |y| {
-            if (x.asks == y.asks or !std.mem.eql(u8, x.param, y.param)) continue;
-            return .{ .pos = field.decl_pos, .param = x.param, .api = if (x.asks) x.api else y.api, .asks = false, .by = conf.api, .apart = if (x.asks) y.api else x.api };
-        };
-        try before.append(a, asked.items);
+        if (found == null) {
+            const i_ask = askMissing(mine, theirs);
+            if (i_ask orelse askMissing(theirs, mine)) |q| found = .{ .pos = field.decl_pos, .param = try askShown(ctx, a, own.ct_params, q), .api = api, .asks = i_ask != null, .by = conf.api };
+        }
+        try before.append(a, .{ .api = api, .asks = theirs });
     }
     return found;
+}
+
+/// One `$plain` a generic function takes the answer of: of its type
+/// parameter in place `param`, or of that one's associated type `of`.
+const Ask = struct {
+    param: usize,
+    of: ?AssocOf,
+
+    fn same(x: Ask, y: Ask) bool {
+        if (x.param != y.param) return false;
+        const p = x.of orelse return y.of == null;
+        return if (y.of) |q| p.same(q) else false;
+    }
+};
+
+/// What a function of module `home` asks of its type parameters `params`.
+fn asksOf(ctx: *SemContext, home: *const SemContext, params: []const TypeId) std.mem.Allocator.Error![]const Ask {
+    const a = ctx.arena.allocator();
+    var out: std.ArrayList(Ask) = .empty;
+    for (params, 0..) |ty, i| {
+        const p = typeParamOf(home, ty) orelse continue;
+        const in = homeOf(home, p);
+        if (needsPlainBit(in, p.sym)) try out.append(a, .{ .param = i, .of = null });
+        for (in.symbols.items[p.sym].assoc) |assoc| {
+            if (needsPlainBit(in, assoc)) try out.append(a, .{ .param = i, .of = in.symbols.items[assoc].assoc_of.? });
+        }
+    }
+    return out.items;
+}
+
+/// The first of `xs` that `ys` lacks.
+fn askMissing(xs: []const Ask, ys: []const Ask) ?Ask {
+    return for (xs) |x| {
+        for (ys) |y| {
+            if (x.same(y)) break;
+        } else break x;
+    } else null;
+}
+
+/// The type `q` asks of, as a method with the type parameters `params`
+/// writes it: `M`, or `M.Item`.
+fn askShown(ctx: *const SemContext, a: std.mem.Allocator, params: []const TypeId, q: Ask) std.mem.Allocator.Error![]const u8 {
+    const name = symbolAt(ctx, typeParamOf(ctx, params[q.param]).?).name;
+    const of = q.of orelse return name;
+    return a.print("{s}.{s}", .{ name, of.name });
 }
 
 fn methodNamed(fields: []const Field, name: []const u8) ?Field {
@@ -13378,7 +13437,11 @@ pub fn assocParam(ctx: *SemContext, base: SymbolId, api: AssocApi, name: []const
         .scope = scope_invalid,
         .assoc_of = .{ .base = base, .api = api, .name = name },
     });
-    ctx.symbols.items[base].assoc = try std.mem.concat(ctx.arena.allocator(), SymbolId, &.{ ctx.symbols.items[base].assoc, &.{id} });
+    const made = ctx.symbols.items[base].assoc;
+    const at = for (made, 0..) |m, i| {
+        if (ctx.symbols.items[id].assoc_of.?.before(ctx.symbols.items[m].assoc_of.?)) break i;
+    } else made.len;
+    ctx.symbols.items[base].assoc = try std.mem.concat(ctx.arena.allocator(), SymbolId, &.{ made[0..at], &.{id}, made[at..] });
     return id;
 }
 
