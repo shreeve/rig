@@ -308,8 +308,7 @@ sub main()
 
 `X.go` calls `Mk.tell`, which gives 1. The call through `A` runs `Mj`'s `tell` in its
 place: 0.7.10 prints `direct 1 through the API 2`. **The result is wrong, with no
-message,** and any program with the bounds in another order and a method of one name in
-both can meet this.
+message.** In other programs of this shape Zig stops the build, and some run right.
 
 It can also read freed memory, where the two methods give different things. Let
 `Mk.tell` give a `Static`, a text that is always there, let `Mj.tell` give a
@@ -335,9 +334,9 @@ in its place, `obj X: First + Second`: 0.7.10 then checks the method against bot
 and gives the error 0.7.11 gives.
 
 Where a type writes a method that an API declares with two bounds on one type
-parameter, write the bounds in the API's order, and where several APIs declare the method, in one
-order in all of them. Ask `$plain` in the order the API's
-own body asks, also in what the method calls.
+parameter, write the bounds in the API's order, and where several APIs declare the
+method, in one order in all of them. Ask `$plain` in the order the API's own body
+asks, also in what the method calls.
 
 ## How it was found, and what we did
 
@@ -367,8 +366,8 @@ Part 3 is in the same 17 releases: a program with three tasks went wrong in each
 three runs in every one of them, for each of the three kinds, and ran clean with a
 plain enum.
 
-Part 4 is in 0.7.10 alone: 0.7.9 and the releases before it run its program right.
-[[OPEN D: part 4 on the releases before 0.7.9]]
+Part 4 is in 0.7.10 alone. A longer program of the same kind used freed memory in
+0.7.10, and ran to its end with no harm in each of the 16 releases before it.
 
 Part 5 is in the same 17 releases as the first three: its program that reads freed
 memory does so in every one, and is right in every one with the bounds in the API's
