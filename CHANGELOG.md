@@ -26,8 +26,8 @@ the `rig` to check with).
 > freed while a task used it. And where an API builds on two others that each
 > declare a method of one name, a type's method was held against the first of the
 > two only: a call through the second could read freed memory, or free it twice.
-> Where a type writes a method that an API declares with two bounds, `go[M: Mk
-> + Mj]`, a call through the API could run the other bound's method, and give
+> Where a type writes a method that an API declares with two bounds,
+> `go[M: Mk + Mj]`, a call through the API could run the other bound's method, and give
 > a wrong result or read freed memory, or take one `$plain` answer for the
 > other and free a value twice. That last one is new in 0.7.10; the others are
 > in 0.7.10 and in releases back to 0.3.0
