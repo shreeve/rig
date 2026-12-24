@@ -81,7 +81,7 @@ sub main()!
   !c.write("ping")!
   got = String()
   while got.len < 4
-    _ = !c.read(!got, 100)!
+    break if !c.read(!got, 100)! == 0
   print(got, >t!)
 ```
 

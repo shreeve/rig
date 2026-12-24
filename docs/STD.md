@@ -1771,7 +1771,7 @@ sub main()!
   !c.write("hello")!
   got = String()
   while got.len < 5
-    _ = !c.read(!got, 100)!
+    break if !c.read(!got, 100)! == 0
   print(got)
   _ = <c
   print(>t!)
