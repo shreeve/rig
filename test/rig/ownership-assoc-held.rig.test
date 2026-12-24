@@ -3227,12 +3227,12 @@ fail "assoc that is of an argument that does not provide its API", "24:14: `Deep
   sub main()
     print("a")
 
-fail "assoc that is of an API whose own body has an error", "5:5: use of unbound name `nosuch`"
+fail "assoc that is of an API whose own body has an error", "5:5: type mismatch: expected `Item`, got `Void`"
   api Src
     type Item
 
     fun make(?@) -> Item from @
-      nosuch
+      print(@ + 1)
 
   obj Views
     s: ?String
@@ -3248,9 +3248,6 @@ fail "assoc that is of an API whose own body has an error", "5:5: use of unbound
 
   obj Text: Src
     s: String
-
-    fun make(?@) -> Views from @
-      Views(s: ?@s)
 
   sub show(d: ?Deep[Text])
     print("x")
