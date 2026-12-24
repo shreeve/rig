@@ -65,6 +65,13 @@ overwritten. The same went unseen for other things the second API says of the
 method, and some of those are unsafe too: what the method keeps, whether it
 takes its value or only reads it, and whether it runs a function once.
 
+The type of the result could differ too. Where the method gives a `?String` that
+views its own value, and the second API says `Static`, a text that is always there,
+the caller keeps the view after the value is dropped, and 0.7.10 prints freed
+memory. Where the method gives a `String` and the second API says `Int` or
+`?String`, nobody drops the text, and it leaks. A `String` used as a number does not
+build.
+
 We found it in methods with a type parameter of their own, `pick[T]`, in both APIs,
 and in methods that take a `Self`, `fun pick(?@, a: ?Self, b: ?Self)`; both are in
 every release from 0.3.0 through 0.7.10. Most other programs of this shape did not
@@ -208,7 +215,8 @@ Every release from 0.3.0 through 0.7.10, 17 of them, accepts the programs of
 parts 1 and 2, and both then use freed memory: 0.3.0, 0.4.0, 0.4.1, 0.5.0,
 0.5.1, 0.6.0, and 0.7.0 through 0.7.10. So do the other forms of the first part:
 what the method keeps, whether it takes its value or reads it, whether it runs a
-function once, and a default of the first API that serves the second. Each
+function once, and a default of the first API that serves the second. The two
+forms where the type of the result differs were run with 0.7.10 only. Each
 release's compiler was built from its tag, and the program run with `rig run`
 and the sanitizer on Linux (x86-64); 0.7.10 on macOS too. The published binaries
 were not run. Before 0.3.0 Rig had no `api`.
