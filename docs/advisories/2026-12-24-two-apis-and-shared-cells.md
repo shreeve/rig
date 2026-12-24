@@ -15,7 +15,8 @@ other program is affected.
 0.7.10 alone, which brought it in.
 **Fixed in:** 0.7.11. **Severity:** memory safety. The compiler accepts a
 program, with no `raw`, that reads memory that was freed, frees it twice, or
-changes it from two tasks at once.
+changes it from two tasks at once. Part 5 can also give a wrong result, with no
+message.
 
 ## What is wrong
 
@@ -260,58 +261,63 @@ runs it right.
 ### 5. A call through an API runs the wrong API's method
 
 `A.go` writes its bounds `Mk + Mj`, and `X.go` writes the same two as `Mj + Mk`. Both
-APIs declare a `tell`: `Mk`'s gives a `Static`, a text that is always there, and `Mj`'s
-a view of the value. In `zl.rig`:
+APIs declare a `tell`. In `zn.rig`:
 
 ```
 pub obj Z
-  pub s: String
+  pub n: Int
 ```
 
 and the program:
 
 ```
-use zl
+use zn
 
 api Mk
-  fun tell(?@) -> Static
+  fun tell(?@) -> Int
 
 api Mj
-  fun tell(?@) -> ?String from @
+  fun tell(?@) -> Int
 
 api A
-  fun go[M: Mk + Mj](?@, m: ?M) -> Static
+  fun go[M: Mk + Mj](?@, m: ?M) -> Int
 
 obj X: A
   n: Int
 
-  fun go[M: Mj + Mk](?@, m: ?M) -> Static
+  fun go[M: Mj + Mk](?@, m: ?M) -> Int
     Mk.tell(m)
 
-add zl.Z: Mk
-  fun tell(?@) -> Static
-    "static"
+add zn.Z: Mk
+  fun tell(?@) -> Int
+    1
 
-add zl.Z: Mj
-  fun tell(?@) -> ?String from @
-    ?@s
+add zn.Z: Mj
+  fun tell(?@) -> Int
+    2
 
-fun ca[N: A](n: ?N) -> Static
-  z = zl.Z(s: String("a text that lives in the heap ", 5))
+fun ca[N: A](n: ?N) -> Int
+  z = zn.Z(n: 0)
   n.go(?z)
 
 sub main()
   x = X(n: 1)
-  r = ca(?x)
-  t = String("something else in its place now ", 6)
-  print(r)
-  print(t)
+  z = zn.Z(n: 0)
+  print("direct", x.go(?z), "through the API", ca(?x))
 ```
 
-`X.go` calls `Mk.tell`, and the call through `A` runs `Mj`'s. The view it gives is taken
-for a `Static`, and `r` reads the text of `z` after `z` is dropped: 0.7.10 prints freed
-memory. With the bounds in the API's order it prints `static`. Where the two methods
-have the same type, nothing is freed too early, but the wrong one runs.
+`X.go` calls `Mk.tell`, which gives 1. The call through `A` runs `Mj`'s `tell` in its
+place: 0.7.10 prints `direct 1 through the API 2`. **The result is wrong, with no
+message,** and any program with the bounds in another order and a method of one name in
+both can meet this.
+
+It can also read freed memory, where the two methods give different things. Let
+`Mk.tell` give a `Static`, a text that is always there, let `Mj.tell` give a
+`?String from @`, a view of a `String` that `Z` holds, and let `A.go`, `X.go`, and `ca`
+give the `Static`. The call through `A` then gives the view for the `Static`, `ca` drops
+its `z` when it returns, and the caller reads the text of a value that is gone.
+
+With the bounds in the API's order, both programs are right in 0.7.10.
 
 [[OPEN C: what 0.7.11 does with it, and the message if it is an error]]
 
@@ -361,5 +367,6 @@ three runs in every one of them, for each of the three kinds, and ran clean with
 plain enum.
 
 Part 4 is in 0.7.10 alone: 0.7.9 and the releases before it run its program right.
-Part 5 reads freed memory in 0.3.0, 0.7.9, and 0.7.10.
+Part 5 gives the wrong result in 0.7.9 and 0.7.10, and reads freed memory in 0.3.0,
+0.7.9, and 0.7.10.
 [[OPEN D: parts 4 and 5 on all 17 releases]]
