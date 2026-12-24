@@ -5783,6 +5783,247 @@ test "apis one name a parameter two APIs name apart, as `_`", "1"
   sub main()
     print(X(n: 1).n)
 
+fail "apis two in one error, as named", errors: 1, "`X.f` is to meet `First`, which declares `f(?@) -> Int`, and `Second`, which declares `f(?@) -> String`; no one method meets both: rename it in one of the two, or provide them on two types"
+  # An error names two APIs by their names, wherever they are declared.
+
+  api First
+    fun f(?@) -> Int
+
+  api Second
+    fun f(?@) -> String
+
+  obj X: Second + First
+    n: Int
+
+    fun f(?@) -> Int
+      1
+
+  sub main()
+    print(1)
+
+fail "apis two in one error, turned", errors: 1, "`X.f` is to meet `First`, which declares `f(?@) -> Int`, and `Second`, which declares `f(?@) -> String`; no one method meets both: rename it in one of the two, or provide them on two types"
+
+  obj X: Second + First
+    n: Int
+
+    fun f(?@) -> Int
+      1
+
+  api Second
+    fun f(?@) -> String
+
+  api First
+    fun f(?@) -> Int
+
+  sub main()
+    print(1)
+
+fail "apis two in one error, of an addition, as named", errors: 1, "`Int.f` is to meet `First`, which declares `f(?@) -> Int`, and `Second`, which declares `f(?@) -> String`; no one method meets both: rename it in one of the two, or provide them on two types"
+
+  api First
+    fun f(?@) -> Int
+
+  api Second
+    fun f(?@) -> String
+
+  add Int: Second + First
+    fun f(?@) -> Int
+      1
+
+  sub main()
+    print(1)
+
+fail "apis two in one error, of an addition, turned", errors: 1, "`Int.f` is to meet `First`, which declares `f(?@) -> Int`, and `Second`, which declares `f(?@) -> String`; no one method meets both: rename it in one of the two, or provide them on two types"
+
+  api Second
+    fun f(?@) -> String
+
+  api First
+    fun f(?@) -> Int
+
+  add Int: Second + First
+    fun f(?@) -> Int
+      1
+
+  sub main()
+    print(1)
+
+fail "apis two in one error, a parameter's name, as named", errors: 1, "`X.f` is to meet `First`, which declares `f(?@, a: Int) -> Int`, and `Second`, which declares `f(?@, b: Int) -> Int`; only a parameter named `_` meets both"
+
+  api First
+    fun f(?@, a: Int) -> Int
+
+  api Second
+    fun f(?@, b: Int) -> Int
+
+  obj X: Second + First
+    n: Int
+
+    fun f(?@, a: Int) -> Int
+      1
+
+  sub main()
+    print(1)
+
+fail "apis two in one error, a parameter's name, turned", errors: 1, "`X.f` is to meet `First`, which declares `f(?@, a: Int) -> Int`, and `Second`, which declares `f(?@, b: Int) -> Int`; only a parameter named `_` meets both"
+
+  api Second
+    fun f(?@, b: Int) -> Int
+
+  api First
+    fun f(?@, a: Int) -> Int
+
+  obj X: Second + First
+    n: Int
+
+    fun f(?@, a: Int) -> Int
+      1
+
+  sub main()
+    print(1)
+
+fail "apis two in one error, of one name, as named", errors: 1, "`X.f` is to meet `l1.Same`, which declares `f(?@) -> Int`, and `l2.Same`, which declares `f(?@) -> String`; no one method meets both: rename it in one of the two, or provide them on two types"
+  # Two of one name go by their modules' names.
+
+  use l1
+  use l2
+
+  obj X: l2.Same + l1.Same
+    n: Int
+
+    fun f(?@) -> Int
+      1
+
+  sub main()
+    print(1)
+
+  file "l1.rig"
+    pub api Same
+      fun f(?@) -> Int
+
+  file "l2.rig"
+    pub api Same
+      fun f(?@) -> String
+
+fail "apis two in one error, of one name, turned", errors: 1, "`X.f` is to meet `l1.Same`, which declares `f(?@) -> Int`, and `l2.Same`, which declares `f(?@) -> String`; no one method meets both: rename it in one of the two, or provide them on two types"
+
+  use l2
+  use l1
+
+  obj X: l2.Same + l1.Same
+    n: Int
+
+    fun f(?@) -> Int
+      1
+
+  sub main()
+    print(1)
+
+  file "l1.rig"
+    pub api Same
+      fun f(?@) -> Int
+
+  file "l2.rig"
+    pub api Same
+      fun f(?@) -> String
+
+fail "apis two defaults given apart, as named", errors: 1, "11:1: `Int` provides `First` and `Second`, which both give `f` a default: declare `f` in `Int` to choose"
+  # The error stands at the same one of them, too, wherever they stand.
+
+  api First
+    fun f(?@) -> Int
+      1
+
+  api Second
+    fun f(?@) -> Int
+      2
+
+  add Int: First
+
+  add Int: Second
+
+  sub main()
+    print(1)
+
+fail "apis two defaults given apart, turned", errors: 1, "12:1: `Int` provides `First` and `Second`, which both give `f` a default: declare `f` in `Int` to choose"
+
+  api Second
+    fun f(?@) -> Int
+      2
+
+  api First
+    fun f(?@) -> Int
+      1
+
+  add Int: Second
+
+  add Int: First
+
+  sub main()
+    print(1)
+
+fail "apis three defaults given apart, as named", errors: 2, "14:1: `Int` provides `First` and `Second`, which both give `f` a default: declare `f` in `Int` to choose", "16:1: `Int` provides `Second` and `Third`, which both give `f` a default: declare `f` in `Int` to choose"
+
+  api First
+    fun f(?@) -> Int
+      1
+
+  api Second
+    fun f(?@) -> Int
+      2
+
+  api Third
+    fun f(?@) -> Int
+      3
+
+  add Int: First
+
+  add Int: Second
+
+  add Int: Third
+
+  sub main()
+    print(1)
+
+fail "apis three defaults given apart, turned", errors: 2, "18:1: `Int` provides `First` and `Second`, which both give `f` a default: declare `f` in `Int` to choose", "16:1: `Int` provides `Second` and `Third`, which both give `f` a default: declare `f` in `Int` to choose"
+
+  api Third
+    fun f(?@) -> Int
+      3
+
+  api Second
+    fun f(?@) -> Int
+      2
+
+  api First
+    fun f(?@) -> Int
+      1
+
+  add Int: Third
+
+  add Int: Second
+
+  add Int: First
+
+  sub main()
+    print(1)
+
+fail "apis two defaults, the header the other way", errors: 1, "`X` provides `First` and `Second`, which both give `f` a default: declare `f` in `X` to choose"
+
+  api First
+    fun f(?@) -> Int
+      1
+
+  api Second
+    fun f(?@) -> Int
+      2
+
+  obj X: Second + First
+    n: Int
+
+  sub main()
+    print(1)
+
 fail "apis own associated type matched exactly", "`Count.put` takes `x` as `String`, but `Source` declares `put(!@, x: Item)`"
   # What a provider's methods give an associated type, they give it
   # everywhere the API names it.

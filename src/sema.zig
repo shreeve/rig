@@ -1665,15 +1665,16 @@ pub fn handedFor(ctx: *const SemContext, a: std.mem.Allocator, param: SymbolId) 
 
 /// Whether the list has fault `f`: the parameter's bounds taken for none
 /// (`empty`), or the APIs in the order that each bound reaches them
-/// (`written`), which differs where two write one in another order. A
-/// self-check build makes it on purpose (`RIG_SELF_CHECK_HANDED`), with
+/// (`written`), which differs where two write one in another order; or
+/// `handed.zig` is to find no module but the one it checks (`untold`), so
+/// that it cannot tell. A self-check build makes it on purpose (`RIG_SELF_CHECK_HANDED`), with
 /// `handed.zig`'s check left out or not (`handed_unchecked`), for
 /// test/cli/hands_on.sh, which shows that this check and Zig's each stop
 /// the build. In any other build this is `false` at compile time.
-inline fn handedFault(f: HandedFault) bool {
+pub inline fn handedFault(f: HandedFault) bool {
     return if (comptime handed_can_be_wrong) handed_fault == f else false;
 }
-pub const HandedFault = enum { none, empty, written };
+pub const HandedFault = enum { none, empty, written, untold };
 pub const handed_can_be_wrong = @import("build_options").self_check;
 /// A fault in what check records of a constant that wraps
 /// (`SemContext.recordEachConstant`), which a self-check build makes on
@@ -4784,6 +4785,12 @@ const Ask = struct {
         const p = x.of orelse return y.of == null;
         return if (y.of) |q| p.same(q) else false;
     }
+
+    fn shownBefore(x: Ask, y: Ask) bool {
+        if (x.param != y.param) return x.param < y.param;
+        const p = x.of orelse return y.of != null;
+        return if (y.of) |q| std.mem.lessThan(u8, p.name, q.name) else false;
+    }
 };
 
 /// What a function of module `home` asks of its type parameters `params`.
@@ -4801,13 +4808,17 @@ fn asksOf(ctx: *SemContext, home: *const SemContext, params: []const TypeId) std
     return out.items;
 }
 
-/// The first of `xs` that `ys` lacks.
+/// The one of `xs` that `ys` lacks which an error shows: of the first type
+/// parameter, itself before its associated types, and those by name, so that
+/// no order the APIs are declared in changes it.
 fn askMissing(xs: []const Ask, ys: []const Ask) ?Ask {
-    return for (xs) |x| {
+    var least: ?Ask = null;
+    for (xs) |x| {
         for (ys) |y| {
             if (x.same(y)) break;
-        } else break x;
-    } else null;
+        } else if (least == null or x.shownBefore(least.?)) least = x;
+    }
+    return least;
 }
 
 /// The type `q` asks of, as a method with the type parameters `params`
