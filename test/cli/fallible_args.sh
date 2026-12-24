@@ -598,6 +598,191 @@ for of in of_a_copy of_plain; do
     expect_has "$out" "\`$of[Int!]\` cannot use \`T = Int!\`: \`Int!\` cannot be copied" "lost_copied, by what it holds"
 done
 instance lost_copied
+# Written as the error says, `Task[T!]`, the same bodies lose the error too, and
+# each has that error itself.
+cat >told.rig <<'END'
+error E
+  bad
+
+fun f(n: Int) -> Int!
+  return E.bad if n > 0
+  n
+
+sub at_the_end[T](t: Task[T!])
+  print("held")
+
+sub on_one_path[T](t: Task[T!], n: Int)
+  if n > 0
+    <t
+  print("held")
+
+sub a_set[T](ts: Tasks[T!])
+  print("held")
+
+sub put_in_a_set[T](t: Task[T!])
+  ts: Tasks[T!] = Tasks()
+  !ts.add(<t)
+
+sub over[T](a: Task[T!], b: Task[T!])
+  x = <a
+  x = <b
+  <x
+
+sub over_a_view[T](a: !Task[T!], b: Task[T!])
+  a = <b
+
+sub at_a_return[T](t: Task[T!], n: Int)
+  return if n > 5
+  <t
+
+sub at_a_break[T](l: List[Task[T!]], n: Int)
+  for t in <l
+    break if n > 5
+    <t
+
+sub taken[T](o: Task[T!]?)
+  if <o as t
+    print("held")
+
+# No call here is needed: each body has its own error.
+sub of_a_copy[T](t: Task[T!])
+  print("held")
+
+sub of_plain[T](t: Task[T!])
+  print("held")
+
+# The other passes it on, and the body it goes to drops it.
+sub passed_on[T](t: Task[T!])
+  at_the_end(<t)
+
+sub to_any[T](x: T)
+  print("held")
+
+sub to_a_bare_one[T](t: Task[T!])
+  to_any(<t)
+
+sub unnamed[T](t: Task[T!])
+  _ = back(<t)
+
+fun back[T](t: Task[T!]) -> Task[T!]
+  <t
+
+obj B[T]
+  t: Task[T!]
+
+  sub put(?@, u: Task[T!])
+    print("held")
+
+  sub put_any[U](?@, u: Task[U!])
+    print("held")
+
+api P
+  sub given[T](?@, t: Task[T!])
+    print("held")
+
+obj Q: P
+  n: Int
+
+sub main()
+  at_the_end(f(0)&)
+  on_one_path(f(0)&, 1)
+  ts: Tasks[Int!] = Tasks()
+  a_set(<ts)
+  put_in_a_set(f(0)&)
+  over(f(0)&, f(1)&)
+  t = f(0)&
+  over_a_view(!t, f(1)&)
+  <t
+  at_a_return(f(0)&, 0)
+  l = List[Task[Int!]]()
+  at_a_break(<l, 0)
+  taken(f(0)&)
+  passed_on(f(0)&)
+  to_a_bare_one(f(0)&)
+  unnamed(f(0)&)
+  b = B(t: f(0)&)
+  b.put(f(0)&)
+  b.put_any(f(0)&)
+  Q(n: 1).given(f(0)&)
+END
+out=$(rig check told.rig 2>&1)
+expect_rc $? 1 "told: $out"
+while IFS= read -r says; do
+    expect_has "$out" "$says" "told"
+done <<'END'
+told.rig:8:19: error: the task `t` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost: wait for it, `>t!`, or handle its error with `catch`
+told.rig:11:20: error: the task `t` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost there: wait for it there too, `>t!`, or throw it away there, `<t`
+told.rig:13:6:   note: `t` is dropped here, but not on every path
+told.rig:16:14: error: the tasks of `ts` can fail, and they are dropped where its scope ends without being waited for, so their errors would be lost: wait for them, `>ts!`, or handle the error with `catch`
+told.rig:20:3: error: the tasks of `ts` can fail, and they are dropped where its scope ends without being waited for, so their errors would be lost: wait for them, `>ts!`, or handle the error with `catch`
+told.rig:25:3: error: the task `x` can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first, `>x!`, or throw it away, `<x`
+told.rig:29:3: error: the task `a` views can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first where it is held, since a view cannot
+told.rig:32:3: error: the task `t` can fail, and this `return` drops it without waiting for it, so its error would be lost: before the `return`, wait for it, `>t!`, or throw it away, `<t`
+told.rig:37:5: error: the task `t` can fail, and this `break` drops it without waiting for it, so its error would be lost: before the `break`, wait for it, `>t!`, or throw it away, `<t`
+told.rig:41:12: error: the task `t` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost: wait for it, `>t!`, or handle its error with `catch`
+told.rig:45:18: error: the task `t` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost: wait for it, `>t!`, or handle its error with `catch`
+told.rig:48:17: error: the task `t` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost: wait for it, `>t!`, or handle its error with `catch`
+told.rig:62:7: error: the task `back(<t)` can fail, and it is dropped by `_ =` without being waited for, so its error would be lost: name it, `t = ...`, and wait for it, `>t!`, or throw it away, `<t`
+told.rig:70:15: error: the task `u` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost: wait for it, `>u!`, or handle its error with `catch`
+told.rig:73:22: error: the task `u` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost: wait for it, `>u!`, or handle its error with `catch`
+told.rig:77:20: error: the task `t` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost: wait for it, `>t!`, or handle its error with `catch`
+told.rig:98:3: error: `to_any[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped where its scope ends without being waited for, so its error would be lost: wait for it before the call, and pass what it gives
+told.rig:98:3:   note: `to_any[Task[Int!]]` is made by `to_a_bare_one[Int]`
+END
+expect_eq "$(grep -c ': error: ' <<<"$out")" 16 "told: $out"
+# So does a method with a bound of its own, where its `T` is the task and a `_`,
+# an arm that leaves a field out, or a new value drops it.
+cat >own.rig <<'END'
+error E
+  bad
+fun f(n: Int) -> Int!
+  return E.bad if n > 0
+  n
+obj Bag[T]
+  n: Int
+enum En[T]
+  one(x: T, n: Int)
+  two
+sub Bag[T: Sends].us(?@, x: T)
+  _ = <x
+sub Bag[T: Sends].each(?@, l: List[T])
+  for _ in <l
+    print("a")
+sub Bag[T: Sends].opt(?@, o: T?)
+  if <o as _
+    print("a")
+sub Bag[T: Sends].arm(?@, e: En[T])
+  match <e
+    .one(:n) => print(n)
+    .two => print("b")
+sub Bag[T: Sends].over(?@, a: T, b: T)
+  x = <a
+  x = <b
+  _ = <x
+sub main()
+  b = Bag[Task[Int!]](n: 1)
+  b.us(f(1)&)
+  l = List[Task[Int!]]()
+  b.each(<l)
+  o: Task[Int!]? = f(1)&
+  b.opt(<o)
+  b.arm(En.one(x: f(1)&, n: 1))
+  b.over(f(1)&, f(1)&)
+  i = Bag[Task[Int]](n: 1)
+  il = List[Task[Int]]()
+  i.each(<il)
+END
+out=$(rig check own.rig 2>&1)
+expect_rc $? 1 "own: $out"
+while IFS= read -r says; do
+    expect_has "$out" "$says" "own"
+done <<'END'
+own.rig:31:5: error: `Bag[Task[Int!]].each` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `_` is dropped at once without being waited for, so its error would be lost: name it and throw it away, `<t`, or wait for it before the call, and pass what it gives
+own.rig:33:5: error: `Bag[Task[Int!]].opt` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `_` is dropped at once without being waited for, so its error would be lost: name it and throw it away, `<t`, or wait for it before the call, and pass what it gives
+own.rig:34:5: error: `Bag[Task[Int!]].arm` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: what `.one(:n)` gives no name is dropped at once without being waited for, so its error would be lost: name it and throw it away, `<t`, or wait for it before the call, and pass what it gives
+own.rig:35:5: error: `Bag[Task[Int!]].over` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is written over without being waited for, so its error would be lost: throw it away first, `<x`, or wait for it before the call, and pass what it gives
+END
+expect_eq "$(grep -c ': error: ' <<<"$out")" 4 "own: $out"
 # `$plain` of it is false, so the branch that copies is not taken.
 { cat head.txt; cat <<'END'; } >plain.rig
 

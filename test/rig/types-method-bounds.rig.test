@@ -663,3 +663,21 @@ fail "method bounds and a rule each instance breaks: every one is reported", "`E
     a.m(K())
     b = E(n: true, x: K())
     b.m(K())
+
+fail "method bounds: a name no method of another module's type has", "7:11: no method `outt` on type `lib.Bag`; did you mean `out`?", "8:11: no method `nothing_like` on type `lib.Bag`", errors: 2
+  # A method with a bound of its own, declared outside its type's body, is
+  # offered for a name near its own, and nothing is where none is near.
+  use lib
+
+  sub main()
+    b = lib.Bag(n: 1, v: 3)
+    print(b.outt())
+    print(b.nothing_like())
+
+  file "lib.rig"
+    pub obj Bag[T]
+      pub n: Int
+      pub v: T
+
+    pub fun Bag[T: Copy].out(?@) -> T
+      @v
