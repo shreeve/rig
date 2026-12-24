@@ -133,7 +133,7 @@ code "apis a slot's witness", "total(rig.SlotOf(4), __rig_impl_Shape_Slot(4), &s
   ss = List([s])
   print(total(?ss))
 
-code "apis an associated type through its witness", "rig.Opt(W_S_Source.Item)", "pub const Item = i64;", "rig.Opt(rig.IterItem(I))"
+code "apis an associated type through its witness", "rig.Opt(W_S_Source.@\"Source.Item\")", "pub const @\"Source.Item\" = i64;", "rig.Opt(rig.IterItem(I))"
   # A body names an associated type through the witness of the bound that
   # declares it, which carries what each provider gives it; an iterator's
   # item is what its `next` gives.

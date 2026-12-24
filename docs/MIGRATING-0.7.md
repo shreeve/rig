@@ -1126,6 +1126,43 @@ sub main()
 `P` takes `Named`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `P`, and name `Eq` on its header
 ```
 
+## One API's default does not give what another requires (0.7.11)
+
+Where one API requires a method and another gives a default under the same
+name, a type that provides both writes the method. Under an API that
+builds on the two it depended on their order: `api C: B + A` took `B`'s
+default for `A` too, and `api C: A + B` was an error. Both are now:
+
+```rig reject
+api A
+  fun same(?@, o: ?Self) -> Bool
+
+api B
+  fun same(?@, o: ?Self) -> Bool
+    false
+
+api C: B + A
+  fun size(?@) -> Int
+
+obj X: C
+  n: Int
+
+  fun size(?@) -> Int
+    @n
+
+sub main()
+  print(X(n: 1).size())
+```
+
+```error
+`X` provides `C` but has no method `same`; declare `fun same(?@, o: ?Self) -> Bool` in `X`
+```
+
+Write the method in the type, with the default's body if that is what the
+type meant. An API that declares a `type Item` of its own beside one it
+takes from an API it builds on, or from `Iter`, is an error as well: drop
+it, or give it another name.
+
 ## An iterator's own method is called wherever it stands (0.7.10)
 
 A type with a `next` may declare a method under a chain's word. A call of

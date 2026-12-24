@@ -3098,7 +3098,10 @@ and one type provides an API once in the program.
 `sema.Dispatch` (`Facts.dispatch`): `direct`, the method of
 self's type, which Zig finds on the value; `static`, through a
 `Witness`, a bound's compile-time parameter (`W_T_Shape`) or a
-conformance's struct (`__rig_impl_Shape_Square`); or `dynamic`, through
+conformance's struct (`__rig_impl_Shape_Square`), which names each
+associated type by the API that declares it (`@"Source.Item"`,
+`sema.apiMember`), since it stands for every API it builds on; or
+`dynamic`, through
 an API object's table, its entry's slot fixed by `sema.objectMethods`,
 the one decider of what a call through an object reaches. A call
 through an API (`Dispatch.viaApi`) is typed, and checked by the
@@ -3137,6 +3140,9 @@ handle's to its drop. Emit reads the erasure and the dispatch from
 `facts.zig`. `emitApiTable` writes, once per API, the table's struct
 `__rig_table_Shape` and `__rig_table_Shape_of(T, W, holding)`, which
 Zig makes once per type and holding, only where a conversion names it.
+A field has its method's name, or `@"A.area"` where two APIs the table
+serves each declare one of that name (`TableEntry.member`): a call names
+the API, and both entries call the one method the type has.
 An entry calls the witness's method on the value the object holds, and
 the table's `__rig_drop`, `__rig_clone`, `__rig_print`, and weak entries
 are the holding's (`rig.ApiHolding`). The objects are the runtime's

@@ -7632,3 +7632,4 @@ test/reject/ownership/an_index_changes_nothing_the_indexed_value_is_reached_in_t
 test/reject/ownership/an_index_changes_nothing_the_indexed_value_is_reached_in_through_a_view.rig deep
 test/reject/types/closure_argument_types,_a_block_body_checked_with_them.rig main
 test/reject/types/closure_argument_types,_a_chain_checked_with_them.rig main
+test/reject/types/apis_two_of_one_name,_a_value_whose_associated_type_needs_a_bound.rig copy
