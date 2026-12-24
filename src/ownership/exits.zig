@@ -341,7 +341,8 @@ pub fn checkLostTasks(self: *Checker, start: u32) Error!void {
         const h = self.vars.items[i];
         const ty = h.ty orelse continue;
         if (!self.flowLive(@intCast(i))) continue;
-        if (try again.mayFail(self, ty)) {
+        // What another place owns is not dropped here.
+        if (!h.standsInPlace() and try again.mayFail(self, ty)) {
             try notes.err(self, h.decl, "`{s}`" ++ lost_error, .{h.name});
             continue;
         }

@@ -1734,6 +1734,118 @@ fail "task fallible lost in a generic type's method and an API's default", "`P.e
     q = Q[Task[Int!]](n: 1)
     q.put(half(3)&)
 
+test "task in a generic body read where it stands", '''
+  in a list 1
+  in a list, for a view 1
+  in a field
+  in a variant
+  in a map
+  waited for 2 2
+  waited for 2 2
+  waited for 2
+'''
+  # A name for an element, a field, or a payload that something else owns
+  # loses nothing where its scope ends: the list, the object, the enum, or
+  # the map still holds the task.
+
+  fun half(x: Int) -> Int!
+    x / 2
+
+  obj Two[A]
+    a: A
+    o: A?
+
+  enum Slot[A]
+    full(x: A)
+    empty
+
+  sub each[T](xs: ?List[T])
+    for x in xs
+      _ = ?x
+      print("in a list", xs.len)
+    for x in ?xs
+      _ = ?x
+      print("in a list, for a view", xs.len)
+
+  sub field[T](p: ?Two[T])
+    if p.o as x
+      _ = ?x
+      print("in a field")
+
+  sub payload[T](s: ?Slot[T])
+    match s
+      .full(x) =>
+        _ = ?x
+        print("in a variant")
+      .empty => print("empty")
+
+  sub values[T](m: ?Map[Int, T])
+    for _, x in m
+      _ = ?x
+      print("in a map")
+
+  sub main()
+    xs = List[Task[Int!]]()
+    !xs.push(half(4)&)
+    each(?xs)
+    p = Two[Task[Int!]](a: half(4)&, o: half(4)&)
+    field(?p)
+    s = Slot[Task[Int!]].full(half(4)&)
+    payload(?s)
+    m: Map[Int, Task[Int!]] = Map()
+    !m.put(1, half(4)&)
+    values(?m)
+    if !xs.pop() as t
+      if !m.remove(1) as u
+        print("waited for", >t catch 0, >u catch 0)
+    if <p.o as t
+      a = <p.a
+      print("waited for", >t catch 0, >a catch 0)
+    match <s
+      .full(t) => print("waited for", >t catch 0)
+      .empty => print("empty")
+
+fail "task fallible lost by a name that owns it", "`taken[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped", "`field[Task[Int!]]` breaks a rule", "`payload[Task[Int!]]` breaks a rule", "`popped[Task[Int!]]` breaks a rule", errors: 4
+  # The same four, each taking what it names.
+
+  fun half(x: Int) -> Int!
+    x / 2
+
+  obj Two[A]
+    a: A
+    o: A?
+
+  enum Slot[A]
+    full(x: A)
+    empty
+
+  sub taken[T](xs: List[T])
+    for x in <xs
+      _ = ?x
+
+  sub field[T](p: !Two[T])
+    if <p.o as x
+      _ = ?x
+
+  sub payload[T](s: Slot[T])
+    match <s
+      .full(x) =>
+        _ = ?x
+      .empty => print("empty")
+
+  sub popped[T](xs: !List[T])
+    if !xs.pop() as x
+      _ = ?x
+
+  sub main()
+    xs = List[Task[Int!]]()
+    !xs.push(half(4)&)
+    popped(!xs)
+    taken(<xs)
+    p = Two[Task[Int!]](a: half(4)&, o: half(4)&)
+    field(!p)
+    payload(Slot[Task[Int!]].full(half(4)&))
+
 test "task in a generic body that loses no error", '''
   eaten
   thrown away
