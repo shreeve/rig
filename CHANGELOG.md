@@ -40,6 +40,7 @@ the `rig` to check with).
 - **`rig check` ends for a generic that names itself at a type growing fast.** `next: *Grow[Pair[T, T]]?` in a `Grow[T]`, or a call of `f[Pair[T, T]]` in `f[T]`, doubles the type at each level, and the check ran on without end before it reached the limit of 24 levels. So did one through an associated type that names another twice. Each is refused at once now, with the message that `*Grow[T?]` always had.
 - Bounds of the type's parameter in the brackets of a method in its body, `fun out[T: Copy](?@)`, are one error, which shows the method declared outside the body.
 - Where several instances with two type parameters or more break a rule of a generic body, each is reported, not the first alone.
+- The channel examples of the SPEC and the guides close the channel with `defer !ch.close()`, the producer's first line. They closed it on the last line, so where the producer failed before it, the consumer waited forever. In the guide's line of two tasks, `main` now waits for the last one first, for the same reason. And the two echo examples, in STD and CONCURRENCY, stop reading where the connection has ended: where `echo` failed after its read, their loop went round and round, and its error was not seen.
 
 ## v0.7.11 (2026-12-24)
 

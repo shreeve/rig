@@ -81,7 +81,7 @@ sub main()!
   !c.write("ping")!
   got = String()
   while got.len < 4
-    _ = !c.read(!got, 100)!
+    break if !c.read(!got, 100)! == 0
   print(got, >t!)
 ```
 
@@ -321,9 +321,9 @@ use std.task
 use std.time
 
 sub numbers(out: *Chan[Int], n: Int)!
+  defer !out.close()
   for i in 1..n + 1
     !out.send(i)!
-  !out.close()
 
 sub main()!
   ch = *Chan[Int](2)
