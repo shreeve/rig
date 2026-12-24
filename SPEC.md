@@ -17670,9 +17670,9 @@ use std.task
 use std.time
 
 sub produce(ch: *Chan[Int], n: Int)!
+  defer !ch.close()
   for i in 0..n
     !ch.send(i)!
-  !ch.close()
 
 sub main()!
   ch = *Chan[Int](4)
@@ -17759,9 +17759,9 @@ stays taken, until the poll returns.
 use std.task
 
 sub produce(ch: *Chan[Int], n: Int)!
+  defer !ch.close()
   for i in 1..n + 1
     !ch.send(i)!
-  !ch.close()
 
 sub main()!
   ch = *Chan[Int](4)
