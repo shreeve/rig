@@ -63,7 +63,7 @@ program and the rewrite for each thing under "Breaking".
 - A pattern that names a member its error set does not have is an error also where the subject is a union of sets, or any `error`: ``no variant `badq` on enum `E` ``. With fields, `E.badq(at)`, `rig check` accepted it, and Zig stopped the build.
 - A method that does not fit an API of another module has that error. A call that then asked for the API's associated type stopped `rig check` with an internal error.
 - A call that can fail and is not handled has that one error. What uses its result has none that only follows from it.
-- Text over several lines left open in a slot of a template, ``print(`a{size("""``, has its error. `rig check` stopped with an internal error.
+- Text over several lines left open in a slot of a template, ``print(`a{size("""``, has its error. `rig check` crashed.
 - No message names a type `invalid`: a type made with a part that is not known is not known itself.
 - Bounds of the type's parameter in the brackets of a method in its body, `fun out[T: Copy](?@)`, are one error, which shows the method declared outside the body.
 - Where several instances with two type parameters or more break a rule of a generic body, each is reported, not the first alone.
@@ -73,7 +73,7 @@ program and the rewrite for each thing under "Breaking".
 
 ### Release gates
 
-- `wrong` is new: it breaks each program of the repository three ways and holds `rig check` against the last release's.
+- `wrong` is new: it breaks each program of the repository three ways, and each with an associated type in every place in turn too, and holds `rig check` against the last release's.
 - `guards` is red where it could not time every pass on a quiet machine. It could end green without.
 - `proj` takes a list of programs whose emitted Zig may differ from the last release's, `tools/release/proj/emitted`. The list counts only with the owner's signature, made with a key that the release before names. 0.7.12 has no list.
 
