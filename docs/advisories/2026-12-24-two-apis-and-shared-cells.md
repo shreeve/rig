@@ -259,8 +259,8 @@ prints the wrong answers, `2 false`. With the two questions in the API's order, 
 runs it right.
 
 It is the same with two bounds, `go[M: Mk + Mj]`, where each API declares a `type Item`
-and the questions are about `Mk`'s and `Mj`'s. That form does harm in 0.7.10 alone: the
-releases before it take both for types that are not plain, and copy nothing. Questions
+and the questions are about `Mk`'s and `Mj`'s. That form did harm in 0.7.10 alone: the
+releases before it gave wrong answers at most, and copied nothing. Questions
 about two type parameters, or about `M` and `M.Item`, kept their answers in our runs.
 
 0.7.11 accepts the program, and gives each question its own answer: it prints `0 true`.
