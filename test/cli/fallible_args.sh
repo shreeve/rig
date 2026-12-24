@@ -1189,4 +1189,144 @@ main.rig:16:11: error: `Wrap[Task[Int!]].size` needs `T: lib.Shape`, and `Task[I
 main.rig:18:14: error: no method `eat` on a `Task[Int!]`: `Task[T]` provides `Eat` only where `T` is a value, never a value or an error; for one that can fail, write a function that takes a `Task[T!]`
 main.rig:20:13: error: `lib.w[Task[Int!]]` cannot use `N = Task[Int!]`: `lib.w` needs `N: lib.Eat`, and `Task[Int!]` does not provide `lib.Eat`; `Task[T]` provides `Eat` only where `T` is a value, never a value or an error; for one that can fail, write a function that takes a `Task[T!]`
 END
-expect_eq "$l" 4 "the programs that ask a task that can fail"
+mkdir asked generic elsewhere values
+
+# What no task has, asked for in the other places a type is asked something:
+# a field, a method after a view, a clone, a key, an order, `==`, a box, a view
+# as an API object, and a lambda's parameter.
+cat >asked/main.rig <<'END'
+api Shape
+  fun area(?@) -> Int
+
+fun g(n: Int) -> String!
+  String("t ", n)
+
+sub ap[T](f: ?fun(T) -> Int, x: T)
+  print(f(<x))
+
+sub main()
+  t = g(1)&
+  print(t.eat)
+  k = t.on_ed()
+  print(k)
+  (?t).foo().bar()
+  u = +t
+  <u
+  m: Map[Task[Int!], Int] = Map()
+  print(m.len)
+  l = List[Task[String!]]()
+  !l.sort()
+  print(l.contains(g(1)&))
+  b: ^{Shape} = ^g(1)&
+  print(b.area())
+  s: *{Shape} = *g(1)&
+  print(s.area())
+  ap(|w| w.eat(), g(1)&)
+END
+lacks asked <<'END'
+main.rig:12:11: error: no field `eat` on type `Task`
+main.rig:13:9: error: no method `on_ed` on type `Task`
+main.rig:15:8: error: no method `foo` on type `Task`
+main.rig:16:8: error: `+t` cannot clone a `Task[String!]`: it holds a unique value, which a copy would duplicate; move it with `<t`, or pass a view of it
+main.rig:18:6: error: `Map[Task[Int!], Int]` cannot use `K = Task[Int!]`: `Task[Int!]` cannot be hashed
+main.rig:21:6: error: `sort[Task[String!]]` cannot use `T = Task[String!]`: `Task[String!]` cannot be ordered
+main.rig:22:11: error: `List.contains` cannot use `T = Task[String!]`: `Task[String!]` cannot be compared with `==`
+main.rig:23:18: error: `^` boxes a value, and a `Task[String!]` is a handle to work the runtime holds already: hold it as it is
+main.rig:25:17: error: `*g(1)&` cannot be viewed as a `*{Shape}`: `Task[String!]` does not provide `Shape`; write `add Task[String!]: Shape` in the module of `Shape`
+main.rig:27:12: error: no method `eat` on type `Task`
+END
+
+# In a generic function: as it is written, and in the instance a call makes.
+cat >generic/main.rig <<'END'
+api Shape
+  fun area(?@) -> Int
+
+fun g(n: Int) -> String!
+  String("t ", n)
+
+sub show[N: Shape](x: ?N)
+  print(x.area())
+
+sub ap[T](t: Task[T!])
+  t.foo()
+  show(?t)
+  <t
+
+sub main()
+  ap(g(1)&)
+END
+lacks generic <<'END'
+main.rig:11:5: error: no method `foo` on type `Task`
+main.rig:12:3: error: `show[Task[T!]]` cannot use `N = Task[T!]`: `show` needs `N: Shape`, and `Task[T!]` does not provide `Shape`; write `add Task[T!]: Shape` in the module of `Shape`
+main.rig:16:3: error: `show[Task[String!]]` cannot use `N = Task[String!]`: `show` needs `N: Shape`, and `Task[String!]` does not provide `Shape`; write `add Task[String!]: Shape` in the module of `Shape`
+END
+
+# A `T` that would be a value or an error, of another module's function, by
+# an argument and by the result, and of its type, by a field.
+cat >elsewhere/lib.rig <<'END'
+pub sub wait[T](t: Task[T])
+  _ = >t
+
+pub fun none_yet[T]() -> Task[T]?
+  none
+
+pub obj Held[T]
+  pub f: fun(Int) -> T
+END
+cat >elsewhere/main.rig <<'END'
+use lib
+
+fun g(n: Int) -> String!
+  String("t ", n)
+
+sub say(n: Int)!
+  print(n)
+
+sub main()
+  lib.wait(say(1)&)
+  t: Task[Void!]? = lib.none_yet()
+  _ = ?t
+  h = lib.Held(f: g)
+  _ = ?h
+END
+lacks elsewhere <<'END'
+main.rig:10:7: error: argument 1 would make `T` of `lib.wait` a `Void!`; a type parameter stands for a value, never for a value or an error, and a `sub` gives no value; take it in a function that names what it gives, `Void!`, with no `T`
+main.rig:11:25: error: the type expected of the result would make `T` of `lib.none_yet` a `Void!`; a type parameter stands for a value, never for a value or an error, and a `sub` gives no value; take it in a function that names what it gives, `Void!`, with no `T`
+main.rig:13:11: error: argument 1 would make `T` of `lib.Held` a `String!`; a type parameter stands for a value, never for a value or an error: handle the failure inside what you pass, so that it gives a `String`
+END
+
+# A call that can fail where a parameter names `T` in a type says to handle
+# the failure, each once, whatever `T` would be.
+cat >values/main.rig <<'END'
+fun g(n: Int) -> String!
+  String("t ", n)
+
+sub opt[T](x: T?)
+  _ = ?x
+
+sub view[T](x: ?T)
+  _ = x
+
+sub change[T](x: !T)
+  _ = x
+
+sub all[T](x: List[T])
+  print(x.len)
+
+sub both[T](x: T, y: Task[T])
+  _ = ?x
+  _ = >y
+
+sub main()
+  opt(g(1))
+  view(?g(1))
+  change(!g(1))
+  all([g(1), g(2)])
+  both(g(1), g(2)&)
+END
+out=$(cd values && rig check main.rig 2>&1)
+expect_rc $? 1 "values: $out"
+for at in 21:7 22:9 23:11 24:8 24:14 25:8; do
+    expect_eq "$(grep -cF "main.rig:$at: error: fallible call to \`g\` must be wrapped with \`!\` (propagate) or \`catch\` (handle)" <<<"$out")" 1 "values, $at"
+done
+expect_eq "$l" 7 "the programs that ask a task that can fail"
