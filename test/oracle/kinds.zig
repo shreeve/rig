@@ -116,16 +116,36 @@ pub const Kinds = struct {
         self.memo.clearRetainingCapacity();
     }
 
-    /// Whether `ty` holds type parameters and `$plain` has narrowed every
-    /// one it reaches (`narrowed`).
+    /// Whether `ty` holds type parameters and a value of it is plain data
+    /// where the code runs, `$plain` having narrowed what it holds
+    /// (`narrowed`): every parameter it reaches, or every one its value
+    /// holds. What it holds its fields say (`Held`): an `Of[M]` whose one
+    /// field is an `M.Item` is plain where that was asked of `M.Item`, and
+    /// not where it was asked of `M` alone.
     pub fn allNarrowed(self: *Kinds, ty: TypeId) std.mem.Allocator.Error!bool {
-        if (self.narrowed.items.len == 0 or !self.ctx.typeInfo(ty).has_type_var) return false;
+        const ti = self.ctx.typeInfo(ty);
+        if (self.narrowed.items.len == 0 or !ti.has_type_var) return false;
         var reached: std.ArrayList(sema.SymbolId) = .empty;
         defer reached.deinit(self.a);
         try sema.reachedTypeVars(self.ctx, ty, &reached, self.a);
         if (reached.items.len == 0) return false;
-        for (reached.items) |p| if (std.mem.findScalar(sema.SymbolId, self.narrowed.items, p) == null) return false;
-        return true;
+        const all = for (reached.items) |p| {
+            if (!self.isNarrowed(self.ctx.ref(p))) break false;
+        } else true;
+        var held: Held = .{ .a = self.a };
+        try held.walk(self.ctx, ty, null);
+        if (held.unread != null) return all;
+        for (held.out.items) |v| if (!self.isNarrowed(v.symbol(self.ctx) orelse return false)) return false;
+        if (all) return true;
+        // It reaches a parameter not asked about, which it doesn't hold:
+        // plain only where it holds one asked about, and nothing else that
+        // is not plain data.
+        if (ti.glue or ti.unique or ti.any_error or ti.cell or ti.poison or ti.callable) return false;
+        return held.out.items.len > 0 and !ti.views.marked and !ti.views.string_view and !ti.views.write;
+    }
+
+    fn isNarrowed(self: *const Kinds, sym: sema.SymbolRef) bool {
+        return self.ctx.owns(sym) and std.mem.findScalar(sema.SymbolId, self.narrowed.items, sym.sym) != null;
     }
 
     pub fn of(self: *Kinds, ty: TypeId) std.mem.Allocator.Error!Info {
@@ -746,15 +766,22 @@ pub const Held = struct {
         /// The bounds the body states of it: none where it names no such
         /// associated type.
         pub fn bounds(v: Var, ctx: *const SemContext) sema.Apis {
+            const at = v.symbol(ctx) orelse return .empty;
+            return sema.implied(sema.symbolAt(ctx, at).apis);
+        }
+
+        /// The type parameter or associated type it is; null where the
+        /// body names no such associated type.
+        fn symbol(v: Var, ctx: *const SemContext) ?sema.SymbolRef {
             const home = sema.homeOf(ctx, v.root);
             var at = v.root.sym;
             for (v.path) |step| {
                 at = for (home.symbols.items[at].assoc) |x| {
                     const of = home.symbols.items[x].assoc_of orelse continue;
                     if (of.api.sameApi(step.api) and std.mem.eql(u8, of.name, step.name)) break x;
-                } else return .empty;
+                } else return null;
             }
-            return sema.implied(home.symbols.items[at].apis);
+            return home.ref(at);
         }
     };
     pub const Step = struct { api: sema.AssocApi, name: []const u8 };
