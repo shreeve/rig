@@ -156,7 +156,7 @@ before every item below, with an advisory.
 9. **Check cost:** 0.7.8 checks Trig with 0.32% more instructions, which the
    owner accepted, 0.7.9 with 0.57% more again, 0.7.10 with
    0.39% more and about 0.5% more time, whose cause is open, and 0.7.11 with
-   [[OPEN C: check cost]]; find it, and bring the sum back under 0.15% ([slow-rows.md](docs/internals/slow-rows.md), rows 11 to 13).
+   0.083% more (instructions, at d521db998); find it, and bring the sum back under 0.15% ([slow-rows.md](docs/internals/slow-rows.md), rows 11 to 13).
 10. **The release gates and the tag,** then Trig's pin.
 
 The owner's open decisions and their defaults are in his notes
