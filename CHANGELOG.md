@@ -30,7 +30,8 @@ the `rig` to check with).
 > `go[M: Mk + Mj]`, a call through the API could run the other bound's method, and
 > give a wrong result or read freed memory. And where an API's body asks `$plain`
 > and a type writes that method itself, a call could take the answer about one
-> associated type for that about another, and free a value twice. All five are in every release, 0.3.0 through 0.7.10
+> associated type for that about another, and free a value twice. All five are in
+> every release, 0.3.0 through 0.7.10
 > ([advisory](docs/advisories/2026-12-24-two-apis-and-shared-cells.md)).
 
 The summary is in [docs/releases/v0.7.11.md](docs/releases/v0.7.11.md).
