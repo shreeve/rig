@@ -1772,6 +1772,14 @@ pub fn variantPatternSet(self: *Checker, pattern: Sexp, subject: TypeId, several
             try self.errAt(named, "`{s}` is not in `{s}`, the error the subject may be", .{ shown, try self.tyName(subject) });
             return null;
         }
+        if (sema.isErrorUnion(self.ctx, set)) {
+            try CallCheck.unionNames(self, name.src.pos, try self.tyName(set), self.text(name));
+            return null;
+        }
+        if ((try sema.lookupVariant(self.ctx, set, self.text(name))) == null) {
+            try reportMissingVariant(self, set, self.text(name), name.src.pos);
+            return null;
+        }
         return set;
     }
     if (!several) return subject;
