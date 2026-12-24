@@ -329,31 +329,42 @@ pub fn checkDropOrder(self: *Checker, start: u32) Error!void {
 /// What `checkLostTasks` says of a generic body's value, up to the way out: a
 /// method Rig calls by itself has another (`again.unwritten`).
 const lost_what = " is dropped where its scope ends without being waited for, so its error would be lost";
-/// The way out where the program writes the call.
-pub const lost_call = ": wait for it before the call, and pass what it gives";
-/// The end of that error alone, by which a walk at an instance knows it
-/// (`again.zig`).
-pub const lost_error = lost_what ++ lost_call;
+/// The same where only some paths there still hold the value.
+const lost_partly = " is dropped on some paths where its scope ends without being waited for, so its error would be lost there";
+/// The way out where the program writes the call, which ends either error: a
+/// walk at an instance knows them by it (`again.zig`).
+pub const lost_call = "wait for it before the call, and pass what it gives";
 
-/// A task or a set of tasks that can fail, still held where its scope
-/// ends normally, would be dropped without being waited for, and its
-/// error lost (docs/design/concurrency.md, "Tasks"). On an early exit
-/// (`return`, `!`, a `break`) the drop is what cancels it, and is not
-/// reported.
+/// A task or a set of tasks that can fail, which some path still holds where
+/// its scope ends normally, would be dropped there without being waited for,
+/// and its error lost (docs/design/concurrency.md, "Tasks"). On an early exit
+/// (`return`, `!`, a `break`, a `continue`) the drop is what cancels it, and
+/// is not reported.
 pub fn checkLostTasks(self: *Checker, start: u32) Error!void {
     const ctx = self.sema;
     for (start..self.vars.items.len) |i| {
+        const id: VarId = @intCast(i);
         const h = self.vars.items[i];
         const ty = h.ty orelse continue;
-        if (!self.flowLive(@intCast(i))) continue;
+        if (!self.mayDrop(id)) continue;
+        const partly = !self.flowLive(id);
         // What another place owns is not dropped here.
         if (!h.standsInPlace() and try again.mayFail(self, ty)) {
-            try notes.err(self, h.decl, "`{s}`" ++ lost_error, .{h.name});
-            if (self.quiet == 0) if (self.asks) |a| try a.lost.put(self.gpa, h.decl, .{ .name = h.name, .discard = canDiscard(self, @intCast(i), a.body) });
+            if (partly) {
+                try notes.err(self, h.decl, "`{s}`" ++ lost_partly ++ ": throw it away there with `<{s}`, or " ++ lost_call, .{ h.name, h.name });
+                try notes.notePartly(self, id);
+            } else try notes.err(self, h.decl, "`{s}`" ++ lost_what ++ ": " ++ lost_call, .{h.name});
+            if (self.quiet == 0) if (self.asks) |a| try a.lost.put(self.gpa, h.decl, .{ .name = h.name, .partly = partly, .discard = partly or canDiscard(self, id, a.body) });
             continue;
         }
         if (!sema.losesError(ctx, ty)) continue;
-        if (sema.isTaskSet(ctx, ty)) {
+        const set = sema.isTaskSet(ctx, ty);
+        if (partly) {
+            if (set) {
+                try notes.err(self, h.decl, "the tasks of `{s}` can fail, and some path drops them where its scope ends without waiting for them, so their errors would be lost there: wait for them there too, `>{s}!`, or throw them away there with `<{s}`", .{ h.name, h.name, h.name });
+            } else try notes.err(self, h.decl, "the task `{s}` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost there: wait for it there too, `>{s}!`, or throw it away there with `<{s}`", .{ h.name, h.name, h.name });
+            try notes.notePartly(self, id);
+        } else if (set) {
             try notes.err(self, h.decl, "the tasks of `{s}` can fail, and they are dropped where its scope ends without being waited for, so their errors would be lost: wait for them, `>{s}!`, or handle the error with `catch`", .{ h.name, h.name });
         } else try notes.err(self, h.decl, "the task `{s}` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost: wait for it, `>{s}!`, or handle its error with `catch`", .{ h.name, h.name });
     }
