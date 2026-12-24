@@ -65,7 +65,10 @@ mkdir -p r/bin r/test/cli r/fake
 printf '#!/bin/sh\nexit 0\n' >r/fake/zig
 printf '#!/bin/bash\nhere=%q\n' "$PWD/r" >r/bin/rig
 cat >>r/bin/rig <<'EOF2'
-says() { sed -n 's/.*print("\(.*\)").*/\1/p' "$1"; }
+says() {
+    if grep -q '^use lib$' "$1" && [[ ! -e ${1%/*}/lib.rig ]]; then echo "no module lib" >&2; return 1; fi
+    sed -n 's/.*print("\(.*\)").*/\1/p' "$1"
+}
 case "$1 $2" in
 'batch build')
     shift 2
@@ -108,6 +111,41 @@ out=$(packs); expect_rc $? 0 "the next run: $out"
 expect_eq "$(wc -l <r/builds | tr -d ' ')" 2 "the next run builds the pack again"
 out=$(packs); expect_rc $? 0 "the run after it: $out"
 expect_eq "$(wc -l <r/builds | tr -d ' ')" 2 "a pack that holds its cases is not built again"
+
+# A case's folder holds its own files alone, in a checkout used again too:
+# a test that says `use lib` and gives no `lib.rig` never finds the one of the
+# case that had its number before, nor what that one's runs left.
+rm r/test/rig/*.rig.test
+cat >r/test/rig/pack.rig.test <<'EOF2'
+test "gives its module", "a"
+  use lib
+
+  sub main()
+    print("a")
+
+  file "lib.rig"
+    pub fun one() -> Int
+      1
+EOF2
+out=$(packs); expect_rc $? 0 "a case with a module: $out"
+home=r/.zig-cache/rig-tests/pack/cases/000
+[[ -e $home/lib.rig ]] || fail $? "the module is not at $home/lib.rig"
+mkdir -p "$home/main.rig.out" && echo old >"$home/main.rig.out/old"
+out=$(packs); expect_rc $? 0 "the same case again: $out"
+[[ -e $home/main.rig.out/old ]] || fail $? "what the runs of an unchanged case left is gone, so each run builds it again"
+cat >r/test/rig/pack.rig.test <<'EOF2'
+test "gives no module", "a"
+  use lib
+
+  sub main()
+    print("a")
+
+  file "other.rig"
+    pub fun one() -> Int
+      1
+EOF2
+out=$(packs); expect_rc $? 1 "a case whose module is another case's: $out"
+expect_eq "$(cd "$home" && find . -type f | sort | tr '\n' ' ')" "./main.rig ./other.rig " "the folder's files"
 
 # A `fail` item: text an error contains, or a /regex/ one matches. A
 # regex that matches no error fails its case, and so does one that is
