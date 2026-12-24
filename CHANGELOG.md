@@ -28,12 +28,12 @@ the `rig` to check with).
 ### Fixed
 
 - **`rig check` no longer crashes on a hint about another module's type parameter.** Where a call through a type of another module gives another type than the place it goes to expects, the hint names the type parameter an argument filled. Its name was looked up among this module's names: `if Map.remove(<m, 2)` with a `Map[Int, Int]` stopped `rig check` with an internal panic, and `w: lib.Wrap[U8] = lib.Wrap.make(n)` could say that `lib.Wrap.make` takes `main = Int`. It now says `Elem = Int`, the name `lib` gives it.
-- **The advice for a `?` on a List a loop's header makes keeps the loop's index.** `for i, x in ?names()` was told to write `for x in names()`, which has no `i`; it is now told `for i, x in names()`.
 - An enum may stand after what names it. A compile-time parameter of its type, an object's `none kind == .empty`, and a type's size worked out from one of its variants were refused where the enum, plain or generic, was declared later in the module.
 - A call of another module's compile-time function in this module's own declarations, and the hint for a wrong type argument of another module's generic type, could stop the compiler with an internal error, or not, by how many types were declared before.
 - An object may name as its none a variant of an enum with a variant written `b()`, or of a generic enum, where no variant holds a value. `rig check` accepted it, and Zig then refused the program.
 - The error for a generic call that takes the wrong type argument shows the call to write whole, `lib.Opt[lib.Opt[U8]].some(lib.Opt.some(1))`, where it ended in `some(...)`.
 - **A branching value builds as an operand, an element, and a range's end in a generic body.** Whoever reads a value that branches records whether it is read or taken, since the emitted code for a `T` that may or may not move depends on it. An operator, an array literal whose type nothing states, `[n of x]`, and a range recorded nothing. So with `a, b: T` and `T: Copy`, `(a if c else b) + a`, `z = [(o ?? b), a]`, `z = [2 of (o ?? b)]`, and `0..(a if c else b)` stopped the build with "internal error: cannot emit a value whose use no context recorded". They are safe programs, and each now builds.
+- **Advice to write a loop's header another way keeps the loop's index.** Over a List the header makes, `for i, x in ?names()` was told to write `for x in names()`, which has no `i`; it is now told `for i, x in names()`. Where the body writes an element, `p.n = i` under `for i, p in ps`, it said `for p in !ps`, and now says `for i, p in !ps`.
 
 ## v0.7.10 (2026-12-23)
 

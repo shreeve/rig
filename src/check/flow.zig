@@ -933,7 +933,7 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
             });
             // An element of an array the loop takes is the body's own.
             if (eff == .move and !source.isKind(.@"..")) try self.owned_bindings.put(self.ctx.allocator, sym, {});
-            if ((mode == .iter or mode == .read) and !source.isKind(.@"..") and ViewCheck.hands(self, source).hasStorage() and !sema.isReadOrWriteView(self.ctx, elem_ty)) try self.copied_from.put(self.ctx.allocator, sym, .{ .place = source, .kind = .loop });
+            if ((mode == .iter or mode == .read) and !source.isKind(.@"..") and ViewCheck.hands(self, source).hasStorage() and !sema.isReadOrWriteView(self.ctx, elem_ty)) try self.copied_from.put(self.ctx.allocator, sym, .{ .place = source, .kind = .loop, .index = index_binding });
         }
         if (self.ctx.symbolOf(index_binding)) |sym| {
             (try self.ctx.symbolMut(sym)).ty = self.t().int_id;

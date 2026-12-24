@@ -2355,3 +2355,39 @@ test "made list: that advice applied", '''
       print(i, x)
     for i, x in !v
       print(i, x)
+
+fail "a loop's element written, with an index", "7:5: cannot assign to `p`: it is a copy of an element of `ps`; to change the elements in place, loop with `for i, p in !ps`", "9:5: cannot assign to `p`: it is a copy of an element of `ps`; to change the elements in place, loop with `for _, p in !ps`", "11:7: cannot change `p`: it is a copy of an element of `ps`; to change the elements in place, loop with `for i, p in !ps`", errors: 3
+  obj P
+    n: Int
+
+  sub main()
+    ps = List([P(n: 5), P(n: 6)])
+    for i, p in ps
+      p.n = i
+    for _, p in ps
+      p.n = p.n + 3
+    for i, p in ps
+      (!p).add(i)
+    for p in ?ps
+      print(p.n)
+
+  sub P.add(!@, k: Int)
+    @n = @n + k
+
+test "that advice applied: a loop's element written, with an index", "3\n5"
+  obj P
+    n: Int
+
+  sub main()
+    ps = List([P(n: 5), P(n: 6)])
+    for i, p in !ps
+      p.n = i
+    for _, p in !ps
+      p.n = p.n + 3
+    for i, p in !ps
+      (!p).add(i)
+    for p in ?ps
+      print(p.n)
+
+  sub P.add(!@, k: Int)
+    @n = @n + k
