@@ -37,9 +37,10 @@ previous agents' private notes: what was decided is in this repository.
   merge of its release commit, on which every release gate ran
   (`tools/release-gates`). `v0.7.10` to `v0.7.5` are the merges of their
   release commits, `v0.7.4` is 9624b1b38, `v0.7.3` is 7a571aa52.
-- **0.7.11 holds** ([CHANGELOG](CHANGELOG.md)): a type's method held against
-  every API that declares it, which closes [[OPEN D: how many]] memory-safety holes
-  ([advisory](docs/advisories/2026-12-24-two-apis-one-method.md)); APIs that
+- **0.7.11 holds** ([CHANGELOG](CHANGELOG.md)): three memory-safety holes closed: two
+  where a type's method was held against one of two APIs that declare it, in every
+  release since 0.3.0, and a Cell of an enum with a variant `b()` shared between tasks
+  ([advisory](docs/advisories/2026-12-24-two-apis-and-shared-cells.md)); APIs that
   share a name; answers that do not depend on where a type is declared; a task
   that can fail and a `Cell[T]`'s `compare_swap` asked at each instance.
 - **0.7.10 holds** ([CHANGELOG](CHANGELOG.md)): nine memory-safety holes
@@ -130,22 +131,25 @@ before every item below, with an advisory.
    beside a call that changes it, which is refused though safe, and the signatures of
    `Map.add_made` and `HashMap.add_made`
    ([known limits](docs/releases/v0.7.10.md#known-limits)).
-3. **Deferred code:** a `defer` that changes what a view of a value with a
+3. **`rig check` that does not end,** on a type that names itself at a type twice
+   as large (`obj Grow[T]` with a field `*Grow[Pair[T, T]]?`): a known limit, in 0.7.9
+   and 0.7.10 too, for 0.7.12.
+4. **Deferred code:** a `defer` that changes what a view of a value with a
    name still holds is rejected, also where that is safe.
-4. **The reference checker's generic abstentions**
+5. **The reference checker's generic abstentions**
    ([v0.7.6's known limits](docs/releases/v0.7.6.md#known-limits)).
-5. **The allocator's settings and the dead variables** (ROADMAP debt
+6. **The allocator's settings and the dead variables** (ROADMAP debt
    items 3 and 6), which need not hold the tag.
-6. **Smaller:** the `check` bench guard's baseline, taken on the old Mac;
+7. **Smaller:** the `check` bench guard's baseline, taken on the old Mac;
    Trig's checker driver as one unit or 32, and a test of the Trig that
    ships (one unit, PGO, and BOLT), which no gate builds; and a list of
    expected differences for the release's Examples check, which the owner
    sees first.
-7. **Check cost:** 0.7.8 checks Trig with 0.32% more instructions, which the
+8. **Check cost:** 0.7.8 checks Trig with 0.32% more instructions, which the
    owner accepted, 0.7.9 with 0.57% more again, 0.7.10 with
    0.39% more and about 0.5% more time, whose cause is open, and 0.7.11 with
    [[OPEN C: check cost]]; find it, and bring the sum back under 0.15% ([slow-rows.md](docs/internals/slow-rows.md), rows 11 to 13).
-8. **The release gates and the tag,** then Trig's pin.
+9. **The release gates and the tag,** then Trig's pin.
 
 The owner's open decisions and their defaults are in his notes
 (`misc/agents/rig/`).

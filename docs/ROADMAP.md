@@ -45,9 +45,10 @@ change, so that a program migrates once for each:
   error, a type's name reaches every method Rig gives the type, a `for` names
   its variable, and a `$plain` that a generic body cannot answer is an error
   ([release notes](releases/v0.7.10.md)).
-- **0.7.11, a small safety release: done** (owner, 2026-12-23). A type's method
-  is held against every API that declares it
-  ([advisory](advisories/2026-12-24-two-apis-one-method.md)); APIs may share a
+- **0.7.11, a small safety release: done** (owner, 2026-12-23). Three
+  memory-safety holes closed: a type's method is held against every API that
+  declares it, and tasks share no Cell of an enum with a variant `b()`
+  ([advisory](advisories/2026-12-24-two-apis-and-shared-cells.md)); APIs may share a
   name; no answer depends on where a type is declared; and the two fixes that
   0.7.9's notes promised: `compare_swap` on a `Cell[T]` in a generic body, and a
   task that can fail given to a generic function as a plain `T`

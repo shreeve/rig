@@ -229,9 +229,11 @@ from `rig check`. Each fix is by hand.
 | 0.7.10 | 0.7.11 | The error says |
 |---|---|---|
 | a type whose method meets `First` and not `Second`, under `api Both: First + Second`, where both declare it; also where the program calls it through `First` only | the section "A method meets every API that declares it", below | `` `X.pick` may give a view of `a`, but `Last.pick` does not: ...; add `a` to the `from` of `Last.pick` ``, or what else the two differ in |
+| `api C: A + B`, where `A` declares `fun get[T](?@, o: ?T) -> Int` and `B` declares `fun get(?@, o: ?String, k: Int) -> Int`, and `obj X: C` with `A`'s | another name in one of the two, `get_at`, and both methods in `X` | `` `X.get` is to meet `A`, which declares `...`, and `B`, which declares `...`; no one method meets both: rename it in one of the two, or provide them on two types `` |
 | `api C: B + A`, where `A` requires a method that `B` gives a default, and a type that provides `C` without writing it | the method in the type, with the default's body; the section "One API's default does not give what another requires", below | `` `X` provides `C` but has no method `same`; declare `fun same(?@, o: ?Self) -> Bool` in `X` `` |
 | `type Item` in `api Mb: Mk`, where `Mk` declares `type Item` | leave it out, and write `Self.Item` | `` `Mb` builds on `Mk`, which declares `type Item`: an API takes the associated types of those it builds on as they are, and declares none of them again `` |
 | `type Item` in `api Mb: Iter` | another name, `type Other` | `` `Mb` builds on `Iter`, which gives `Item`: ... `` |
+| `flip(+c)&` with a `c: *Cell[K]`, where the enum `K` has a variant written `b()` | the variant written `b`, and `.b` where it is made | [[OPEN C: the message, and the row]] |
 | `(!c).compare_swap(a, b)` on a `Cell[T]` in a generic body, called at a `U8` or an optional | `[T: Copy + Eq + Owned]`, and `if c.get() == a` then `(!c).set(b)`. Such a Cell stays on one thread, so nothing comes between the two unless the code between them waits | `` `put[U8]` cannot use `T = U8`: the generic body calls `compare_swap` on a `Cell[T]`, which compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum): change the Cell with `set` or `swap` `` |
 | `(!c).add(n)` or `(!c).sub(n)` on a `Cell[T]` in a generic body, called at a `U8` or a `Float` | `(!c).set(c.get() + n)`, in code that names the type. **Not for a `Cell[Float]` that tasks share**, where that loses changes: `old = c.get()`, then `while not (!c).compare_swap(old, old + n)` with `old = c.get()` as its body | `` `more[Float]` cannot use `T = Float`: the generic body calls `add` on a `Cell[T]`, which counts, so it is a `Cell[Int]`'s: change the Cell with `set`, `swap`, or `compare_swap` `` |
 | `eat(save(3)&)`, where `sub eat[T](x: T)` lets `x` go out of scope and `save` can fail | wait first and pass what it gives, `t = save(3)&` then `eat(>t catch -1)`; or throw it away in the body, `_ = <x` | `` `eat[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped where its scope ends without being waited for, so its error would be lost: ... `` |
@@ -1148,7 +1150,7 @@ sub main()
 Where an API builds on two that each declare a method of one name, a type's
 method was held against the one named first. It is now held against both, since
 a call can come through either
-([advisory](advisories/2026-12-24-two-apis-one-method.md)). So a program that
+([advisory](advisories/2026-12-24-two-apis-and-shared-cells.md)). So a program that
 only calls through the first ran, safely, and is rejected:
 
 ```rig reject
