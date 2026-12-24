@@ -25,7 +25,8 @@ In parts 1 and 2, a type that names `Both` on its header must meet both APIs.
 Where the two declare a method of one name, the compiler held the type's method
 against the API named first, and never against the other. A call through the
 other then relied on a promise nobody had checked. With the two APIs named on
-the header itself, `obj X: First + Second`, both were always checked.
+the header itself, `obj X: First + Second`, both were always checked, but for the
+questions about `$plain` (part 4).
 
 ### 1. The method's result views more than the second API says
 
@@ -348,18 +349,24 @@ Upgrade to 0.7.11 and build again. A program it accepts needs no change.
 [MIGRATING-0.7](../MIGRATING-0.7.md#a-method-meets-every-api-that-declares-it-0711)
 says what to write in one it rejects.
 
-Until you upgrade, where tasks share a Cell of such a type, make it a plain enum:
-no `b()`, only `b`, no type parameter, and an enum in place of an error set. The
-program is then right in 0.7.10 too. And look for an API
-built on two that declare a method of one name. Name the two on the type's header
-in its place, `obj X: First + Second`: 0.7.10 then checks the method against both,
-and gives the error 0.7.11 gives.
+If you can't upgrade yet, do all of these that apply. Each was run with 0.7.10 and the
+sanitizer, but this is no proof that a program is then safe: only 0.7.11 checks it.
 
-Where a type writes a method that an API declares with two bounds on one type
-parameter, write the bounds in the API's order: in the type's own method, in one an
-`add` gives, and in every API that declares the method. Where the API's own body asks
-`$plain`, ask the same questions in the same order in the type's method, also in what it
-calls, and write the bounds on associated types in the API's order too.
+- **A Cell that tasks share (part 3):** make its type a plain enum: `b` in place of
+  `b()`, no type parameter, and an enum in place of an error set.
+- **An API built on two that each declare a method of one name (parts 1 and 2):** name
+  the two on the type's header in its place, `obj X: First + Second`. 0.7.10 then holds
+  against both what the method's result views, what the method keeps, how it takes its
+  values, whether it runs a closure once, and the types, and rejects one that does not
+  meet both. It does not do so for every question about `$plain`: follow the last point
+  too. Where a function needs an `X` as a `Both`, this can't be written: upgrade.
+- **Bounds (part 5):** write a method's bounds in one order everywhere: in every API that
+  declares it, in the type's own method, and in one an `add` gives. The same goes for
+  the bounds on associated types.
+- **`$plain` (part 4):** where a body in an API or a type's method asks `$plain`, itself
+  or in what it calls, ask the same questions in the same order in every API that
+  declares the method and in the type's method. One whose answer is not used is
+  `_ = $plain(M.Key)`.
 
 ## How it was found, and what we did
 
