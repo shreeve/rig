@@ -1055,7 +1055,11 @@ pub const ModuleGraph = struct {
         // Which tests are known to pass rests on the ownership checker's
         // acceptance (docs/internals/INTERNALS.md, "Proven checks").
         const t1 = timing.start(self.timing);
-        if (m.state == .checked) try proofs.check(m.sema, m.ir);
+        if (m.state == .checked) {
+            try proofs.check(m.sema, m.ir);
+            try sema.reportLost(m.sema);
+            if (m.sema.hasErrors()) m.state = .failed;
+        }
         timing.stop(self.timing, .proofs, t1);
         // The module's LIR served its checks; emit lowers it again as it
         // writes it, so no more than one module's is held at once.

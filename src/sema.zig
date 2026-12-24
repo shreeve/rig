@@ -9101,7 +9101,6 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     // The caller's slice is temporary; the emitter reads the imports later.
     ctx.imports = try ctx.arena.allocator().dupe(ImportEntry, opts.imports);
     ctx.foreign_semas = opts.modules;
-    ctx.program_types.lost = null;
     // Each import was checked first, so its reach is known and no longer
     // than this one.
     ctx.reach = try .initEmpty(allocator, opts.modules.count() + 1);
@@ -9209,9 +9208,9 @@ fn checkBindingAccess(ctx: *SemContext) std.mem.Allocator.Error!void {
 pub const LostAnswer = struct {
     place: []const u8,
     ty: TypeId,
-    /// `undecided`: what argument `ty` gives this associated type, or what
-    /// `ty` holds where null. An error in every build.
-    of: ?union(enum) { assoc: SymbolRef, parts } = null,
+    /// `undecided`: what argument `ty` gives this associated type, what `ty`
+    /// holds, or what declares it. An error in every build.
+    of: ?union(enum) { assoc: SymbolRef, parts, decl } = null,
 };
 
 /// `place` asks what `ty` is or holds and finds nothing that says, which no
@@ -9248,8 +9247,9 @@ fn assocUndecided(ctx: *const SemContext, comptime place: []const u8, assoc: Sym
 /// Report the first question that had no answer since the last report, a
 /// program with another error aside: the answer is lost for that error's
 /// sake. Asked after each stage that may ask one: a module's check, its
-/// ownership check (`modules.check`), what the whole program decides
-/// (`ModuleGraph.decide`), and emit (`main.emitPackage`).
+/// ownership check and its proofs (`modules.check`), what the whole program
+/// decides (`ModuleGraph.decide`), and emit (`main.emitPackage`). A question
+/// lost between two of them waits for the next.
 pub fn reportLost(ctx: *SemContext) std.mem.Allocator.Error!void {
     const t = ctx.program_types;
     const lost = t.lost orelse return;
@@ -9260,6 +9260,7 @@ pub fn reportLost(ctx: *SemContext) std.mem.Allocator.Error!void {
         return ctx.err(ctx.instantiation_sites.get(lost.ty) orelse 0, "internal error: {s} has no answer for `{s}`", .{ lost.place, shown });
     switch (of) {
         .parts => try reportParts(ctx, lost.ty),
+        .decl => try ctx.err(0, "cannot find the declaration of a type of another module (`{s}`), so the program is not built; please report this", .{shown}),
         .assoc => |assoc| {
             const home = homeOf(ctx, assoc);
             const item = home.symbols.items[assoc.sym].name;
@@ -10838,10 +10839,7 @@ fn holdsIn(ctx: *SemContext, ty: TypeId, params: []const SymbolId, held: []bool)
         // its drop runs through its table (docs/design/apis.md, Stage 4).
         .api_object => .{ .glue = true },
         .nominal => blk: {
-            const decl = nominalDecl(ctx, ty) orelse {
-                notEstablished(ctx, "holdsIn, of a declared type,", ty);
-                break :blk .{ .glue = true, .any_error = true };
-            };
+            const decl = nominalDecl(ctx, ty) orelse break :blk .{ .glue = true, .any_error = true };
             const c = contentsOf(decl.ctx, decl.sym);
             break :blk .{ .glue = c.glue, .plain = c.plain, .vector = c.vector, .any_error = c.any_error };
         },
@@ -11017,10 +11015,7 @@ fn reachOf(ctx: *const SemContext, ty: TypeId, mask: Reach, into: ?struct { edge
         // A `*{A + Syncs}` holds a frozen value, which holds no view.
         .shared, .weak => |inner| return if (frozenObject(ctx, inner)) .{} else reachOf(ctx, inner, mask.within(Reach.views_only), into),
         .nominal => |r| blk: {
-            if (!ctx.owns(r)) break :blk Reach.of((nominalDecl(ctx, ty) orelse {
-                notEstablished(ctx, "reachOf, of a declared type,", ty);
-                break :blk .all;
-            }).symbol().contents);
+            if (!ctx.owns(r)) break :blk Reach.of((nominalDecl(ctx, ty) orelse break :blk .all).symbol().contents);
             const e = into orelse break :blk Reach.of(ctx.symbols.items[r.sym].contents);
             try e.edges.append(ctx.allocator, .{ .from = r.sym, .to = e.owner, .mask = mask });
             break :blk .{};
@@ -11911,7 +11906,7 @@ fn minBytesOf(ctx: *SemContext, ty: TypeId, top: bool) std.mem.Allocator.Error!?
         // One of another module is sized where it is declared
         // (`checkTypeSizes`).
         .nominal => |r| if (ctx.owns(r)) try fieldBytes(ctx, r, .empty) else blk: {
-            const foreign = ctx.foreign_semas.get(r.module_id) orelse break :blk null;
+            const foreign = declaring(ctx, ty, r) orelse break :blk null;
             const declared = foreign.types.find(.{ .nominal = r }) orelse break :blk null;
             break :blk foreign.byte_sizes.get(declared) orelse null;
         },
@@ -12097,7 +12092,7 @@ pub fn valueDepth(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!u32 {
             // One of another module is measured where it is declared
             // (`checkTypeSizes`).
             .nominal => |r| if (ctx.owns(r)) deepest +| 1 else blk: {
-                const foreign = ctx.foreign_semas.get(r.module_id) orelse break :blk 1;
+                const foreign = declaring(ctx, done.ty, r) orelse break :blk 1;
                 const declared = foreign.types.find(.{ .nominal = r }) orelse break :blk 1;
                 break :blk foreign.value_depths.get(declared) orelse 1;
             },
@@ -12649,7 +12644,7 @@ fn collectErrorSets(ctx: *SemContext, in: *const SemContext, module_id: ?u32, na
 /// enum, an error set, or a built-in type.
 pub fn isObject(ctx: *const SemContext, ty: TypeId) bool {
     return switch (ctx.types.get(ty)) {
-        .nominal => |r| isObjectSym(if (ctx.owns(r)) ctx else ctx.foreign_semas.get(r.module_id) orelse return false, r.sym),
+        .nominal => |r| isObjectSym(declaring(ctx, ty, r) orelse return false, r.sym),
         .parameterized_nominal => |pn| isObjectSym(homeOf(ctx, pn.sym), pn.sym.sym),
         else => false,
     };
@@ -12670,7 +12665,7 @@ pub fn isCompoundSym(ctx: *const SemContext, sym_id: SymbolId) bool {
 /// is a pointer whatever its type arguments (`copiedByReadView`).
 pub fn isCompound(ctx: *const SemContext, ty: TypeId) bool {
     const sym, const in = switch (ctx.types.get(ty)) {
-        .nominal => |r| .{ r.sym, if (ctx.owns(r)) ctx else ctx.foreign_semas.get(r.module_id) orelse return false },
+        .nominal => |r| .{ r.sym, declaring(ctx, ty, r) orelse return false },
         .parameterized_nominal => |pn| .{ pn.sym.sym, homeOf(ctx, pn.sym) },
         else => return false,
     };
@@ -12745,7 +12740,7 @@ pub const NamedNone = struct { field: []const u8, value: Wide, variant: ?[]const
 /// null for any other type.
 pub fn namedNoneOf(ctx: *const SemContext, ty: TypeId) ?NamedNone {
     return switch (ctx.types.get(ty)) {
-        .nominal => |r| (if (ctx.owns(r)) ctx else ctx.foreign_semas.get(r.module_id) orelse return null).named_nones.get(r.sym),
+        .nominal => |r| (declaring(ctx, ty, r) orelse return null).named_nones.get(r.sym),
         else => null,
     };
 }
@@ -14819,15 +14814,22 @@ pub fn madeDefault(ctx: *const SemContext, d: Sexp, ty: TypeId) bool {
     return false;
 }
 
+/// The module that declares type `ty`, which `r` names. Where the program
+/// has none, which no program is known to do, some of those that ask answer
+/// "no", so it is an error in every build (`undecided`).
+fn declaring(ctx: *const SemContext, ty: TypeId, r: SymbolRef) ?*const SemContext {
+    if (ctx.owns(r)) return ctx;
+    if (ctx.foreign_semas.get(r.module_id)) |m| if (r.sym < m.symbols.items.len) return m;
+    undecided(ctx, .{ .place = "declaring", .ty = ty, .of = .decl });
+    return null;
+}
+
 /// The declaration behind a (possibly viewed) nominal type, local or
-/// imported.
+/// imported; null for any other type (and see `declaring`).
 pub fn nominalDecl(ctx: *const SemContext, ty_id: TypeId) ?NominalDecl {
-    return switch (ctx.types.get(unwrapViews(ctx, ty_id))) {
-        .nominal => |r| if (ctx.owns(r)) .{ .ctx = ctx, .sym = r.sym } else blk: {
-            const foreign = ctx.foreign_semas.get(r.module_id) orelse break :blk null;
-            if (r.sym >= foreign.symbols.items.len) break :blk null;
-            break :blk .{ .ctx = foreign, .sym = r.sym, .module_id = r.module_id };
-        },
+    const ty = unwrapViews(ctx, ty_id);
+    return switch (ctx.types.get(ty)) {
+        .nominal => |r| .{ .ctx = declaring(ctx, ty, r) orelse return null, .sym = r.sym, .module_id = if (ctx.owns(r)) null else r.module_id },
         .parameterized_nominal => |pn| .{ .ctx = homeOf(ctx, pn.sym), .sym = pn.sym.sym, .module_id = if (ctx.owns(pn.sym)) null else pn.sym.module_id },
         else => null,
     };
@@ -16092,7 +16094,7 @@ pub const duration = struct {
 /// Whether `ty` is std.time's `Duration`.
 pub fn isDurationType(ctx: *const SemContext, ty: TypeId) bool {
     const sym, const in = switch (ctx.types.get(ty)) {
-        .nominal => |r| .{ r.sym, if (ctx.owns(r)) ctx else ctx.foreign_semas.get(r.module_id) orelse return false },
+        .nominal => |r| .{ r.sym, declaring(ctx, ty, r) orelse return false },
         else => return false,
     };
     return in.is_std and std.mem.eql(u8, in.name, "std.time") and std.mem.eql(u8, in.symbols.items[sym].name, "Duration");
@@ -16799,12 +16801,12 @@ fn blockerOf(ctx: *const SemContext, ty: TypeId, how: Crossing) ?Blocker {
 /// A type parameter `ty` reaches whose bounds do not name `Sends` (or
 /// `Syncs`, by `how`): a `T` checked by its bounds (every generic
 /// declaration's) crosses only as its bounds say; any other as each
-/// instance does.
+/// instance does. `ty` itself when memory runs out.
 fn boundBlocker(ctx: *const SemContext, ty: TypeId, how: Crossing) ?TypeId {
     if (!ctx.typeInfo(ty).has_type_var) return null;
     var params: std.ArrayList(SymbolId) = .empty;
     defer params.deinit(ctx.allocator);
-    reachedTypeVars(ctx, ty, &params, ctx.allocator) catch return null;
+    reachedTypeVars(ctx, ty, &params, ctx.allocator) catch return ty;
     for (params.items) |p| {
         if (!checkedByBounds(ctx.symbols.items[p]) or boundApis(ctx, ctx.symbols.items[p]).contains(if (how == .moves) .Sends else .Syncs)) continue;
         return ctx.types.find(.{ .type_var = ctx.ref(p) }) orelse ty;
@@ -17120,10 +17122,7 @@ fn taskIn(ctx: *const SemContext, ty: TypeId, seen: *FastMap(SymbolKey, void)) b
             if (taskIn(ctx, part, seen)) return true;
         },
         .nominal => |r| if (ctx.owns(r)) return fieldsHoldTask(ctx, r.sym, seen) else {
-            const decl = nominalDecl(ctx, ty) orelse {
-                notEstablished(ctx, "taskIn, of a declared type,", ty);
-                return true;
-            };
+            const decl = nominalDecl(ctx, ty) orelse return true;
             return fieldsHoldTask(decl.ctx, decl.sym, seen);
         },
         else => {
@@ -17468,10 +17467,7 @@ fn ownedParts(node: ViewNode, f: anytype) std.mem.Allocator.Error!void {
         .fallible => |inner| try f.visit(.{ .ctx = ctx, .ty = inner.ok, .inst = node.inst, .held = true }),
         .array => |a| try f.visit(.{ .ctx = ctx, .ty = a.elem, .inst = node.inst, .elem = true, .held = true }),
         .nominal => {
-            const decl = nominalDecl(ctx, node.ty) orelse {
-                notEstablished(ctx, "ownedParts, of a declared type,", node.ty);
-                return f.visit(.{ .ctx = ctx, .ty = type_unresolved, .held = true });
-            };
+            const decl = nominalDecl(ctx, node.ty) orelse return f.visit(.{ .ctx = ctx, .ty = type_unresolved, .held = true });
             for (decl.symbol().fields orelse &.{}) |*fld| {
                 for (dataFields(fld)) |d| try f.visit(.{ .ctx = decl.ctx, .ty = d.ty, .held = true });
             }
@@ -18449,10 +18445,7 @@ fn unprintedIn(ctx: *const SemContext, ty: TypeId, a: std.mem.Allocator, find: e
             .parameterized_nominal, .nominal => {},
             else => continue,
         }
-        const decl = nominalDecl(c, item.ty) orelse {
-            notEstablished(c, "unprintedIn, of a declared type,", item.ty);
-            return if (c == ctx) item.ty else ty;
-        };
+        const decl = nominalDecl(c, item.ty) orelse return if (c == ctx) item.ty else ty;
         // A type that prints itself prints no part it does not choose to:
         // its method's own requirements cover its type arguments.
         if (ownApiMethod(decl.ctx.symbols.items[decl.sym], .Print) != null) continue;
@@ -18862,11 +18855,7 @@ fn deepCloneable(ctx: *const SemContext, ty: TypeId, frame: ?*const CloneFrame, 
             break :blk fieldsCloneable(decl.ctx, decl.sym, &inner, seen);
         },
         .nominal => |r| blk: {
-            if (!ctx.owns(r)) {
-                const foreign = ctx.foreign_semas.get(r.module_id) orelse break :blk false;
-                if (r.sym >= foreign.symbols.items.len) break :blk false;
-                break :blk fieldsCloneable(foreign, r.sym, null, seen);
-            }
+            if (!ctx.owns(r)) break :blk fieldsCloneable(declaring(ctx, ty, r) orelse break :blk false, r.sym, null, seen);
             const decl = declaredAt(ctx, r.sym) orelse break :blk false;
             break :blk fieldsCloneable(decl.ctx, decl.sym, null, seen);
         },
@@ -22453,6 +22442,12 @@ test "a question about a type with no answer is answered the safe way, and is an
             try take(c.program_types, place, answered);
         }
 
+        /// What asked about a type found no module that declares it.
+        fn undeclared(c: *SemContext, asked_of: []const u8, answered: bool) !void {
+            errdefer std.debug.print("{s} does not stop at a type no module declares\n", .{asked_of});
+            return refused(c, "declaring", "cannot find the declaration of a type of another module", answered);
+        }
+
         fn take(types: *program.Types, place: []const u8, safe: bool) !void {
             const lost = types.lost orelse {
                 std.debug.print("no stop at {s}\n", .{place});
@@ -22464,19 +22459,31 @@ test "a question about a type with no answer is answered the safe way, and is an
         }
     };
     try std.testing.expect(!ctx.hasErrors() and t.lost == null);
-    // A type of a module that is not there.
+    // A type of a module that is not there: whatever asks what declares it
+    // stops every build, whether or not its own answer is a safe one.
     const nowhere = try ctx.intern(.{ .nominal = .{ .module_id = 99, .sym = 1 } });
-    try Stop.at(t, "holdsIn", moves(ctx, nowhere) == .yes and !try isPlain(ctx, nowhere));
-    t.lost = null;
+    try Stop.undeclared(ctx, "moves", moves(ctx, nowhere) == .yes and !try isPlain(ctx, nowhere));
     const reach = try reachOf(ctx, nowhere, .all, null);
-    try Stop.at(t, "reachOf", reach == Reach.all);
+    try Stop.undeclared(ctx, "reachOf", reach == Reach.all);
     const prints = try printable(ctx, nowhere);
-    try Stop.at(t, "unprintedIn", !prints);
+    try Stop.undeclared(ctx, "printable", !prints);
     const targets = try viewTargets(ctx, a, nowhere);
-    try Stop.at(t, "ownedParts", targets.any);
+    try Stop.undeclared(ctx, "viewTargets", targets.any);
     const leads = try viewReach(ctx, a, nowhere, try ctx.intern(.{ .read_view = ctx.types.int_id }));
-    try Stop.at(t, "ownedParts", leads == .owned);
-    try Stop.at(t, "taskIn", holdsTask(ctx, nowhere));
+    try Stop.undeclared(ctx, "viewReach", leads == .owned);
+    try Stop.undeclared(ctx, "holdsTask", holdsTask(ctx, nowhere));
+    try Stop.undeclared(ctx, "blockerOf", blockerOf(ctx, nowhere, .moves) != null);
+    // These know no safe answer.
+    try Stop.undeclared(ctx, "nominalDecl", nominalDecl(ctx, nowhere) == null);
+    try Stop.undeclared(ctx, "isPlainEnum", !isPlainEnum(ctx, nowhere));
+    try Stop.undeclared(ctx, "isErrorSet", !isErrorSet(ctx, nowhere));
+    try Stop.undeclared(ctx, "declaresMember", !try declaresMember(ctx, nowhere, "drop"));
+    try Stop.undeclared(ctx, "wordBits", wordBits(ctx, nowhere) == null);
+    try Stop.undeclared(ctx, "objectUnowned", try objectUnowned(ctx, nowhere) == null);
+    try Stop.undeclared(ctx, "isObject", !isObject(ctx, nowhere));
+    try Stop.undeclared(ctx, "isCompound", !isCompound(ctx, nowhere));
+    try Stop.undeclared(ctx, "namedNoneOf", namedNoneOf(ctx, nowhere) == null);
+    try Stop.undeclared(ctx, "isDurationType", !isDurationType(ctx, nowhere));
     // A type argument, and what it gives an associated type, whose
     // `$plain` nothing recorded.
     const q = ctx.lookup(module_scope, "Q").?;
@@ -22529,6 +22536,48 @@ test "a question about a type with no answer is answered the safe way, and is an
     const frame: CloneFrame = .{ .params = &.{m}, .args = &.{ctx.types.bool_id}, .args_ctx = ctx, .parent = null, .inst = w };
     const clones = deepCloneable(ctx, item_ty, &frame, null);
     try Stop.at(t, "deepCloneable", !clones);
+}
+
+test "what keeps a type parameter from a task is found, or said to be there, when memory runs out" {
+    var r = try factsRun(
+        \\fun keep[T](x: T) -> T
+        \\  x
+        \\
+    );
+    defer r.deinit();
+    const ctx = &r.ctx;
+    const keep = ctx.types.get(ctx.symbols.items[ctx.lookup(module_scope, "keep").?].ty).function;
+    const t = try ctx.intern(.{ .type_var = keep.ct_syms[0] });
+    const a = ctx.allocator;
+    defer ctx.allocator = a;
+    for ([_]Crossing{ .moves, .shares }) |how| {
+        ctx.allocator = a;
+        try std.testing.expectEqual(t, boundBlocker(ctx, t, how).?);
+        ctx.allocator = std.testing.failing_allocator;
+        try std.testing.expect(boundBlocker(ctx, t, how) != null);
+    }
+}
+
+test "a question lost after a module's last report is reported with the next module, not forgotten" {
+    const a = std.testing.allocator;
+    var types: program.Types = try .init(a);
+    defer types.deinit(a);
+    const source = "fun one() -> Int\n  1\n";
+    var p1 = parser.Parser.init(a, source);
+    defer p1.deinit();
+    var first = try check(a, source, try p1.parseProgram(), .{ .types = &types, .module_id = 1, .is_root = true });
+    defer first.deinit();
+    try std.testing.expect(!first.hasErrors() and types.lost == null);
+    undecided(&first, .{ .place = "declaring", .ty = first.types.int_id, .of = .decl });
+    var modules: ModuleMap = .empty;
+    defer modules.deinit(a);
+    try modules.ensureUnusedCapacity(a, 1);
+    modules.putAssumeCapacity(1, &first);
+    var p2 = parser.Parser.init(a, source);
+    defer p2.deinit();
+    var second = try check(a, source, try p2.parseProgram(), .{ .types = &types, .module_id = 2, .modules = &modules });
+    defer second.deinit();
+    try std.testing.expect(second.hasErrors() and types.lost == null);
 }
 
 test "an associated type not found is an error in every build, in a generic body's types too" {
