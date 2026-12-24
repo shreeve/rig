@@ -105,7 +105,7 @@ def unused(tag, n):
 MSG = re.compile(r'^(.*?\.rig):(\d+):(\d+):\s+(error|warning|note): (.*)$')
 # Messages about two declarations, or said once for the first of several
 # places, whose order in the file they follow.
-ORDERED = re.compile(r'duplicate (declaration|member)|provides `.*` twice|which both apply to|both have a member|depends on itself|calls itself through|cannot use `|first declared|is used before it has a value')
+ORDERED = re.compile(r'duplicate (declaration|member)|provides `.*` twice|which both apply to|both have a member|depends on itself|calls itself through|cannot use `|first declared|is used before it has a value|would store a write view')
 SYNTAX = re.compile(r': error: (unexpected |hidden character|unterminated|invalid |a keyword is not|`[^`]*` is a keyword|inconsistent indentation|a tab)')
 
 def ordered(msgs):
