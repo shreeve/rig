@@ -1135,11 +1135,12 @@ pub fn requireHoldsLiteral(self: *Checker, tv: TypeId, lit_ty: TypeId, lit: Sexp
 }
 
 /// The values of constant `e` that wraps, a `T`'s (`cteval.constAtEach`),
-/// kept for a requirement.
+/// recorded for emit (`each_constants`) and kept for a requirement.
 fn constAtEach(self: *Checker, e: Sexp) Error!?*const sema.IntEach {
     const found = sema.cteval.constAtEach(self.ctx, e) orelse return null;
     const each = try self.ctx.arena.allocator().create(sema.IntEach);
     each.* = found;
+    try self.ctx.record(.each_constants, e, each);
     return each;
 }
 

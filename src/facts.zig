@@ -569,8 +569,10 @@ pub const Facts = struct {
         return sema.cteval.constIntOf(f.c(), e);
     }
 
-    pub fn constAtEach(f: Facts, e: Sexp) ?sema.IntEach {
-        return sema.cteval.constAtEach(f.c(), e);
+    /// What each integer type gives a constant of a type parameter that
+    /// wraps, as the checker recorded (`each_constants`).
+    pub fn eachConstantOf(f: Facts, e: Sexp) ?*const IntEach {
+        return f.c().eachConstantOf(e);
     }
     /// `Int.max` and the like.
     pub fn intLimit(f: Facts, e: Sexp) ?TypedInt {

@@ -2697,6 +2697,10 @@ pub const Facts = struct {
     /// `String("…")`, or `T()` of an object one of whose fields' is.
     /// Emit makes each where a value is made, never as a Zig default.
     made_defaults: FastMap(u64, void) = .empty,
+    /// Constants of literals beside a type parameter, a part of which wraps
+    /// or stops at the type's limits -> the value each integer type gives
+    /// (`cteval.constAtEach`). Emit writes the one its instance's type gives.
+    each_constants: FastMap(NodeKey, *const IntEach) = .empty,
     /// The short forms (`.name`, `.name(fields)`) that a `??` or `catch`
     /// fallback gives, whose enum type comes from the value the fallback
     /// stands for, which Zig cannot see.
@@ -4017,6 +4021,7 @@ fn writeFactValue(ctx: *const SemContext, a: std.mem.Allocator, w: *std.Io.Write
                 try writeWitness(ctx, a, w, ow);
             }
         },
+        *const IntEach => for (int_each, v) |info, x| if (x) |n| try w.print(" {s}{d}={d}", .{ if (info.signed) "I" else "U", info.width(), n }),
         // A field a pattern leaves out shows as `-`.
         []const Sexp => for (v) |b| try w.print(" {s}", .{identAt(ctx.source, b) orelse "-"}),
         []const PayloadTest => for (v) |t| try w.print(" {s}", .{@tagName(t)}),
@@ -7301,6 +7306,11 @@ pub const SemContext = struct {
 
     pub fn memberCompares(self: *const SemContext, member: Field) MemberCompares {
         return self.facts.member_compares.get(member.decl_pos) orelse .{};
+    }
+
+    pub fn eachConstantOf(self: *const SemContext, e: Sexp) ?*const IntEach {
+        if (self.facts.each_constants.count() == 0) return null;
+        return self.facts.each_constants.get(nodeKey(e) orelse return null);
     }
 
     pub fn isMadeDefault(self: *const SemContext, node: Sexp) bool {

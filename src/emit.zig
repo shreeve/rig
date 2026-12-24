@@ -8317,7 +8317,7 @@ pub const Emitter = struct {
         const head = sexp.kind().?;
         const saved_rt = self.rt_names;
         defer self.rt_names = saved_rt;
-        if (self.facts.constAtEach(sexp)) |each| return self.emitEach(self.typeOf(sexp).?, each);
+        if (self.facts.eachConstantOf(sexp)) |each| return self.emitEach(self.typeOf(sexp).?, each.*);
         switch (head) {
             // Literal operands of float or type-parameter arithmetic take
             // its type.
