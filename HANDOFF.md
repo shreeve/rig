@@ -136,8 +136,10 @@ before every item below, with an advisory.
 3. **`rig check` that does not end,** on a type that names itself at a type twice
    as large (`obj Grow[T]` with a field `*Grow[Pair[T, T]]?`): a known limit, in 0.7.9
    and 0.7.10 too, for 0.7.12.
-4. **A type that reaches one API by two paths,** `obj X: Mk + Cc` with `api Cc: Mk`,
-   fails in Zig in one shape
+4. **A method with a bound of its own that asks `$plain(M.Item)`,**
+   `fun V[T: Mk].asks(?@)`, is refused where the function it asks through stands below
+   it, or stops with an internal error where a `V` holds a type without the bound. New
+   in 0.7.10, not unsafe
    ([known limits](docs/releases/v0.7.11.md#known-limits)), for 0.7.12.
 5. **Deferred code:** a `defer` that changes what a view of a value with a
    name still holds is rejected, also where that is safe.

@@ -310,6 +310,9 @@ sub main()
 `X.go` calls `Mk.tell`, which gives 1. The call through `A` runs `Mj`'s `tell` in its
 place: 0.7.10 prints `direct 1 through the API 2`. **The result is wrong, with no
 message.** In other programs of this shape Zig stops the build, and some run right.
+Of 2,640 generated programs that differ only in the order of the bounds, 0.7.10 gave a
+wrong result in 319, and Zig stopped 838. They were made to hit this fault, so they do
+not say how often it is met.
 
 It can also read freed memory, where the two methods give different things. Let
 `Mk.tell` give a `Static`, a text that is always there, let `Mj.tell` give a
