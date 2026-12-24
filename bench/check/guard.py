@@ -171,10 +171,14 @@ def main():
         now = {"instructions": fewest_instructions(rig, work, 7)}
         load = os.getloadavg()[0]
         times, why = {}, ""
+        skipped = wait is None and not update and load >= LOAD_LIMIT
         if wait is not None:
             times, why = pass_times_when_quiet(rig, work, 7, wait)
-        elif update or load < LOAD_LIMIT:
+            why = why and "no quiet machine in %g min: %s" % (wait, why)
+        elif not skipped:
             times = pass_times(rig, work, 7)
+        if not times and not skipped and not why:
+            why = "rig check --time printed none"
         for k, v in times.items():
             now["ms." + k] = v
         exps = {}
@@ -192,6 +196,8 @@ def main():
     if update:
         if bad:
             sys.exit("guard: not updating the baseline while a scaling pair fails")
+        if why:
+            sys.exit("guard: not updating the baseline without the pass times: " + why)
         with open(BASE, "w") as w:
             w.write("# rig check of bench/check/gen.py's workload, ReleaseSafe; bench/check/guard.py --update writes it\n")
             w.write("# instructions: fewest of 7; ms.PASS: best of 7 of `rig check --time`, on the Mac\n")
@@ -206,23 +212,27 @@ def main():
         flag += ", at a load of %.1f: confirm it under %.0f, where the count reads lowest" % (load, LOAD_LIMIT)
     bad += bool(flag)
     print("instructions %d (baseline %d, %.1f%% %s; load %.1f)%s" % (now["instructions"], base["instructions"], abs(ratio - 1) * 100, "more" if ratio >= 1 else "fewer", load, flag))
-    if why:
-        bad += 1
-        print("passes: NOT MEASURED, no quiet machine in %g min: %s" % (wait, why))
-    elif not times:
+    if skipped:
         print("passes: skipped, load %.1f is %.0f or more" % (load, LOAD_LIMIT))
+    elif why:
+        bad += 1
+        print("passes: NOT MEASURED, " + why)
     else:
-        for k, b in base.items():
-            if not k.startswith("ms."):
-                continue
-            v = now.get(k)
-            if v is None:
-                print("%-16s missing from rig check --time  REGRESSION" % k[3:])
-                bad += 1
+        names = [k for k in {**base, **now} if k.startswith("ms.")]
+        alone = [k[3:] for k in names if k not in now or k not in base]
+        for k in names:
+            v, b = now.get(k), base.get(k)
+            if v is None or b is None:
+                print("%-16s missing from %s  REGRESSION" % (k[3:], "rig check --time" if v is None else "guard.txt"))
                 continue
             slow = v > b * PASS_LIMIT and v - b > PASS_FLOOR_MS
             bad += slow
             print("%-16s %8.3f ms (baseline %.3f)%s" % (k[3:], v, b, "  REGRESSION" if slow else ""))
+        if alone:
+            bad += 1
+            print("passes: NOT COMPARED, not in both rig check --time and guard.txt: " + ", ".join(alone))
+        else:
+            print("passes: all %d measured and compared" % len(names))
     sys.exit(1 if bad else 0)
 
 

@@ -28,9 +28,14 @@ def count(rig, d, n):
     return int(base["instructions"]) if name == "workload" else 10**6 * int(name.split("_")[1])
 def times(rig, d, n):
     print("measured")
+    if "NONE" in os.environ: return {}
     if os.path.exists("then.json"): os.rename("then.json", "ripsaw.json")
     slow = float(os.environ.get("SLOW", 1))
-    return {k[3:]: v * slow for k, v in base.items() if k.startswith("ms.")}
+    found = {k[3:]: v * slow for k, v in base.items() if k.startswith("ms.")}
+    found.pop(os.environ.get("GONE"), None)
+    if "EXTRA" in os.environ: found["new_pass"] = 1.0
+    return found
+if "BASE" in os.environ: guard.BASE = os.environ["BASE"]
 loads = [float(x) for x in os.environ["LOADS"].split()]
 os.getloadavg = lambda: (loads.pop(0) if len(loads) > 1 else loads[0], 0, 0)
 guard.fewest_instructions, guard.pass_times = count, times
@@ -55,7 +60,7 @@ LOADS=2 SLOW=1.5 says 1 "REGRESSION" "by hand, slower"
 
 # In a release: a quiet machine, and each thing in the way.
 LOADS=2 says 0 "typecheck" "quiet" --wait 0.002
-expect_eq "$(grep -c measured <<<"$out")" 1 "quiet, measured once"
+expect_eq "$(grep -c '^measured$' <<<"$out")" 1 "quiet, measured once"
 expect_has "$out" "beside the passes: before: none; after: none" "quiet"
 LOADS=2 SLOW=1.5 says 1 "REGRESSION" "quiet, slower" --wait 0.002
 LOADS=5.2 says 1 "${missing}load 5.2 is 5 or more" "a load" --wait 0.002
@@ -74,6 +79,25 @@ RIPSAW_RUN=7 LOADS=2 says 0 "typecheck" "the job the guard runs in" --wait 0.002
 echo '{"running": false}' >ripsaw.json; LOADS=2 says 0 "typecheck" "no pool" --wait 0.002
 expect_lacks() { ! grep -qF -- "$2" <<<"$1" || fail "$3: has [$2] in: $1"; }
 
+# Green only when every pass is measured and compared: no times read, a pass
+# gone or new, and a baseline without times are red, by hand too.
+quiet; grep -v '^ms\.' "$ROOT/bench/check/guard.txt" >bare.txt
+for by in "" "--wait 0.002"; do
+    LOADS=2 says 0 "passes: all 9 measured and compared" "all ($by)" $by
+    LOADS=2 NONE=1 says 1 "passes: NOT MEASURED, rig check --time printed none" "no times read ($by)" $by
+    LOADS=2 GONE=lower says 1 "passes: NOT COMPARED, not in both rig check --time and guard.txt: lower" "a pass gone ($by)" $by
+    LOADS=2 EXTRA=1 says 1 "passes: NOT COMPARED, not in both rig check --time and guard.txt: new_pass" "a new pass ($by)" $by
+    LOADS=2 BASE=$PWD/bare.txt says 1 "passes: NOT COMPARED, not in both rig check --time and guard.txt: lex_and_parse, resolve" "a baseline with no times ($by)" $by
+done
+
+# --update writes a whole baseline or none.
+cp "$ROOT/bench/check/guard.txt" new.txt
+LOADS=5.2 BASE=$PWD/new.txt says 1 "not updating the baseline without the pass times: no quiet machine" "an update, never quiet" --update --wait 0.002
+LOADS=2 NONE=1 BASE=$PWD/new.txt says 1 "not updating the baseline without the pass times: rig check --time printed none" "an update, no times read" --update
+cmp new.txt "$ROOT/bench/check/guard.txt" || fail $? "a refused update wrote guard.txt"
+LOADS=2 SLOW=2 BASE=$PWD/new.txt says 0 "guard: wrote" "an update" --update --wait 0.002
+expect_eq "$(grep -c '^ms\.' new.txt)" 9 "an update's times"
+
 # It waits, and times taken while a job came are not counted.
 quiet; LOADS="9 9 9 2" says 0 "passes: waiting" "a load that goes" --wait 1
 expect_has "$out" "typecheck" "a load that goes"
@@ -88,13 +112,21 @@ mkdir bench/check
 cat >bench/check/guard.py <<'P'
 import os, sys
 assert sys.argv[1:] == ["--rig", os.environ["RIG"], "--wait", "15"], sys.argv
-if os.path.exists("late"):
-    print("passes: NOT MEASURED, no quiet machine in 15 min: load 9.0 is 5 or more"); sys.exit(1)
+said = open("said").read()
+print(said)
+sys.exit("NOT MEASURED" in said or "REGRESSION" in said)
 P
 printf '#!/bin/bash\necho 1\n' >bin/rig; printf '#!/bin/bash\necho 1\n' >bin/sysctl; chmod +x bin/*
+echo "passes: all 9 measured and compared" >said
 out=$(PATH=$PWD/bin:$PATH bash "$ROOT/tools/release/guards.sh" "$PWD/bin/rig" 2>/dev/null); expect_rc $? 0 "guards: $out"
 expect_eq "$(tail -n 1 <<<"$out")" "guards GREEN" "guards"
-touch late
+echo "passes: NOT MEASURED, no quiet machine in 15 min: load 9.0 is 5 or more" >said
 out=$(PATH=$PWD/bin:$PATH bash "$ROOT/tools/release/guards.sh" "$PWD/bin/rig" 2>/dev/null); expect_rc $? 1 "guards, never quiet: $out"
-expect_eq "$(tail -n 1 <<<"$out")" "guards RED: check; pass times not measured, no quiet machine in 15 min: load 9.0 is 5 or more" "guards, never quiet"
+expect_eq "$(tail -n 1 <<<"$out")" "guards RED: check; passes: NOT MEASURED, no quiet machine in 15 min: load 9.0 is 5 or more" "guards, never quiet"
 expect_has "$out" "guards run: 4" "guards, never quiet"
+echo "passes: skipped, load 5.2 is 5 or more" >said
+out=$(PATH=$PWD/bin:$PATH bash "$ROOT/tools/release/guards.sh" "$PWD/bin/rig" 2>/dev/null); expect_rc $? 1 "guards, a guard that ends with 0 and no times: $out"
+expect_eq "$(tail -n 1 <<<"$out")" "guards RED: check; passes: not said to be measured and compared" "guards, a guard that ends with 0 and no times"
+printf 'lower 20.0 ms (baseline 10.0)  REGRESSION\npasses: all 9 measured and compared\n' >said
+out=$(PATH=$PWD/bin:$PATH bash "$ROOT/tools/release/guards.sh" "$PWD/bin/rig" 2>/dev/null); expect_rc $? 1 "guards, a slower pass: $out"
+expect_eq "$(tail -n 1 <<<"$out")" "guards RED: check" "guards, a slower pass"
