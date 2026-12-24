@@ -1140,7 +1140,7 @@ fn constAtEach(self: *Checker, e: Sexp) Error!?*const sema.IntEach {
     const found = sema.cteval.constAtEach(self.ctx, e) orelse return null;
     const each = try self.ctx.arena.allocator().create(sema.IntEach);
     each.* = found;
-    try self.ctx.record(.each_constants, e, each);
+    try self.ctx.recordEachConstant(e, each);
     return each;
 }
 

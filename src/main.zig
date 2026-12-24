@@ -499,6 +499,9 @@ pub fn main(init: std.process.Init) !void {
         sema.handed_fault = if (std.mem.startsWith(u8, fault, "empty")) .empty else .written;
         sema.handed_unchecked = std.mem.endsWith(u8, fault, "-unchecked");
     };
+    if (sema.each_can_be_wrong) if (env.get("RIG_SELF_CHECK_EACH")) |fault| {
+        sema.each_fault = std.meta.stringToEnum(sema.EachFault, fault) orelse .none;
+    };
     sema.projection_stats = sema.projection() and env.flag("RIG_PROJECTION_STATS");
     sema.projection_verify = sema.projection() and env.flag("RIG_PROJECTION_VERIFY");
     sema.closure_memo_verify = env.flag("RIG_CLOSURE_MEMO_VERIFY");

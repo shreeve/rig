@@ -1646,6 +1646,13 @@ inline fn handedFault(f: HandedFault) bool {
 }
 pub const HandedFault = enum { none, empty, written };
 pub const handed_can_be_wrong = @import("build_options").self_check;
+/// A fault in what check records of a constant that wraps
+/// (`SemContext.recordEachConstant`), which a self-check build makes on
+/// purpose (`RIG_SELF_CHECK_EACH`) for test/cli/each_record.sh: no record, or
+/// one of other values.
+pub const EachFault = enum { none, missing, written };
+pub const each_can_be_wrong = @import("build_options").self_check;
+pub var each_fault: if (each_can_be_wrong) EachFault else void = if (each_can_be_wrong) .none else {};
 pub var handed_fault: if (handed_can_be_wrong) HandedFault else void = if (handed_can_be_wrong) .none else {};
 pub var handed_unchecked: if (handed_can_be_wrong) bool else void = if (handed_can_be_wrong) false else {};
 
@@ -7518,7 +7525,37 @@ pub const SemContext = struct {
         return self.facts.member_compares.get(member.decl_pos) orelse .{};
     }
 
+    /// Record the values `each` of constant `e` (`each_constants`), or what
+    /// `each_fault` makes of them.
+    pub fn recordEachConstant(self: *SemContext, e: Sexp, each: *const IntEach) !void {
+        if (comptime each_can_be_wrong) switch (each_fault) {
+            .none => {},
+            .missing => return,
+            .written => {
+                const other = try self.arena.allocator().create(IntEach);
+                for (other, each) |*o, v| o.* = if (v) |x| x ^ 1 else null;
+                return self.record(.each_constants, e, other);
+            },
+        };
+        try self.record(.each_constants, e, each);
+    }
+
+    /// The values recorded for constant `e` (`each_constants`). A self-check
+    /// build folds `e` again wherever emit asks, and stops where the record
+    /// is missing or says anything else. In any other build, emit would write
+    /// a constant without its record as the program does, each part a `T` and
+    /// each operation the type's: Zig then gives the same value, or stops the
+    /// build at a part that the type does not hold.
     pub fn eachConstantOf(self: *const SemContext, e: Sexp) ?*const IntEach {
+        if (comptime each_can_be_wrong) {
+            const recorded = if (nodeKey(e)) |k| self.facts.each_constants.get(k) else null;
+            const folded = cteval.constAtEach(self, e);
+            if (!std.meta.eql(if (recorded) |r| r.* else null, folded)) {
+                const at = diag.lineCol(self.source, self.startOf(e));
+                std.debug.panic("internal error: `{s}`: the constant at {d}:{d} {s}", .{ self.name, at.line, at.col, if (recorded == null) "has values that check did not record" else "was recorded with other values than it has" });
+            }
+            return recorded;
+        }
         if (self.facts.each_constants.count() == 0) return null;
         return self.facts.each_constants.get(nodeKey(e) orelse return null);
     }
