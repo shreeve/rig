@@ -360,13 +360,13 @@ sanitizer, but this is no proof that a program is then safe: only 0.7.11 checks 
   values, whether it runs a closure once, and the types, and rejects one that does not
   meet both. It does not do so for every question about `$plain`: follow the last point
   too. Where a function needs an `X` as a `Both`, this can't be written: upgrade.
-- **Bounds (part 5):** write a method's bounds in one order everywhere: in every API that
+- **Bounds (parts 4 and 5):** write a method's bounds in one order everywhere: in every API that
   declares it, in the type's own method, and in one an `add` gives. The same goes for
   the bounds on associated types.
 - **`$plain` (part 4):** where a body in an API or a type's method asks `$plain`, itself
   or in what it calls, ask the same questions in the same order in every API that
   declares the method and in the type's method. One whose answer is not used is
-  `_ = $plain(M.Key)`.
+  `_ = $plain(M.Key)`. Follow the point on bounds too.
 
 ## How it was found, and what we did
 
@@ -404,6 +404,6 @@ the bounds in the API's order. The form with one question in each body used free
 in 0.7.9 and 0.7.10, run on macOS only; with bounds on the associated types, in the API's
 order, it did so in the 16 releases before 0.7.10, which stops that build.
 
-Part 5 is in the same 17 releases as the first three: its program that reads freed
+Part 5 is in the same 17 releases as the others: its program that reads freed
 memory does so in every one, and is right in every one with the bounds in the API's
 order. The program with the wrong result was run with 0.7.9 and 0.7.10.
