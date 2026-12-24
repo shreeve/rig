@@ -1361,6 +1361,9 @@ pub const Repr = struct {
     /// A word-sized object (`sema.wordBits`): its read views copy it, and
     /// held as one word it keeps its halves' alignment.
     word_sized: bool = false,
+    /// An enum of one word (`sema.isWordEnum`): the checker lets a
+    /// `*Cell` of it go to other tasks, so the Cell is atomic (`isWord`).
+    one_word: bool = false,
 };
 
 /// The `Repr` `T` carries, or null for a type that carries none.
@@ -2886,12 +2889,37 @@ inline fn intOrder(a: anytype, b: anytype) std.math.Order {
 /// they cross cores.
 fn synchronized(comptime T: type) bool {
     if (@typeInfo(T) != .@"struct") return false;
-    if (@hasDecl(T, decl(.synced))) return true;
+    if (@hasDecl(T, decl(.synced))) {
+        if (concurrent) inline for (@typeInfo(T).@"struct".field_types) |F| if (plainCell(F)) disagree(T);
+        return true;
+    }
     // An actor's handles go to other tasks (`tasks.Actor`).
     if (@hasDecl(T, "__rig_actor")) return true;
     // So do a channel's (`tasks.Chan`).
     if (@hasDecl(T, "__rig_chan")) return true;
     return @hasDecl(T, "__rig_word") and T.__rig_word;
+}
+
+/// Whether `T` is a Cell that one task changes at a time.
+fn plainCell(comptime T: type) bool {
+    return @typeInfo(T) == .@"struct" and @hasDecl(T, "__rig_word") and !T.__rig_word;
+}
+
+/// The checker let `T` go to other tasks, and here it is not atomic.
+fn disagree(comptime T: type) noreturn {
+    @compileError("rig: the checker and the runtime disagree on whether `" ++ @typeName(T) ++ "` goes to other tasks");
+}
+
+/// Stop the build where a task that any core may run is given a handle to
+/// a Cell, or a view of one, that is not atomic (`tasks.Task.spawn`): the
+/// checker makes such a task a local one. `Args` is the task's arguments,
+/// as a tuple's type.
+pub fn assertCrosses(comptime Args: type) void {
+    comptime for (@typeInfo(Args).@"struct".field_types) |Arg| {
+        var T = Arg;
+        while (@typeInfo(T) == .pointer and @typeInfo(T).pointer.size == .one) T = @typeInfo(T).pointer.child;
+        if (@typeInfo(T) == .@"struct" and @hasDecl(T, "__rig_shared") and plainCell(@FieldType(T, "value"))) disagree(Arg);
+    };
 }
 
 /// The counted allocation behind `*T`. `strong` counts owning handles;
@@ -3006,9 +3034,16 @@ fn Counted(comptime T: type, comptime is_frozen: bool) type {
 }
 
 /// One machine word, which a Cell many tasks change holds: an `Int`, a
-/// `Bool`, a `Float`, or a plain enum.
+/// `Bool`, a `Float`, or a plain enum. For an enum the program declares the
+/// checker decides (`Repr.one_word`), by which it lets the Cell's handles go
+/// to other tasks; one Zig does not hold as an `enum` cannot be changed at
+/// once, so the build stops where the two disagree.
 fn isWord(comptime T: type) bool {
-    return T == i64 or T == bool or T == f64 or @typeInfo(T) == .@"enum";
+    if (T == i64 or T == bool or T == f64) return true;
+    const held = @typeInfo(T) == .@"enum";
+    const r = reprOf(T) orelse return held;
+    if (r.one_word != held) @compileError("rig: the checker and the runtime disagree on whether `" ++ @typeName(T) ++ "` is one word");
+    return held;
 }
 
 // Releasing a box can release the boxes its value holds, recursively: a
@@ -3318,7 +3353,7 @@ pub fn Cell(comptime T: type) type {
         /// sequentially consistent, so a program sees one order of all of
         /// them and none is lost (`synchronized`). Elsewhere a Cell is
         /// plain memory.
-        pub const __rig_word = concurrent and isWord(T);
+        pub const __rig_word = isWord(T) and concurrent;
         const atomic = __rig_word;
 
         // A `Float` is exchanged and compared through its bits.
