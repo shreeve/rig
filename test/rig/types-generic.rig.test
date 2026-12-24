@@ -2176,6 +2176,11 @@ test "generic literal operands", '''
   [11.0, 36.0, 4.0, 3.0, -4.0, 9.0] true [3.0, 10.0, 90.0, 0.5, 5.0, 7.5]
   255 8 70 103
   307 264 3 103
+  7 135 135
+  162 207 207
+  13 8 8
+  7 135 135
+  7 -9223372036854775801 9223372036854775815
   0.3 0.3
 '''
   # Literals combined with a generic `T` take the instance's type: the
@@ -2243,6 +2248,16 @@ test "generic literal operands", '''
     fun folded(?@) -> T
       (@v ^ (300 -% 250)) + (300 - 250)
 
+    # A constant that wraps or stops partway does so in `T`, before what is
+    # around it reads it.
+    fun partway(?@, n: Int) -> T
+      match n
+        0 => @v + (255 +% 1) / 2
+        1 => @v + ((200 +| 100) - 100)
+        2 => @v + ((4 -| 9) + 5 + (1 if n == 2 else 2))
+        3 => @v + ((255 +% 1) / 2 if n == 3 else 2)
+        _ => @v + (9223372036854775807 +% 1)
+
   a: Acc[Int] = Acc(total: 5)
   f: Acc[Float] = Acc(total: 2.5)
   u: Bits[U8] = Bits(v: 7)
@@ -2258,6 +2273,9 @@ test "generic literal operands", '''
   w: Bits[Int] = Bits(v: 7)
   print(u.stopped(true), u.wrapped(true), u.masked(true), u.folded())
   print(w.stopped(true), w.wrapped(true), w.masked(false), w.folded())
+  l: Bits[I128] = Bits(v: 7)
+  for n in 0..5
+    print(u.partway(n), w.partway(n), l.partway(n))
   h: Acc[F32] = Acc(total: 3)
   print(h.scaled(true), Acc(total: 3.0).scaled(true))
 
@@ -2288,6 +2306,27 @@ fail "generic literal that branches must fit", "22:1: `add[U8]` cannot use `T = 
   wide(F32(4), true)
   exact(F32(4), true)
   shift(U8(4), true)
+
+fail "generic constant that wraps partway must be one of the type's", "17:1: `half[U8]` cannot use `T = U8`: the generic body divides by a constant that is 0 in `U8`", "18:1: `sum[U8]` cannot use `T = U8`: the generic body applies `+` to a `T` and a constant that wraps or stops at its type's limits, which is none of `U8`", "19:1: `shift[U8]` cannot use `T = U8`: the generic body shifts a `T` by 8 bits, which `U8` is too narrow for", errors: 3
+  # At `U8`, `255 +% 1` is 0, and `(5 -% 7) + 10` is past 255.
+  sub half[T: Copy + Integer + Print](a: T)
+    print(a / (255 +% 1), (255 +% 1) / a)
+
+  sub sum[T: Copy + Integer + Print](a: T)
+    print(a + ((5 -% 7) + 10))
+
+  sub shift[T: Copy + Integer + Print](a: T)
+    print(a + (1 << 9 >> 8))
+
+  half(4)
+  sum(4)
+  shift(4)
+  half(I16(4))
+  sum(I8(4))
+  shift(U16(4))
+  half(U8(4))
+  sum(U8(4))
+  shift(U8(4))
 
 fail "literal that branches negated beside an unsigned number", "3:15: cannot negate a value of unsigned type `U8`", errors: 1
   # Zig refused it.

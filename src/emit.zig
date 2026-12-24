@@ -8271,6 +8271,18 @@ pub const Emitter = struct {
         try self.w.print("{d}))", .{v});
     }
 
+    /// A constant that wraps, as type parameter `ty`'s: the value its integer
+    /// type gives. No instance has a type that gives none
+    /// (`Requirement.constant`).
+    fn emitEach(self: *Emitter, ty: TypeId, each: facts.IntEach) Error!void {
+        try self.writeAsOpen(ty);
+        try self.w.writeAll("switch (");
+        try self.emitTypeTy(ty);
+        try self.w.writeAll(") {");
+        for (facts.int_each, each) |info, v| if (v) |x| try self.w.print(" {s}{d} => {d},", .{ if (info.signed) "i" else "u", info.width(), x });
+        try self.w.writeAll(" else => unreachable })");
+    }
+
     /// Constant arithmetic `e` computed in float type `ty`. (One with
     /// another operator is an integer's: `Requirement.whole_division`,
     /// `.integer`.)
@@ -8299,6 +8311,7 @@ pub const Emitter = struct {
         const head = sexp.kind().?;
         const saved_rt = self.rt_names;
         defer self.rt_names = saved_rt;
+        if (self.facts.constAtEach(sexp)) |each| return self.emitEach(self.typeOf(sexp).?, each);
         switch (head) {
             // Literal operands of float or type-parameter arithmetic take
             // its type.

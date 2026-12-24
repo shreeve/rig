@@ -152,6 +152,24 @@ pub const SimdType = struct { elem: TypeId, len: TypeId };
 /// on them.
 pub const Wide = i256;
 
+/// The integer types, `Int` as an `I64`, and a value for each
+/// (`cteval.constAtEach`).
+pub const int_each = each: {
+    var out: [10]IntInfo = undefined;
+    for (0..5) |i| for ([_]bool{ true, false }, 0..) |signed, k| {
+        out[2 * i + k] = .{ .bits = 8 << i, .signed = signed };
+    };
+    break :each out;
+};
+pub const IntEach = [int_each.len]?Wide;
+
+/// The place of integer type `info` in `int_each`.
+pub fn eachIndex(info: IntInfo) usize {
+    return for (int_each, 0..) |x, i| {
+        if (x.width() == info.width() and x.signed == info.signed) break i;
+    } else unreachable;
+}
+
 pub const CtValue = union(enum) { int: Wide };
 
 /// The largest array length: lengths run from 0 to 2^32 - 1.
@@ -4071,6 +4089,11 @@ pub const Requirement = union(enum) {
     /// A float as wide as `Float`: the body combines the value with a
     /// float literal, or constant float arithmetic, past F32's range.
     wide_float,
+    /// Holds a constant that wraps or stops at the type's limits, whose value
+    /// each integer type gives (`cteval.constAtEach`); null where it is none.
+    constant: *const IntEach,
+    /// Such a constant divides, and is not 0 in the type.
+    divisor: *const IntEach,
     /// An integer wider than this many bits: the body shifts the value
     /// by a constant amount.
     shift: Wide,
@@ -4172,6 +4195,8 @@ pub const Requirement = union(enum) {
             .float => "a float literal",
             .fits => "an integer literal",
             .wide_float => "a float literal past F32's range",
+            .constant => "a constant that wraps",
+            .divisor => "a constant that wraps to 0",
             .shift => "a constant shift",
             .copies => "a value that copies",
             .clones => "a value that clones",

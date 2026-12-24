@@ -1178,6 +1178,37 @@ pub fn constIntOf(ctx: *const SemContext, e: Sexp) ?Wide {
     };
 }
 
+/// The values of constant `e` of literals, a type parameter's, in each
+/// integer type, where a part of it wraps or stops at the type's limits, so
+/// they may differ; null in each that `e` is no constant of. Null for any
+/// other `e`, whose value no type changes.
+pub fn constAtEach(ctx: *const SemContext, e: Sexp) ?sema.IntEach {
+    const ty = ctx.typeOf(e) orelse return null;
+    if (e != .list or ctx.types.get(ty) != .type_var or !hasWrap(e) or constInt(ctx, e) != .not_constant) return null;
+    var each: sema.IntEach = undefined;
+    var some = false;
+    for (&each, sema.int_each) |*v, info| {
+        v.* = switch (constIntBy(ctx, e, CheckedNames{ .ctx = ctx, .at = info })) {
+            .value => |x| if (sema.intInfoFits(info, x)) x else null,
+            else => null,
+        };
+        if (v.* != null) some = true;
+    }
+    return if (some) each else null;
+}
+
+/// Whether `e` holds an operation that wraps or stops at its type's limits.
+fn hasWrap(e: Sexp) bool {
+    if (e != .list) return false;
+    switch (e.kind() orelse return false) {
+        .@"+%", .@"-%", .@"*%", .@"+|", .@"-|", .@"<<%" => return true,
+        .@"+", .@"-", .@"*", .@"/", .@"%", .@"<<", .@">>", .@"&", .@"|", .@"^", .neg => {},
+        else => return false,
+    }
+    for (e.items()) |c| if (hasWrap(c)) return true;
+    return false;
+}
+
 /// What `fold` knows of checked code, from the facts the checker
 /// recorded: the symbol a name is, a constant binding's value (known once
 /// its declaration is checked) and an imported constant's (`lib.N`), and
@@ -1191,6 +1222,9 @@ pub fn constIntOf(ctx: *const SemContext, e: Sexp) ?Wide {
 pub const CheckedNames = struct {
     ctx: *const SemContext,
     partial: bool = false,
+    /// The integer type a type parameter's literal arithmetic is computed
+    /// in (`constAtEach`); null where no instance is chosen.
+    at: ?IntInfo = null,
     tparams: []const Sexp = &.{},
     values: []const CtVal = &.{},
 
@@ -1222,10 +1256,7 @@ pub const CheckedNames = struct {
     pub fn literalInt(self: CheckedNames, e: Sexp) ?IntInfo {
         return switch (self.ctx.types.get(self.ctx.typeOf(e) orelse return null)) {
             .int => |i| i,
-            // A `T`'s width is not known here: the literals wrap as an
-            // `Int`'s, and an instance that does not hold what they give
-            // is refused (`Requirement.fits`).
-            .type_var => .{},
+            .type_var => self.at,
             else => null,
         };
     }

@@ -51,6 +51,8 @@ pub const BindHold = lir.BindHold;
 pub const SwapCall = sema.SwapCall;
 pub const Builtin = sema.Builtin;
 pub const Wide = sema.Wide;
+pub const IntEach = sema.IntEach;
+pub const int_each = sema.int_each;
 pub const Type = sema.Type;
 pub const TypeStore = sema.TypeStore;
 pub const Symbol = sema.Symbol;
@@ -564,6 +566,10 @@ pub const Facts = struct {
     /// The value of an integer constant expression.
     pub fn constIntOf(f: Facts, e: Sexp) ?Wide {
         return sema.cteval.constIntOf(f.c(), e);
+    }
+
+    pub fn constAtEach(f: Facts, e: Sexp) ?sema.IntEach {
+        return sema.cteval.constAtEach(f.c(), e);
     }
     /// `Int.max` and the like.
     pub fn intLimit(f: Facts, e: Sexp) ?TypedInt {

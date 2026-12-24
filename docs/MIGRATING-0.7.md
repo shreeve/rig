@@ -1206,6 +1206,10 @@ panic: integer overflow
 | `a * (0.1 if c else 2.5)`, `a` is 3 | `F32` | `0.30000000000000004` | `0.3` |
 | `(1 if c else 2) * (1 if c else 2) - a`, `a` is 4 | `U8` | `-3` | stops: "integer overflow" |
 | `a * (255 +% 1)`, `a` is 300 | `U16` | `76800` | stops: "integer overflow" |
+| `a + ((4 -\| 9) + 6)`, `a` is 1 | `U64` | `2` | `7` |
+| `a + (9223372036854775807 +% 1)`, `a` is 1 | `I128` | `-9223372036854775807` | `9223372036854775809` |
+| `a + ((5 -% 7) + 10)`, `a` is 1 | `U64` | `9` | refused: no `U64` is the constant |
+| `a * (1 << 9 >> 8)`, `a` is 4 | `U8` | `8` | refused: `U8` is too narrow for the shift |
 | `a + (3 if c else 300)` | `U8` | a number, or a stop | refused: `U8` cannot hold `300` |
 | `a + (-1 if c else 2)`, `a + -(1 if c else 2)` | `U8` | a number, or a stop | refused: `U8` cannot hold `-1` |
 
