@@ -62,6 +62,19 @@ EOF2
 "$RIG" check --facts=sema ct.rig >ct.txt 2>err.txt || fail $? "rig check --facts=sema ct.rig: $(cat err.txt)"
 expect_has "$(cat ct.txt)" 'ct_calls ct_call 8:9-8:19 "squares[3]" [0, 1, 4]' "a compile-time call's value"
 
+# A constant that wraps beside a type parameter: its value in each integer
+# type, on the whole constant.
+cat >each.rig <<'EOF2'
+fun low[T: Integer](a: T) -> T
+  a + (255 +% 1) / 2
+
+sub main()
+  x: U8 = 3
+  print(low(x), low(7))
+EOF2
+"$RIG" check --facts=sema each.rig >each.txt 2>err.txt || fail $? "rig check --facts=sema each.rig: $(cat err.txt)"
+expect_has "$(cat each.txt)" 'each_constants / 2:7-2:21 "(255 +% 1) / 2" I8=0 U8=0 I16=128 U16=128 I32=128 U32=128 I64=128 U64=128 I128=128 U128=128' "a constant that wraps has a value for each integer type"
+
 # How each method call dispatches: `direct` to the method the value's
 # type declares, `static` through a witness, the bound's own or a
 # conformance's (docs/design/apis.md, Stage 3).
