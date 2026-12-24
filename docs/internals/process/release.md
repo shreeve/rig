@@ -19,6 +19,9 @@ that changes:
   brings, what it rejects that the last accepted, how to upgrade, and
   what follows. Its links are relative; step 4 makes them absolute.
 - **`HANDOFF.md`:** the state, with the new tag.
+- **`tools/release/proj/changed` and `gone`:** the lines written against the release
+  before the last one go, and the head stays. `rule-off` is red for each line that no
+  longer applies.
 
 Its body says where the notes are and whether any safe program needs a
 change.
