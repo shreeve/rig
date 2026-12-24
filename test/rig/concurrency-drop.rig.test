@@ -714,7 +714,7 @@ test "drop by hand of a task that writes, bound in a deferred block", seeds: 20,
   deferred true
   writer ends
   failed true
-  f gave no
+  f gave Bad.no
 '''
   # The block runs as the function leaves, starts a writer of its own, ends
   # it, and has the list back: a `defer`, and an `errdefer` on a failure.
@@ -743,9 +743,9 @@ test "drop by hand of a task that writes, bound in a deferred block", seeds: 20,
       <t
       !xs.push(String("mine"))
       print("deferred", xs[0] == "a text that is on the heap" and xs[xs.len - 1] == "mine")
-    print("body", !fails)
+    print("body", not fails)
     if fails
-      fail Bad.no
+      return Bad.no
 
   sub pass_by()
     print("canceled")

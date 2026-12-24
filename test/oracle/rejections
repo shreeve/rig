@@ -7670,3 +7670,7 @@ test/reject/concurrency/task_that_writes,_its_place_moved_before_it_is_dropped.r
 test/reject/concurrency/task_that_writes,_its_place_used_before_it_is_dropped.rig main
 test/reject/concurrency/task_that_writes,_waited_for_after_it_is_dropped.rig main
 test/reject/concurrency/task_that_writes,_bound_in_a_deferred_block,_its_place_used_before_it_is_dropped.rig main
+test/reject/concurrency/task_that_writes,_dropped_by_a_deferred_body.rig main
+test/reject/concurrency/task_that_writes,_dropped_by_an_errdefer.rig main
+test/reject/concurrency/task_that_writes,_dropped_in_a_deferred_block.rig main
+test/reject/concurrency/task_that_writes,_dropped_on_one_branch_of_a_deferred_block.rig f

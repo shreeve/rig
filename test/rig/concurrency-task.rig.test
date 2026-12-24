@@ -987,16 +987,15 @@ fail "task that writes, dropped by a deferred body", "a `defer` body cannot move
 fail "task that writes, dropped by an errdefer", "a `defer` body cannot move or drop `t`; it runs when the scope exits", errors: 1
   use std.time
 
-  sub fill(xs: !List[Int])!
+  sub fill(xs: !List[Int])
     for i in 0..9
       !xs.push(i)
-      time.sleep(ms: 1)!
 
   sub main()!
     xs: List[Int] = List()
     t = fill(!xs)&
     errdefer <t
-    >t!
+    time.sleep(ms: 1)!
 
 fail "task that writes, dropped in a deferred block", "a `defer` body cannot move or drop `t`; it runs when the scope exits", errors: 1
   use std.time
@@ -1014,22 +1013,22 @@ fail "task that writes, dropped in a deferred block", "a `defer` body cannot mov
     print(1)
 
 fail "task that writes, dropped on one branch of a deferred block", "a `defer` body cannot move or drop `t`; it runs when the scope exits", errors: 1
-  use std.time
-
-  sub fill(xs: !List[Int])!
+  sub fill(xs: !List[Int])
     for i in 0..9
       !xs.push(i)
-      time.sleep(ms: 1)!
 
-  sub main()!
+  sub f(stop: Bool)
     xs: List[Int] = List()
     t = fill(!xs)&
     defer
-      if xs.len > 3
+      if stop
         <t
       else
         print(2)
     print(1)
+
+  sub main()
+    f(true)
 
 fail "task that writes, bound in a deferred block, its place used before it is dropped", "cannot use `xs` while a write view of it is still in use", errors: 1
   use std.time
