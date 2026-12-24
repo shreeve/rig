@@ -598,3 +598,269 @@ text 2
 text 1 text 2
 text 5
 failed: no 9' "runs"
+
+# lacks <name>: the program NAME/main.rig is refused with the errors on
+# standard input, in any order: each one's whole text and place, and no other.
+lacks() {
+    local out
+    out=$(cd "$1" && rig check main.rig 2>&1)
+    expect_rc $? 1 "$1: $out"
+    expect_eq "$(grep ': error: ' <<<"$out" | LC_ALL=C sort)" "$(LC_ALL=C sort)" "$1"
+    l=$((l + 1))
+}
+l=0
+
+# What a task that can fail has not: a method, by its name, and an API, at a
+# bound of a function, of a type, and of a method, and as a view.
+mkdir own other within lib
+
+# Nothing adds anything to a task.
+cat >own/main.rig <<'END'
+fun g(n: Int) -> Int!
+  n / 2
+
+api Shape
+  fun area(?@) -> Int
+
+sub show[T: Shape](x: ?T)
+  print(x.area())
+
+sub view(x: ?{Shape})
+  print(x.area())
+
+obj Held[T: Shape]
+  v: T
+
+obj Wrap[T]
+  v: T
+
+fun Wrap[T: Shape].size(?@) -> Int
+  @v.area()
+
+sub main()
+  t = g(1)&
+  t.finished()
+  show(?t)
+  view(?t)
+  <t
+  ts = Tasks[Int!]()
+  !ts.push(g(1)&)
+  show(?ts)
+  <ts
+  h = Held(v: g(1)&)
+  _ = ?h
+  r = Wrap(v: g(1)&)
+  print(r.size())
+END
+lacks own <<'END'
+main.rig:24:5: error: no method `finished` on type `Task`
+main.rig:25:3: error: `show[Task[Int!]]` cannot use `T = Task[Int!]`: `show` needs `T: Shape`, and `Task[Int!]` does not provide `Shape`; write `add Task[Int!]: Shape` in the module of `Shape`
+main.rig:26:8: error: `view(?t)` cannot make a view of `t` as a `?{Shape}`: `Task[Int!]` does not provide `Shape`; write `add Task[Int!]: Shape` in the module of `Shape`
+main.rig:29:7: error: no method `push` on type `Tasks`
+main.rig:30:3: error: `show[Tasks[Int!]]` cannot use `T = Tasks[Int!]`: `show` needs `T: Shape`, and `Tasks[Int!]` does not provide `Shape`; write `add Tasks[Int!]: Shape` in the module of `Shape`
+main.rig:32:7: error: `Held[Task[Int!]]` cannot use `T = Task[Int!]`: `Held` needs `T: Shape`, and `Task[Int!]` does not provide `Shape`; write `add Task[Int!]: Shape` in the module of `Shape`
+main.rig:35:11: error: `Wrap[Task[Int!]].size` needs `T: Shape`, and `Task[Int!]` does not provide `Shape`; write `add Task[Int!]: Shape` in the module of `Shape`
+END
+
+# What is added to tasks is not what is asked for.
+cat >other/main.rig <<'END'
+fun g(n: Int) -> Int!
+  n / 2
+
+api Shape
+  fun area(?@) -> Int
+
+sub show[T: Shape](x: ?T)
+  print(x.area())
+
+sub view(x: ?{Shape})
+  print(x.area())
+
+obj Held[T: Shape]
+  v: T
+
+obj Wrap[T]
+  v: T
+
+fun Wrap[T: Shape].size(?@) -> Int
+  @v.area()
+
+api Eat
+  fun eat(<@) -> Int
+
+add Task[T]: Eat
+  fun eat(<@) -> Int
+    t = <@
+    _ = >t
+    1
+
+add Tasks[T]: Eat
+  fun eat(<@) -> Int
+    t = <@
+    _ = >t
+    1
+
+obj Sq: Shape
+  n: Int
+  fun area(?@) -> Int
+    @n
+
+  fun finished(?@) -> Int
+    @n
+
+sub main()
+  t = g(1)&
+  t.finished()
+  show(?t)
+  view(?t)
+  <t
+  ts = Tasks[Int!]()
+  !ts.push(g(1)&)
+  show(?ts)
+  <ts
+  h = Held(v: g(1)&)
+  _ = ?h
+  r = Wrap(v: g(1)&)
+  print(r.size())
+END
+lacks other <<'END'
+main.rig:47:5: error: no method `finished` on type `Task`
+main.rig:48:3: error: `show[Task[Int!]]` cannot use `T = Task[Int!]`: `show` needs `T: Shape`, and `Task[Int!]` does not provide `Shape`; write `add Task[Int!]: Shape` in the module of `Shape`
+main.rig:49:8: error: `view(?t)` cannot make a view of `t` as a `?{Shape}`: `Task[Int!]` does not provide `Shape`; write `add Task[Int!]: Shape` in the module of `Shape`
+main.rig:52:7: error: no method `push` on type `Tasks`
+main.rig:53:3: error: `show[Tasks[Int!]]` cannot use `T = Tasks[Int!]`: `show` needs `T: Shape`, and `Tasks[Int!]` does not provide `Shape`; write `add Tasks[Int!]: Shape` in the module of `Shape`
+main.rig:55:7: error: `Held[Task[Int!]]` cannot use `T = Task[Int!]`: `Held` needs `T: Shape`, and `Task[Int!]` does not provide `Shape`; write `add Task[Int!]: Shape` in the module of `Shape`
+main.rig:58:11: error: `Wrap[Task[Int!]].size` needs `T: Shape`, and `Task[Int!]` does not provide `Shape`; write `add Task[Int!]: Shape` in the module of `Shape`
+END
+
+# In a module that is imported.
+cat >within/lib.rig <<'END'
+fun g(n: Int) -> Int!
+  n / 2
+
+api Shape
+  fun area(?@) -> Int
+
+sub show[T: Shape](x: ?T)
+  print(x.area())
+
+sub view(x: ?{Shape})
+  print(x.area())
+
+obj Held[T: Shape]
+  v: T
+
+obj Wrap[T]
+  v: T
+
+fun Wrap[T: Shape].size(?@) -> Int
+  @v.area()
+
+pub sub run()
+  t = g(1)&
+  t.finished()
+  show(?t)
+  view(?t)
+  <t
+  ts = Tasks[Int!]()
+  !ts.push(g(1)&)
+  show(?ts)
+  <ts
+  h = Held(v: g(1)&)
+  _ = ?h
+  r = Wrap(v: g(1)&)
+  print(r.size())
+END
+cat >within/main.rig <<'END'
+use lib
+
+sub main()
+  lib.run()
+END
+lacks within <<'END'
+lib.rig:24:5: error: no method `finished` on type `Task`
+lib.rig:25:3: error: `show[Task[Int!]]` cannot use `T = Task[Int!]`: `show` needs `T: Shape`, and `Task[Int!]` does not provide `Shape`; write `add Task[Int!]: Shape` in the module of `Shape`
+lib.rig:26:8: error: `view(?t)` cannot make a view of `t` as a `?{Shape}`: `Task[Int!]` does not provide `Shape`; write `add Task[Int!]: Shape` in the module of `Shape`
+lib.rig:29:7: error: no method `push` on type `Tasks`
+lib.rig:30:3: error: `show[Tasks[Int!]]` cannot use `T = Tasks[Int!]`: `show` needs `T: Shape`, and `Tasks[Int!]` does not provide `Shape`; write `add Tasks[Int!]: Shape` in the module of `Shape`
+lib.rig:32:7: error: `Held[Task[Int!]]` cannot use `T = Task[Int!]`: `Held` needs `T: Shape`, and `Task[Int!]` does not provide `Shape`; write `add Task[Int!]: Shape` in the module of `Shape`
+lib.rig:35:11: error: `Wrap[Task[Int!]].size` needs `T: Shape`, and `Task[Int!]` does not provide `Shape`; write `add Task[Int!]: Shape` in the module of `Shape`
+END
+
+# From the root, with the APIs, what they are added to, and the bounds in
+# another module; the last two are added to a task, but not to one that can
+# fail.
+cat >lib/lib.rig <<'END'
+pub fun g(n: Int) -> Int!
+  n / 2
+
+pub api Shape
+  fun area(?@) -> Int
+
+pub sub show[T: Shape](x: ?T)
+  print(x.area())
+
+pub sub view(x: ?{Shape})
+  print(x.area())
+
+pub obj Held[T: Shape]
+  pub v: T
+
+pub obj Wrap[T]
+  pub v: T
+
+pub fun Wrap[T: Shape].size(?@) -> Int
+  @v.area()
+
+pub api Eat
+  fun eat(<@) -> Int
+
+add Task[T]: Eat
+  fun eat(<@) -> Int
+    t = <@
+    _ = >t
+    1
+
+add Tasks[T]: Eat
+  fun eat(<@) -> Int
+    t = <@
+    _ = >t
+    1
+
+pub fun w[N: Eat](n: N) -> Int
+  (<n).eat()
+END
+cat >lib/main.rig <<'END'
+use lib
+
+sub main()
+  t = lib.g(1)&
+  t.finished()
+  lib.show(?t)
+  lib.view(?t)
+  <t
+  ts = Tasks[Int!]()
+  !ts.push(lib.g(1)&)
+  lib.show(?ts)
+  <ts
+  h = lib.Held(v: lib.g(1)&)
+  _ = ?h
+  r = lib.Wrap(v: lib.g(1)&)
+  print(r.size())
+  u = lib.g(1)&
+  print((<u).eat())
+  v = lib.g(1)&
+  print(lib.w(<v))
+END
+lacks lib <<'END'
+main.rig:5:5: error: no method `finished` on type `Task`
+main.rig:6:7: error: `lib.show[Task[Int!]]` cannot use `T = Task[Int!]`: `lib.show` needs `T: lib.Shape`, and `Task[Int!]` does not provide `lib.Shape`; write `add Task[Int!]: lib.Shape` in the module of `lib.Shape`
+main.rig:7:12: error: `lib.view(?t)` cannot make a view of `t` as a `?{lib.Shape}`: `Task[Int!]` does not provide `lib.Shape`; write `add Task[Int!]: lib.Shape` in the module of `lib.Shape`
+main.rig:10:7: error: no method `push` on type `Tasks`
+main.rig:11:7: error: `lib.show[Tasks[Int!]]` cannot use `T = Tasks[Int!]`: `lib.show` needs `T: lib.Shape`, and `Tasks[Int!]` does not provide `lib.Shape`; write `add Tasks[Int!]: lib.Shape` in the module of `lib.Shape`
+main.rig:13:11: error: `lib.Held[Task[Int!]]` cannot use `T = Task[Int!]`: `lib.Held` needs `T: lib.Shape`, and `Task[Int!]` does not provide `lib.Shape`; write `add Task[Int!]: lib.Shape` in the module of `lib.Shape`
+main.rig:16:11: error: `Wrap[Task[Int!]].size` needs `T: lib.Shape`, and `Task[Int!]` does not provide `lib.Shape`; write `add Task[Int!]: lib.Shape` in the module of `lib.Shape`
+main.rig:18:14: error: no method `eat` on a `Task[Int!]`: `Task[T]` provides `Eat` only where `T` is a value, never a value or an error; for one that can fail, write a function that takes a `Task[T!]`
+main.rig:20:13: error: `lib.w[Task[Int!]]` cannot use `N = Task[Int!]`: `lib.w` needs `N: lib.Eat`, and `Task[Int!]` does not provide `lib.Eat`; `Task[T]` provides `Eat` only where `T` is a value, never a value or an error; for one that can fail, write a function that takes a `Task[T!]`
+END
+expect_eq "$l" 4 "the programs that ask a task that can fail"
