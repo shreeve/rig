@@ -1222,6 +1222,10 @@ pub const CheckedNames = struct {
     pub fn literalInt(self: CheckedNames, e: Sexp) ?IntInfo {
         return switch (self.ctx.types.get(self.ctx.typeOf(e) orelse return null)) {
             .int => |i| i,
+            // A `T`'s width is not known here: the literals wrap as an
+            // `Int`'s, and an instance that does not hold what they give
+            // is refused (`Requirement.fits`).
+            .type_var => .{},
             else => null,
         };
     }

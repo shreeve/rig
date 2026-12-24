@@ -5300,9 +5300,11 @@ pub fn defaultIntLiteral(self: *Checker, e: Sexp) Error!void {
 /// amount must be below that width.
 pub fn recordLiteralType(self: *Checker, e: Sexp, target: TypeId) Error!void {
     const h = e.kind() orelse {
-        // A float literal is written with its type, which a concrete one
-        // was given as it was checked (`checkExpr`).
-        if (e == .src and self.ctx.types.get(target) == .type_var and sema.isFloatLiteralText(self.text(e))) try self.ctx.recordType(e, target);
+        // A float literal is written with its type.
+        if (e == .src and sema.isFloatLiteralText(self.text(e))) switch (self.ctx.types.get(target)) {
+            .float, .type_var => try self.ctx.recordType(e, target),
+            else => {},
+        };
         return;
     };
     switch (h) {

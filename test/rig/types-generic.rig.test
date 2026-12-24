@@ -2172,6 +2172,11 @@ test "generic literal operands", '''
   3.5 -2.5
   14
   27 29 12.0
+  [11, 36, 4, 3, -4, 9] true [12, 28, 90, 5, 14, 12] false
+  [11.0, 36.0, 4.0, 3.0, -4.0, 9.0] true [3.0, 10.0, 90.0, 0.5, 5.0, 7.5]
+  255 8 70 103
+  307 264 3 103
+  0.3 0.3
 '''
   # Literals combined with a generic `T` take the instance's type: the
   # instances here hold every literal the body uses.
@@ -2191,15 +2196,52 @@ test "generic literal operands", '''
       n += (x if up else n)
       (n if up else x) * 2 - (o ?? x) + [(x if up else n), n].sum()
 
+    # Literals that branch, in an operand, an arm, and a block: each is
+    # a `T`, not an `Int` or a `Float`, so an F32's product is an F32's.
+    fun chosen(?@, up: Bool) -> [6]T
+      z = @total
+      z *= match up
+        true => 1 + 2
+        false => 1 if z < 1 else 2
+      z -= if up
+        _ = z
+        300 - 299
+      else
+        2
+      [z, @total * (3 if up else 2) * (3 if up else 2), max((1 if up else 90), @total), @total + -(1 if up else 2), @total * (-1 if up else 2), @total + (3 - 5 + 7)]
+
+    fun scaled(?@, up: Bool) -> T
+      @total * (1 if up else 3) / (10 if up else 7)
+
+    fun below(?@, up: Bool) -> Bool
+      @total < (5 if up else 2)
+
     sub add(!@, x: T)
       @total += x
       @total -= 1
+      @total += (1 if x < x else 2) - 2
 
   obj Bits[T: Integer]
     v: T
 
     fun doubled(?@) -> T
       @v << 1
+
+    # A U8's addition stops at 255 and wraps at 256, and a constant's own
+    # parts may pass its range.
+    fun stopped(?@, up: Bool) -> T
+      (200 if up else 2) +| 100 +| @v
+
+    fun wrapped(?@, up: Bool) -> T
+      ((2 if up else 1) +% 255) +% @v
+
+    fun masked(?@, up: Bool) -> T
+      z = ((1 if up else 2) << 6) | @v
+      z &= (70 if up else 3)
+      z
+
+    fun folded(?@) -> T
+      (@v ^ (300 -% 250)) + (300 - 250)
 
   a: Acc[Int] = Acc(total: 5)
   f: Acc[Float] = Acc(total: 2.5)
@@ -2209,79 +2251,17 @@ test "generic literal operands", '''
   print(f.bumped(), f.negated())
   print(u.doubled())
   print(a.mixed(2, none, true), a.mixed(2, 3, false), f.mixed(1.5, none, true))
+  i: Acc[I8] = Acc(total: 4)
+  g: Acc[F32] = Acc(total: 4)
+  print(i.chosen(true), i.below(true), a.chosen(false), a.below(false))
+  print(g.chosen(true), g.below(true), f.chosen(false))
+  w: Bits[Int] = Bits(v: 7)
+  print(u.stopped(true), u.wrapped(true), u.masked(true), u.folded())
+  print(w.stopped(true), w.wrapped(true), w.masked(false), w.folded())
+  h: Acc[F32] = Acc(total: 3)
+  print(h.scaled(true), Acc(total: 3.0).scaled(true))
 
-test "generic literal that branches", '''
-  arm
-  5 11 5 4 true 4 9
-  arm
-  5 11 5 4 true 4 9
-  arm
-  5.0 11.0 5.0 4.0 true 4.0 9.0
-  6.0 6.0 0.0 5.0 false 8.0 9.0
-  4 4 68 5
-  4 260 68 261
-  3 -4
-  3.0 -4.0
-  0.030000001 4.0
-  0.030000000000000006 4.0
-'''
-  # Beside a `T`, literal arithmetic is a `T`'s: a branch that gives
-  # literals, in an operand, an arm, or a block, and a constant whose own
-  # parts a `T` may not hold (`3 - 5 + 7`).
-  use std.os
-
-  obj H[T: Copy]
-    v: T
-
-  sub calc[T: Copy + Eq + Num + Print](a: T, c: Bool)
-    h = H(v: a)
-    h.v += (1 if c else 2)
-    z = a
-    z *= match c
-      true => 1 + 2
-      false => 1 if a < 1 else 2
-    z -= if c
-      print("arm")
-      300 - 299
-    else
-      2
-    print(h.v, z, (3 if c else 2) * (3 if c else 2) - a, max((1 if c else 5), a), a == (4 if c else 2), (2 if c else 4) / 2 * a, a + (3 - 5 + 7))
-
-  sub bits[T: Copy + Print + Integer](a: T, c: Bool)
-    z = a
-    z &= (6 if c else 1)
-    print(z, ((1 if c else 2) +% 255) +% a, ((1 if c else 2) << 6) | a, a ^ (255 +% 2))
-
-  sub signed[T: Copy + Num + Print](a: T, c: Bool)
-    print(a + -(1 if c else 2), a * (-1 if c else 2))
-
-  sub main()
-    c = os.args().len > 0
-    calc(U8(4), c)
-    calc(4, c)
-    calc(F32(4), c)
-    calc(4.0, not c)
-    bits(U8(4), c)
-    bits(4, c)
-    signed(I8(4), c)
-    signed(F32(4), c)
-    x: F32 = 3
-    scaled(x, c)
-    scaled(3.0, c)
-
-  # An F32 is worked out as an F32, not as a Float.
-  sub scaled[T: Copy + Num + Print](a: T, c: Bool)
-    print(a * (0.1 if c else 2.5) * (0.1 if c else 2.5), a + (1 if c else 0.5))
-
-bomb "generic literal that branches overflows as its type", "panic: integer overflow"
-  # Two branching literals beside a `U8` were multiplied as `Int`s, and
-  # this printed -3.
-  sub less[T: Copy + Num + Print](a: T, c: Bool)
-    print((1 if c else 2) * (1 if c else 2) - a)
-
-  less(U8(4), true)
-
-fail "generic literal that branches must fit", "17:1: `add[U8]` cannot use `T = U8`: the generic body applies `+` to a `T` and the literal `300`, which `U8` cannot hold", "18:1: `sub_[U8]` cannot use `T = U8`: the generic body applies `+` to a `T` and the literal `-1`, which `U8` cannot hold", "19:1: `wide[F32]` cannot use `T = F32`: the generic body applies `*` to a `T` and a float literal past `F32`'s range, which `F32` cannot hold", "20:1: `exact[F32]` cannot use `T = F32`: the generic body applies `+` to a `T` and the literal `16777217`, which `F32` cannot hold", "21:1: `shift[U8]` cannot use `T = U8`: the generic body shifts a `T` by 9 bits, which `U8` is too narrow for", errors: 5
+fail "generic literal that branches must fit", "22:1: `add[U8]` cannot use `T = U8`: the generic body applies `+` to a `T` and the literal `300`, which `U8` cannot hold", "23:1: `sub_[U8]` cannot use `T = U8`: the generic body applies `+` to a `T` and the literal `-1`, which `U8` cannot hold", "24:1: `wide[F32]` cannot use `T = F32`: the generic body applies `*` to a `T` and a float literal past `F32`'s range, which `F32` cannot hold", "25:1: `exact[F32]` cannot use `T = F32`: the generic body applies `+` to a `T` and the literal `16777217`, which `F32` cannot hold", "26:1: `shift[U8]` cannot use `T = U8`: the generic body shifts a `T` by 9 bits, which `U8` is too narrow for", errors: 5
   # Each value it may give is a `T`, as each must be of a concrete type.
   sub add[T: Copy + Num + Print](a: T, c: Bool)
     print(a + (3 if c else 300))
@@ -2298,6 +2278,11 @@ fail "generic literal that branches must fit", "17:1: `add[U8]` cannot use `T = 
   sub shift[T: Copy + Integer + Print](a: T, c: Bool)
     print(a + ((1 if c else 2) << 9))
 
+  add(4, true)
+  sub_(4, true)
+  wide(4.0, true)
+  exact(4, true)
+  shift(4, true)
   add(U8(4), true)
   sub_(U8(4), true)
   wide(F32(4), true)
@@ -2474,7 +2459,7 @@ test "generic optional equality", '''
     a == b
 
   fun is3[T: Eq](x: T?) -> Bool
-    x == 3 and not (3 != x)
+    x == 3 and not (3 != x) and x == (3 if x == 3 else 4)
 
   x: Int? = 3
   n: Int? = none

@@ -1163,6 +1163,54 @@ type meant. An API that declares a `type Item` of its own beside one it
 takes from an API it builds on, or from `Iter`, is an error as well: drop
 it, or give it another name.
 
+## A literal that branches takes the type beside it in generic code (0.7.11)
+
+Beside an `a: T`, a literal is a `T`. One chosen when the program runs,
+`(1 if c else 2)`, was an `Int` or a `Float` there, whatever `T` was. It
+is a `T` now, as in code written for one type. **No error marks a result
+that changes:**
+
+```rig
+sub scaled[T: Copy + Num + Print](a: T, c: Bool)
+  print(a * (0.1 if c else 2.5))
+
+sub main()
+  scaled(F32(3), true)
+  scaled(3.0, true)
+```
+
+```output
+0.3
+0.30000000000000004
+```
+
+At `U8`, this printed `-3`, which no `U8` holds. It stops now, as the
+same line written for a `U8` does:
+
+```rig
+sub less[T: Copy + Num + Print](a: T, c: Bool)
+  print((1 if c else 2) * (1 if c else 2) - a)
+
+sub main()
+  less(U8(4), true)
+```
+
+```stderr exit=134
+panic: integer overflow
+  main.rig:2:3 in less
+  main.rig:5:3 in main
+```
+
+| In the generic body | At | 0.7.10 | 0.7.11 |
+|---|---|---|---|
+| `a * (0.1 if c else 2.5)`, `a` is 3 | `F32` | `0.30000000000000004` | `0.3` |
+| `(1 if c else 2) * (1 if c else 2) - a`, `a` is 4 | `U8` | `-3` | stops: "integer overflow" |
+| `a + (3 if c else 300)` | `U8` | a number, or a stop | refused: `U8` cannot hold `300` |
+| `a + (-1 if c else 2)`, `a + -(1 if c else 2)` | `U8` | a number, or a stop | refused: `U8` cannot hold `-1` |
+
+At `Int` and `Float` no result changes: look at the functions with such
+a literal that are called with another number type.
+
 ## An iterator's own method is called wherever it stands (0.7.10)
 
 A type with a `next` may declare a method under a chain's word. A call of
