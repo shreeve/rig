@@ -494,7 +494,7 @@ fn cellMethod(self: *Checker, obj_ty: TypeId, method: []const u8, pos: u32) Erro
         return false;
     }
     if (!sema.isWordValue(self.ctx, elem)) {
-        try self.err(pos, "`compare_swap` compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum); this is a `Cell[{s}]`: change it with `set` or `swap`", .{try self.tyName(elem)});
+        try self.err(pos, "`compare_swap` compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum); this is a `Cell[{s}]`: change it with `set` or `swap`{s}", .{ try self.tyName(elem), try sema.noWordWhy(self.ctx, self.ctx.arena.allocator(), elem) });
         return false;
     }
     return true;

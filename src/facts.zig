@@ -219,6 +219,7 @@ pub const Facts = struct {
         "namedNoneOf",       "wordBitsOfSym",    "optionalRouted",          "isCompoundSym",
         "cloneable",         "enumVariantCount", "typeHasDropGlue",         "cellObjectSym",
         "slicePatternElem",  "isOpenErrorSet",   "olderViews",              "apiMember",
+        "enumHeld",          "isWordEnum",
     };
 
     fn listed(comptime list: []const []const u8, comptime name: []const u8) void {

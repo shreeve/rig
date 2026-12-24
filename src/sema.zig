@@ -14632,13 +14632,27 @@ pub fn exactLayout(ctx: *SemContext, sym_id: SymbolId) std.mem.Allocator.Error!?
     };
 }
 
+/// How emit holds the values of an enum's declaration: as a Zig `enum`,
+/// one word; as a `union(enum)`, where a variant is written with
+/// parentheses, though they be empty, `a()`, and for every generic enum;
+/// or as an error set's. The one answer: emit writes the declaration by
+/// it (`Emitter.emitEnum`), and the checker counts words by it
+/// (`isWordValue`).
+pub const EnumHeld = enum { tag, tagged_union, error_set };
+
+pub fn enumHeld(home: *const SemContext, sym: SymbolId) EnumHeld {
+    const symbol = home.symbols.items[sym];
+    if (symbol.flags.error_set) return .error_set;
+    return if (symbol.kind == .generic_type or symbol.flags.enum_union) .tagged_union else .tag;
+}
+
 /// The bytes emit holds plain enum `sym` of module `home` in
 /// (`Emitter.emitEnum`): a Zig `enum(u32)` when a variant declares its
 /// value, else an `enum` whose tag Zig sizes to its variants' count;
 /// null for an enum held as a `union(enum)` (a variant written `a()`).
 pub fn enumBytes(home: *const SemContext, sym: SymbolId) ?u64 {
     const symbol = home.symbols.items[sym];
-    if (symbol.flags.enum_union or symbol.flags.error_set) return null;
+    if (enumHeld(home, sym) != .tag) return null;
     if (symbol.flags.enum_valued) return 4;
     var n: u64 = 0;
     for (symbol.fields orelse &.{}) |f| n += @intFromBool(f.is_variant);
@@ -14833,9 +14847,43 @@ pub fn loanOfView(ctx: *const SemContext, viewed: TypeId) ViewKind {
 }
 
 /// One machine word, which every change to it replaces at once: an
-/// `Int`, a `Bool`, a `Float`, or a plain enum.
+/// `Int`, a `Bool`, a `Float`, or a plain enum held as a Zig `enum`
+/// (`isWordEnum`).
 pub fn isWordValue(ctx: *const SemContext, ty: TypeId) bool {
-    return ty == ctx.types.int_id or ty == ctx.types.bool_id or ty == ctx.types.float_id or isPlainEnum(ctx, ty);
+    if (ty == ctx.types.int_id or ty == ctx.types.bool_id or ty == ctx.types.float_id) return true;
+    if (!isPlainEnum(ctx, ty)) return false;
+    const decl = nominalDecl(ctx, ty).?;
+    return isWordEnum(decl.ctx, decl.sym);
+}
+
+/// Whether `sym`, declared in `home`, is an enum each of whose values is
+/// one word: one held as a Zig `enum` (`enumHeld`). Not one with a variant
+/// written `a()`, nor a generic one, though no variant holds anything:
+/// each is a union. The emitted type carries the answer to the runtime
+/// (`rig.Repr.one_word`), which makes a Cell of one atomic.
+pub fn isWordEnum(home: *const SemContext, sym: SymbolId) bool {
+    if (enumHeld(home, sym) != .tag) return false;
+    for (home.symbols.items[sym].fields orelse &.{}) |f| if (f.is_variant) return true;
+    return false;
+}
+
+/// Why the enum `ty`, no variant of which holds anything, is not one
+/// word, and what to write, for the end of an error; empty for any other
+/// type.
+pub fn noWordWhy(ctx: *const SemContext, a: std.mem.Allocator, ty: TypeId) std.mem.Allocator.Error![]const u8 {
+    if (!isPlainEnum(ctx, ty) or isWordValue(ctx, ty)) return "";
+    const decl = nominalDecl(ctx, ty).?;
+    const name = try formatTypeIn(ctx, a, ty);
+    if (decl.symbol().kind == .generic_type) return a.print("; `{s}` is a generic enum's, which is no such enum: declare one without type parameters", .{name});
+    if (decl.symbol().flags.error_set) return a.print("; `{s}` is an error set, which is no such enum: declare an enum of the same variants", .{name});
+    // The source says which: a bare variant's field does not tell `b()`
+    // from `b`.
+    for (decl.symbol().fields orelse &.{}) |f| {
+        if (!f.is_variant) continue;
+        const after = @min(f.decl_pos + f.name.len, decl.ctx.source.len);
+        if (std.mem.startsWith(u8, decl.ctx.source[after..], "(")) return a.print("; `{s}` is no such enum, since its variant `{s}()` is written with parentheses: declare and make it without them", .{ name, f.name });
+    }
+    return "";
 }
 
 /// Whether `ty` is a `Cell` of one word (`isWordValue`): many tasks may
@@ -15081,7 +15129,8 @@ pub fn cellRefusalReason(ctx: *SemContext, inner: TypeId) std.mem.Allocator.Erro
             .wide_cell => ", a Cell of more than one word",
             else => ", which is neither plain data, a Cell of one word, nor a word-Cell object",
         };
-        return try a.print("a `*` handle to an object that holds a Cell and `{s}: {s}`{s}, so it stays with one task", .{ path.items, shown, what });
+        const unlike = if (r.why == .wide_cell) try noWordWhy(decl.ctx, a, decl.ctx.types.get(f.ty).parameterized_nominal.args[0]) else "";
+        return try a.print("a `*` handle to an object that holds a Cell and `{s}: {s}`{s}, so it stays with one task{s}", .{ path.items, shown, what, unlike });
     }
     return null;
 }
