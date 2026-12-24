@@ -20,7 +20,12 @@ the `rig` to check with).
 
 ## v0.7.11 (2026-12-24)
 
-> **Safety release.** 0.7.11 closes five memory-safety holes. Tasks could share
+> **Safety release.** 0.7.11 closes six memory-safety holes. A task that
+> can fail, given to a generic function that takes a `Task[T]`, made `T` a value
+> or an error, `String!`, which the compiler took for plain data: a text could be
+> freed twice, and an error's fields read through a pointer that was never set.
+> This one is in every release, 0.1.0 through 0.7.10
+> ([advisory](docs/advisories/2026-12-24-task-that-can-fail-as-t.md)). Tasks could share
 > a `*Cell` of an error set, of a generic enum, or of an enum with a variant
 > written `b()`, whose handles are not counted in one step, so the Cell could be
 > freed while a task used it. And where an API builds on two others that each
@@ -30,7 +35,7 @@ the `rig` to check with).
 > `go[M: Mk + Mj]`, a call through the API could run the other bound's method, and
 > give a wrong result or read freed memory. And where an API's body asks `$plain`
 > and a type writes that method itself, a call could take the answer about one
-> associated type for that about another, and free a value twice. All five are in
+> associated type for that about another, and free a value twice. These five are in
 > every release, 0.3.0 through 0.7.10
 > ([advisory](docs/advisories/2026-12-24-two-apis-and-shared-cells.md)).
 
@@ -38,6 +43,7 @@ The summary is in [docs/releases/v0.7.11.md](docs/releases/v0.7.11.md).
 
 ### Breaking
 
+- **A type parameter never becomes a value or an error, `X!`.** `fun wait[T](t: Task[T]) -> T?`, called with a task that gives `String!`, made `T` a `String!`, which stands only where a call's result is named (SPEC §13), and which the compiler took for plain data. The text in it could then be copied, under `[T: Copy]` and `$plain(T)` too, and was freed twice; and an error with fields came out without them, and was read through a pointer that was never set ([advisory](docs/advisories/2026-12-24-task-that-can-fail-as-t.md)). The call is an error now: ``argument 1 would make `T` of `wait` a `String!`; a type parameter stands for a value, never for a value or an error: declare `Task[T!]` where `wait` declares `Task[T]` ``. So is a function value given as a `fun(Int) -> T`, a list or a set of such tasks, a method that an `add Task[T]` gives, called on a task that can fail, and a type's method that gives an associated type `Item` as an `Item!`. **This refuses programs that worked, not only harmful ones:** where the task gives an `Int!` and its error has no fields, 0.7.10 ran them right. A function that takes a `Task[T!]` takes no task that can't fail; where one is used for both, write it twice ([docs/MIGRATING-0.7.md](docs/MIGRATING-0.7.md#from-0710-to-0711)).
 - **Tasks that share a Cell of an error set, of a generic enum, or of an enum with a variant written `b()` run on one core.** Where no variant of such a type holds a value, its Cell was taken for one of one word, which tasks on several cores may share. But the type is not stored so: the Cell's value and the count of its handles were changed in steps that another task can come between, and the Cell could be freed while a task used it ([advisory](docs/advisories/2026-12-24-two-apis-and-shared-cells.md)). Tasks may still share such a Cell, but they then run on one core, as with a `*Cell[String]`, with no message. Only sending it to another core is an error: a channel of them given to a task, `take(+ch)&` with a `ch: *Chan[*Cell[K]]`; a closure `par.map` calls that captures one; and an object that holds one, erased to `^{Flip + Sends + Syncs}`. The error says what is not one word: "`K` is no such enum, since its variant `b()` is written with parentheses: declare and make it without them". Put a plain enum in the Cell to share it between cores.
 - **A type's method is held against every API that declares it.** Under `api Both: First + Second`, where both declare a method of one name, a type's method was held against `First` alone. A call through `Second` could then give back a view of memory already freed, or, where the two ask different `$plain` questions, copy a value that owns memory, which is freed twice. A result of another type could also leak, or read freed memory ([advisory](docs/advisories/2026-12-24-two-apis-and-shared-cells.md)). We found it where the method has a type parameter of its own in both APIs, or takes a `Self`; most other such programs stopped in Zig. It is an error now, where the method stands, also where every call goes through `First`; [docs/MIGRATING-0.7.md](docs/MIGRATING-0.7.md#a-method-meets-every-api-that-declares-it-0711) has the ways out.
 - **`compare_swap`, `add`, and `sub` on a `Cell[T]` are asked of what `T` is.** In a generic body `(!c).compare_swap(<a, <b)` was accepted for every `T`, though it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum), and `add` and `sub`, a `Cell[Int]`'s. At a handle such as `*Int`, `compare_swap` leaked the value it stored over; at a `String` or an object, Zig stopped the build. The call that makes such an instance is now an error, `` `put[*Int]` cannot use `T = *Int` ``, and so is one at a type where it happened to work, as `compare_swap` at a `U8` or `add` at a `Float`, which the same code without a type parameter was refused already: use `set` or `swap`. Where tasks share a `Cell[Float]`, add to it with `compare_swap` in a loop, since a `get` and then a `set` can lose a change. A method no code calls is not asked, nor is what `$plain(T)` keeps out of an instance. On a `Cell[T?]` the body itself is refused, called or not, since no optional is one word; at a `Cell[Int?]` it could run right.
