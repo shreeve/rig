@@ -142,7 +142,7 @@ expect_has "$out" "not cleaning $home: it holds no CACHEDIR.TAG from rig" "clean
 rm -rf "$home/notes" "$home"/hello-*
 out=$("$RIG" run hello.rig 2>&1); rc=$?
 expect_rc "$rc" 0 "run in a home of rig's: $out"
-head -1 "$home/CACHEDIR.TAG" | grep -qxF "$signature" || fail $? "rig did not tag a home of its own entries"
+head -1 "$home/CACHEDIR.TAG" | has -xF "$signature" || fail $? "rig did not tag a home of its own entries"
 expect_has "$out" "rig: removed 1 package unused for 5 days from $home" "the trim's report"
 [[ ! -e "$home/old-0123456789abcdef" ]] || fail $? "a package unused for 9 days was kept"
 

@@ -373,10 +373,13 @@ sub main()
 ```
 
 **3. Drop points.** An owner that is not moved is dropped where its
-scope ends. *(built)* A partly moved name drops only the fields it
-still holds ([§5](#5-containers-and-fields-hold-values)). *(built)*
-A value no name holds is dropped where its
-statement ends ([§3](#3-temporaries)). *(built)*
+scope ends. *(built)* A block's names drop in reverse order, the last
+declared first. A name with nothing to drop, whose value holds no owner
+or handle and has no `drop` body, keeps its value until every drop in
+its block has run. *(built)* A partly moved name drops only the fields
+it still holds ([§5](#5-containers-and-fields-hold-values)). *(built)* A
+value no name holds is dropped where its statement ends
+([§3](#3-temporaries)). *(built)*
 
 **A call that never returns.** `panic`, and a call of a function declared
 `-> Never`, as `os.exit` ([std.os](STD.md#stdos)) is, never come back. No
@@ -633,7 +636,11 @@ its drop runs a `drop` body, which could read them, so the views a
 When a value's drop runs a `drop` body, its own or one of a value it
 holds, that drop is the last use of every view the value holds: where
 an assignment replaces the value, after the new value is made (§6),
-where its scope ends, or where its statement ends (§3). *(built)*
+where its scope ends, or where its statement ends (§3). *(built)* A
+task's handle uses its views when it drops, too. A value whose drop uses
+its views may view a name declared after it only where that name is in
+the same block and has nothing to drop, and what that name views is held
+to the same rule. Declare anything else it views first. *(built)*
 
 ```rig reject
 sub main()
@@ -1011,7 +1018,7 @@ a view counts as none, and a result may be a write view, as `-> !T` is,
 beside results whose types could view nothing it views (sentence 5).
 A write view passed to the call that no result counts as a view of, and
 that the call does not keep, ends as the call returns, as for one
-result. *(built; two write-view results are planned)*
+result. At most one result is a write view. *(built)*
 
 ```rig
 obj Counter
@@ -1525,12 +1532,13 @@ guard, and the subject of a `match` or `for`. A header's temporaries
 end with the header; what the header binds lives through the body. A
 value made there that `if … as`, `while … as`, `match`, or `for` binds
 is taken, as `<e` would take it: a call's result, or a join whose every
-leaf is made there (`mk() if c else <a`). So
+leaf is made there (`mk() if c else <a`). A List or an array in a value made
+there (`mk().xs`) is walked in that value, which the loop holds until it
+ends: each name views its element, or copies it where a plain use
+copies. So
 `if String(a, b).starts_with("x")` works, but
 `if cut(?String(a, b), "=") as kv` must bind the `String` first, because
-`kv` outlives the header. *(built* for `if … as`, `while … as`, `match`,
-and a `for` over plain elements; *planned* for a `for` over a made List
-of owners, which is bound to a name first today.*)*
+`kv` outlives the header. *(built)*
 
 ```rig
 obj User
@@ -1593,7 +1601,7 @@ sub main()
 outlives its statement
 ```
 
-```rig pending
+```rig
 fun names() -> List[String]
   v: List[String] = List()
   !v.push(String("ada"))
@@ -1611,8 +1619,14 @@ ada
 **A loop reads a view a call returns where it points.** What a value
 views is one fact (§9): `first(?ls)` views `ls`, so a `for` over it
 walks `ls[0]` in place, as it walks a place, and `ls` stays read-only
-while the loop runs. A view of a value made in the header is rejected: the value ends with the header, so it is
-bound to a name first. *(built)*
+while the loop runs. A view of a value made in the header is rejected:
+the value ends with the header, so it is bound to a name first. A `?` on
+a place in such a value is rejected also where the value copies: write
+`for x in mk().xs`, where the loop takes the value, not `for x in
+?mk().xs`; to keep a view past the loop, write `t = mk()`, then `for x
+in ?t.xs`. What a view reaches is not in the value made, so `for x in
+?first(?ls)` walks `ls[0]` as above. On a whole value that copies, `for
+x in ?[1, 2]`, a `?` changes nothing. *(built)*
 
 ```rig
 fun first(lists: ?List[List[String]]) -> ?List[String]
@@ -2234,6 +2248,15 @@ with `^?v`, `v` stays read-only while the box, or a view it gave out,
 is used.
 A function type's parameters and result are not parts of a value of
 that type: `List[*sub(!Checker)]` holds no write view. *(built)*
+
+A plain type parameter `T` (not an item, `I.Item`) and an API object
+`{A}` never hold a write view or a callable view, at any depth: not in a
+field, an element, or the type that stands behind the object. `error`
+and an owned closure hold no view at all. So a call's **result** keeps
+nothing of a callable view where it is only such a value, and nothing of
+any view where it is only an `error` or an owned closure. What a call
+keeps elsewhere, in an argument it may write, is asked for each argument
+as always. *(built)*
 
 `<` always leaves its source done: a name is ended, an optional place
 is emptied to `none`, a field of an owned object moves like a name

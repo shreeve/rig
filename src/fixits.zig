@@ -678,6 +678,8 @@ pub const rows = [_]Row{
     // two names. Exact where the loop then means what it meant.
     .{ .id = "loop.enumerate", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a `for` with two names counts any source's items: `for i, x in xs`" },
     .{ .id = "loop.items", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a `for` walks a Map or a Set itself" },
+    .{ .id = "loop.unnamed", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a `for` over anything but a range written there names its variable" },
+    .{ .id = "loop.made_part", .kind = .exact, .site = .computed, .shape = .edit, .says = ": remove the `?`" },
     // A view kept is written: `r = head(?v)`, `return ?@name`.
     .{ .id = "view.kept", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a view a call's result keeps is written `?`" },
     .{ .id = "view.returned", .kind = .exact, .site = .computed, .shape = .edit, .says = "; a view a function returns is written `?`" },

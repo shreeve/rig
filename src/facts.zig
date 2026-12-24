@@ -78,6 +78,7 @@ pub const CtHidden = sema.cteval.Hidden;
 pub const GenericCall = sema.GenericCall;
 pub const PlainBit = sema.PlainBit;
 pub const PlainArg = sema.PlainArg;
+pub const Unanswered = sema.Unanswered;
 pub const Use = sema.Use;
 pub const Header = sema.Header;
 /// A module's bodies lowered (`src/lower.zig`), whose vars are the
@@ -217,7 +218,7 @@ pub const Facts = struct {
         "viewHeldAsPointer", "viewByValue",      "viewsStringBytes",        "genericReadView",
         "namedNoneOf",       "wordBitsOfSym",    "optionalRouted",          "isCompoundSym",
         "cloneable",         "enumVariantCount", "typeHasDropGlue",         "cellObjectSym",
-        "slicePatternElem",  "isOpenErrorSet",
+        "slicePatternElem",  "isOpenErrorSet",   "olderViews",
     };
 
     fn listed(comptime list: []const []const u8, comptime name: []const u8) void {
@@ -424,6 +425,22 @@ pub const Facts = struct {
     /// (`sema.recordPlainFacts`); empty for one that passes none.
     pub fn typePlainBits(f: Facts, ty: TypeId) []const PlainArg {
         return f.c().type_plain_bits.get(ty) orelse &.{};
+    }
+    /// The bits the witness of conformance `index` of module `module_id`
+    /// takes after its arguments, for `ty` (`sema.recordPlainFacts`).
+    pub fn witnessBits(f: Facts, module_id: u32, index: u32, ty: TypeId) []const PlainArg {
+        return f.c().witness_bits.get(.{ .module_id = module_id, .index = index, .ty = ty }) orelse &.{};
+    }
+    /// The bits conformance `index` of this module passes to the defaults
+    /// of `api` (`sema.recordPlainFacts`).
+    pub fn defaultBits(f: Facts, index: u32, api: ApiRef) []const PlainArg {
+        return f.c().default_bits.get(.{ .index = index, .api = api }) orelse &.{};
+    }
+    /// Why a call through the API cannot reach member `member` of
+    /// conformance `index` of this module (`sema.Unanswered`); null for one
+    /// it can.
+    pub fn unanswered(f: Facts, index: usize, member: usize) ?Unanswered {
+        return f.c().unanswered.get(.{ .index = @intCast(index), .member = @intCast(member) });
     }
     /// The type parameters of generic body `root`, where some instance may
     /// break a rule (`SemContext.asked_bodies`); null for any other body.

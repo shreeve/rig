@@ -865,3 +865,329 @@ fail "a name a bare for binds over an owned List of a type parameter is for use"
 
   sub main()
     pass
+
+test "a view of an optional that holds a view keeps what that view views: in a name, a field, a payload, an element, a closure, through a generic function", whole: true, '''
+  text 1 text 1 one
+  text 1
+  text 1
+  text 1 text 1 text 1 text 1 true
+  text 2 text 3
+  text 4
+  text 5 text 5 text 5
+  text 6
+'''
+  # A `?(?String)?` is a copy of the optional, so what it views is the text,
+  # which must live as long, and not the optional, which need not.
+
+  obj Bx
+    s: String
+
+    fun text(?@) -> (?String)? from @
+      ?@s
+
+    fun me(?@) -> (?Self)? from @
+      @
+
+  obj Hold
+    v: ?(?String)?
+
+  enum Pay
+    one(v: ?(?String)?)
+    two
+
+  obj Opt[T]
+    k: ?(T?)
+
+    fun got(?@) -> ?(T?) from @
+      @k
+
+  obj Has
+    v: (?String)?
+
+  fun mk(n: Int) -> Bx
+    Bx(s: String("text ", n))
+
+  fun text(x: ?Bx) -> (?String)? from x
+    ?x.s
+
+  fun same(x: ?(?String)?) -> ?(?String)? from x
+    x
+
+  fun any[T](x: ?T) -> ?T from x
+    x
+
+  fun part[T](x: ?(T?)) -> ?(T?) from x
+    x
+
+  fun has(x: ?Has) -> ?Has from x
+    x
+
+  sub named()
+    b = mk(1)
+    m = Map[Int, String]()
+    !m.put(1, String("one"))
+    t = ?b.text()
+    r1 = ?t
+    r2 = same(text(?b))
+    r3 = ?m.get(1)
+    r4 = ?b.me()
+    h = Hold(v: ?t)
+    p = Pay.one(v: ?t)
+    xs = [?t]
+    c = |?b| text(?b)
+    i = Has(v: text(?b))
+    f = ?has(?i).v
+    # What the optional views may outlive what held the optional.
+    i = Has(v: none)
+    print(r1 ?? "", r2 ?? "", r3 ?? "")
+    if r4 as x
+      print(x.s)
+    match p
+      .one(v) => print(v ?? "")
+      .two => print(0)
+    print(h.v ?? "", xs[0] ?? "", c() ?? "", f ?? "", i.v == none)
+    # One made in the statement that reads it.
+    print(?mk(2).text() ?? "", same(text(?mk(3))) ?? "")
+    # Its views end at the last use, so the owner may change.
+    b = mk(4)
+    print(b.s)
+
+  sub generic()
+    b = mk(5)
+    t = text(?b)
+    r = any(text(?b))
+    s = part[?String](text(?b))
+    o = Opt[?String](k: ?t)
+    g = ?o.got()
+    print(r ?? "", s ?? "", g ?? "")
+    b = mk(6)
+    print(b.s)
+
+  sub main()
+    named()
+    generic()
+
+fail "a view of an optional that views a value made there is rejected where it outlives the statement", "50:8: a view of the temporary `mk(1)` outlives its statement, which drops it; bind the value to a name first: `t = mk(1)`, then `r = ?t.text()`", "54:8: a view of the temporary `mk(1)` outlives its statement, which drops it; bind the value to a name first: `t = mk(1)`, then `r = ?t.me()`", "58:18: a view of the temporary `mk(1)` outlives its statement, which drops it; bind the value to a name first: `t = mk(1)`, then `r = same(text(?t))`", "62:18: a view of the temporary `mk(1)` outlives its statement, which drops it; bind the value to a name first: `t = mk(1)`, then `r = any(?text(?t))`", "66:22: a view of the temporary `mk(1)` outlives its statement, which drops it; bind the value to a name first: `t = mk(1)`, then `h = Hold(v: ?text(?t))`", "70:25: a view of the temporary `mk(1)` outlives its statement, which drops it; bind the value to a name first: `t = mk(1)`, then `p = Pay.one(v: ?text(?t))`", "76:16: a view of the temporary `mk(1)` outlives its statement, which drops it; bind the value to a name first: `t = mk(1)`, then `xs = [?text(?t)]`", "80:37: `(?mk(1).text() if flag() else ?mk(2).text())` may give the new value `mk(2)`, and a view of a value made here ends with the statement: write `+(?mk(1).text() if flag() else ?mk(2).text())` for a value of its own", "80:8: `(?mk(1).text() if flag() else ?mk(2).text())` may give the new value `mk(1)`, and a view of a value made here ends with the statement: write `+(?mk(1).text() if flag() else ?mk(2).text())` for a value of its own", "84:26: a view of the temporary `mk(1)` outlives its statement, which drops it; bind the value to a name first: `t = mk(1)`, then `r = ?has(?Has(v: text(?t))).v`", "93:8: a view of the temporary `mm()` outlives its statement, which drops it; bind the value to a name first: `t = mm()`, then `r = ?t.get(1)`", errors: 11
+  # As it is with the type written on the name, `r: (?String)? = ?mk(1).text()`.
+
+  obj Bx
+    s: String
+
+    fun text(?@) -> (?String)? from @
+      ?@s
+
+    fun me(?@) -> (?Self)? from @
+      @
+
+  obj Hold
+    v: ?(?String)?
+
+  enum Pay
+    one(v: ?(?String)?)
+    two
+
+  obj Opt[T]
+    k: ?(T?)
+
+    fun got(?@) -> ?(T?) from @
+      @k
+
+  obj Has
+    v: (?String)?
+
+  fun mk(n: Int) -> Bx
+    Bx(s: String("text ", n))
+
+  fun text(x: ?Bx) -> (?String)? from x
+    ?x.s
+
+  fun same(x: ?(?String)?) -> ?(?String)? from x
+    x
+
+  fun any[T](x: ?T) -> ?T from x
+    x
+
+  fun part[T](x: ?(T?)) -> ?(T?) from x
+    x
+
+  fun has(x: ?Has) -> ?Has from x
+    x
+
+  fun flag() -> Bool
+    true
+
+  sub made1()
+    r = ?mk(1).text()
+    print(r ?? "")
+
+  sub made2()
+    r = ?mk(1).me()
+    print(r == none)
+
+  sub made3()
+    r = same(text(?mk(1)))
+    print(r ?? "")
+
+  sub made4()
+    r = any(?text(?mk(1)))
+    print(r ?? "")
+
+  sub made6()
+    h = Hold(v: ?text(?mk(1)))
+    print(h.v ?? "")
+
+  sub made7()
+    p = Pay.one(v: ?text(?mk(1)))
+    match p
+      .one(v) => print(v ?? "")
+      .two => print(0)
+
+  sub made8()
+    xs = [?text(?mk(1))]
+    print(xs[0] ?? "")
+
+  sub made9()
+    r = ?mk(1).text() if flag() else ?mk(2).text()
+    print(r ?? "")
+
+  sub made10()
+    r = ?has(?Has(v: text(?mk(1)))).v
+    print(r ?? "")
+
+  fun mm() -> Map[Int, String]
+    m = Map[Int, String]()
+    !m.put(1, String("one"))
+    m
+
+  sub made_map()
+    r = ?mm().get(1)
+    print(r ?? "")
+
+  sub main()
+    print(1)
+
+fail "what an optional views cannot change while a view of the optional is in use", "50:3: cannot reassign `b` while a read view of it is still in use", "56:3: cannot reassign `b` while a read view of it is still in use", "62:3: cannot reassign `b` while a read view of it is still in use", "68:3: cannot reassign `b` while a read view of it is still in use", "74:3: cannot reassign `b` while a read view of it is still in use", "80:3: cannot reassign `b` while a read view of it is still in use", "86:3: cannot reassign `b` while a read view of it is still in use", "94:3: cannot reassign `b` while a read view of it is still in use", "100:3: cannot reassign `b` while a read view of it is still in use", "106:3: cannot reassign `b` while a read view of it is still in use", "113:3: cannot reassign `b` while a read view of it is still in use", "120:3: cannot change `m` while a read view of it is still in use", errors: 12
+  obj Bx
+    s: String
+
+    fun text(?@) -> (?String)? from @
+      ?@s
+
+    fun me(?@) -> (?Self)? from @
+      @
+
+  obj Hold
+    v: ?(?String)?
+
+  enum Pay
+    one(v: ?(?String)?)
+    two
+
+  obj Opt[T]
+    k: ?(T?)
+
+    fun got(?@) -> ?(T?) from @
+      @k
+
+  obj Has
+    v: (?String)?
+
+  fun mk(n: Int) -> Bx
+    Bx(s: String("text ", n))
+
+  fun text(x: ?Bx) -> (?String)? from x
+    ?x.s
+
+  fun same(x: ?(?String)?) -> ?(?String)? from x
+    x
+
+  fun any[T](x: ?T) -> ?T from x
+    x
+
+  fun part[T](x: ?(T?)) -> ?(T?) from x
+    x
+
+  fun has(x: ?Has) -> ?Has from x
+    x
+
+  fun flag() -> Bool
+    true
+
+  sub kept1()
+    b = mk(1)
+    r = ?(?b.text())
+    b = mk(2)
+    print(r ?? "")
+
+  sub kept2()
+    b = mk(1)
+    r = ?(?b.me())
+    b = mk(2)
+    print(r == none)
+
+  sub kept3()
+    b = mk(1)
+    r = same(text(?b))
+    b = mk(2)
+    print(r ?? "")
+
+  sub kept4()
+    b = mk(1)
+    r = any(?text(?b))
+    b = mk(2)
+    print(r ?? "")
+
+  sub kept5()
+    b = mk(1)
+    r = part[?String](text(?b))
+    b = mk(2)
+    print(r ?? "")
+
+  sub kept6()
+    b = mk(1)
+    h = Hold(v: ?text(?b))
+    b = mk(2)
+    print(h.v ?? "")
+
+  sub kept7()
+    b = mk(1)
+    p = Pay.one(v: ?text(?b))
+    b = mk(2)
+    match p
+      .one(v) => print(v ?? "")
+      .two => print(0)
+
+  sub kept8()
+    b = mk(1)
+    xs = [?text(?b)]
+    b = mk(2)
+    print(xs[0] ?? "")
+
+  sub kept9()
+    b = mk(1)
+    r = ?(?b.text()) if flag() else ?(?b.text())
+    b = mk(2)
+    print(r ?? "")
+
+  sub kept10()
+    b = mk(1)
+    r = ?has(?Has(v: text(?b))).v
+    b = mk(2)
+    print(r ?? "")
+
+  sub kept_field()
+    b = mk(1)
+    o = Opt[?String](k: ?text(?b))
+    r = ?o.got()
+    b = mk(2)
+    print(r ?? "")
+
+  sub kept_map()
+    m = Map[Int, String]()
+    !m.put(1, String("one"))
+    r = ?(?m.get(1))
+    !m.clear()
+    print(r ?? "")
+
+  sub main()
+    print(1)

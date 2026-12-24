@@ -386,6 +386,71 @@ fail "apis look-alike methods", "7:7: `P.eq` has the signature `Eq` fixes, but `
 
   print(1)
 
+fail "apis look-alike methods under a bound", "6:21: `Stack.print` has the signature `Print` fixes, but `Stack` does not name `Print`, so `print` does not use it: name it on the header, with the method's bounds, `obj Stack[T: Print]: Print`, and declare it as `Stack[T].print`, or rename the method", "13:16: `Opt.eq` has the signature `Eq` fixes, but `Opt` does not name `Eq`, so `==` does not use it: name it on the header, with the method's bounds, `enum Opt[T: Eq]: Eq`, and declare it as `Opt[T].eq`, or rename the method", "20:21: `Pair.order` has the signature `Ord` fixes, but `Pair` does not name `Ord`, so `<` does not use it: name it on the header, with the method's bounds, `obj Pair[A: Eq, B: Ord]: Ord`, and declare it as `Pair[A, B].order`, or rename the method", "32:18: `Bag.hash_into` has the signature `Hash` fixes, but `Bag` does not name `Hash`, so hashing does not use it: name it on the header, with the method's bounds, `obj Bag[T: Hash]: Shape + Hash`, and declare it as `Bag[T].hash_into`, or rename the method", "38:23: `Ring.print` has the signature `Print` fixes, but `Ring` does not name `Print`, so `print` does not use it: name it on the header, with the method's bounds, `obj Ring[T: Shape + Copy, n: Int]: Print`, and declare it as `Ring[T, n].print`, or rename the method", errors: 5
+  # The same outside the type under a bound: `print(s)` would show the
+  # fields while `Stack.print` said otherwise.
+  obj Stack[T]
+    x: T
+
+  sub Stack[T: Print].print(?@, out: !Printer)
+    !out.value(@x)
+
+  enum Opt[T]
+    some(x: T)
+    nothing
+
+  fun Opt[T: Eq].eq(?@, other: ?Self) -> Bool
+    true
+
+  obj Pair[A: Eq, B]
+    a: A
+    b: B
+
+  fun Pair[A, B: Ord].order(?@, other: ?Self) -> Order
+    @b.order(?other.b)
+
+  api Shape
+    fun area(?@) -> Int
+
+  obj Bag[T]: Shape
+    x: T
+
+    fun area(?@) -> Int
+      1
+
+  sub Bag[T: Hash].hash_into(?@, h: !Hasher)
+    !h.add(@x)
+
+  obj Ring[T: Copy, n: Int]
+    xs: [n]T
+
+  sub Ring[T: Shape, n].print(?@, out: !Printer)
+    !out.text("ring")
+
+  print(1)
+
+test "apis look-alike methods under a bound, as the error says", "<1> true 2"
+  # The header names the API and has the bound; another signature under
+  # one of these names is an ordinary method, under a bound too.
+  obj Stack[T: Print]: Print
+    x: T
+
+  sub Stack[T].print(?@, out: !Printer)
+    !out.text("<")
+    !out.value(@x)
+    !out.text(">")
+
+  obj Box[T]
+    x: T
+
+  fun Box[T: Eq].eq(?@, other: ?T) -> Bool
+    @x == other
+
+  sub Box[T: Print].print(?@)
+    print(@x)
+
+  print(Stack(x: 1), Box(x: 2).eq(?2), 2)
+
 test "apis look-alike neighbors", '''
   true false true
   false true false
@@ -735,12 +800,21 @@ fail "apis own unprovided bound", "`fun outer[U: Print]` calls `count[U]`, which
   xs: List[Int] = List()
   print(outer(?xs))
 
-test "apis own call through a bound", "5.0 3.0"
+test "apis own call through a bound", "5.0 3.0\n1000 7\n1000 7"
   # A call through a bound is typed from the API's declaration and
-  # reaches each instance's method through its witness.
+  # reaches each instance's method through its witness, a default named
+  # as a method of the compiler's (`hash`) or a chain's word (`sum`) too.
+  # `Tag` holds a view, so test/cli/generic_diff.sh judges `total`; written
+  # out for a type, `both` is the clash a call by either name is.
 
   api Shape
     fun area(?@) -> Float
+
+    fun sum(?@) -> Int
+      1000
+
+    fun hash(?@) -> Int
+      7
 
   obj Square: Shape
     side: Float
@@ -754,11 +828,20 @@ test "apis own call through a bound", "5.0 3.0"
     fun area(?@) -> Float
       3.0 * @r * @r
 
+  obj Tag: Shape
+    name: ?String
+
+    fun area(?@) -> Float
+      0.5
+
   fun total[T: Shape](xs: ?List[T]) -> Float
     t = 0.0
     for x in xs
       t += x.area()
     t
+
+  sub both[X: Shape](x: ?X)
+    print(x.sum(), x.hash())
 
   xs: List[Square] = List()
   !xs.push(Square(side: 2.0))
@@ -766,6 +849,8 @@ test "apis own call through a bound", "5.0 3.0"
   cs: List[Circle] = List()
   !cs.push(Circle(r: 1.0))
   print(total(?xs), total(?cs))
+  both(cs[0])
+  both(Tag(name: "t"))
 
 fail "apis own bounded body", "`fun bigger[T: Shape]` orders `T`s: write `[T: Shape + Ord]`", "`T` is bounded by `Shape`, which gives no method `perimeter`; a call on a `T` is checked at each instance only where `T` has no bound"
   # A `T` bounded by an API does what its bounds name, and no more.
@@ -1044,8 +1129,9 @@ fail "apis own twice", "`Int` provides `Shape` twice: a type provides an API onc
 
   print(1)
 
-fail "apis own add has it", "`add List[T]: Pusher` declares `push`, which `List[T]` has already: an addition neither adopts nor replaces a method of its type"
-  # An addition's methods are its API's, and never a method its type has.
+fail "apis own add has it", errors: 1, "`!xs.push(1)` could be a List's own `push` or `Pusher.push`, which `Pusher` adds; write `List.push(!xs, 1)` or `Pusher.push(!xs, 1)`"
+  # An addition may name a method its type has. A call by that name is
+  # an error, which names both.
 
   api Pusher
     sub push(!@, x: Int)
@@ -1054,7 +1140,10 @@ fail "apis own add has it", "`add List[T]: Pusher` declares `push`, which `List[
     sub push(!@, x: Int)
       pass
 
-  print(1)
+  xs = List[Int]()
+  !xs.push(1)
+  Pusher.push(!xs, 1)
+  print(xs.len)
 
 fail "apis own pub", "`Square.area` meets `Shape`, a `pub` API, on `Square`, a `pub` type, so it is `pub`: write `pub fun area(?@) -> Float`"
   # A method that meets a `pub` API on a `pub` type says `pub`.
@@ -1571,7 +1660,7 @@ fail "apis own default checked", "use of unbound name `nosuch`", "use of unbound
   sub main()
     print(1)
 
-fail "apis own add has a built-in member", "`add String: Has` declares `push`, which `String` has already: an addition neither adopts nor replaces a method of its type", "`add String: Has` declares `len`, which `String` has already: an addition neither adopts nor replaces a method of its type", "`add List[T]: Has` declares `is_empty`, which `List[T]` has already: an addition neither adopts nor replaces a method of its type", "`add Symbol: Named` declares `text`, which `Symbol` has already: an addition neither adopts nor replaces a method of its type"
+fail "apis own add has a built-in member", errors: 4, "`!s.push('b')` could be a String's own `push` or `Has.push`, which `Has` adds; write `Has.push(!s, 'b')`", "`s.len()` could be a String's own `len` or `Has.len`, which `Has` adds; write `s.len` or `Has.len(s)`", "`xs.is_empty()` could be a List's own `is_empty` or `Has.is_empty`, which `Has` adds; write `List.is_empty(xs)` or `Has.is_empty(xs)`", "`y.text()` could be a Symbol's own `text` or `Named.text`, which `Named` adds; write `y.text` or `Named.text(y)`"
   # A built-in type's own members count as a declared type's methods.
 
   api Has
@@ -1609,7 +1698,708 @@ fail "apis own add has a built-in member", "`add String: Has` declares `push`, w
       1
 
   sub main()
+    s = String("a")
+    !s.push('b')
+    print(s.len())
+    xs = List([1])
+    print(xs.is_empty())
+    y = :a
+    print(y.text())
+
+# An addition's method under a name its type has already: the `add`
+# compiles, `Api.name(x)` and a bounded `T` call the API's, and a call by
+# the name alone is an error that names both.
+
+test "apis own clash uncalled, in one file", '''
+  7 7 7
+  1000 1000 1000 1000 1000
+  1000 1000 1000
+  6 true 2
+'''
+  # The same in one module, which test/cli/generic_diff.sh can judge: a type
+  # that holds a view provides both APIs on its header.
+
+  api Tk
+    fun sum(?@) -> Int
+
+    fun contains(?@, x: Int) -> Int
+
+    fun len(?@) -> Int
+
+    fun swap(?@) -> Int
+
+  api Num2
+    fun abs(?@) -> Int
+
+    fun pow(?@, k: Int) -> Int
+
+    fun hash(?@) -> Int
+      1000
+
+  add List[T]: Tk
+    fun sum(?@) -> Int
+      1000
+
+    fun contains(?@, x: Int) -> Int
+      1000
+
+    fun len(?@) -> Int
+      1000
+
+    fun swap(?@) -> Int
+      1000
+
+  add Int: Num2
+    fun abs(?@) -> Int
+      1000
+
+    fun pow(?@, k: Int) -> Int
+      1000
+
+  obj Named: Tk + Num2
+    name: ?String
+
+    fun sum(?@) -> Int
+      7
+
+    fun contains(?@, x: Int) -> Int
+      7
+
+    fun len(?@) -> Int
+      7
+
+    fun swap(?@) -> Int
+      7
+
+    fun abs(?@) -> Int
+      7
+
+    fun pow(?@, k: Int) -> Int
+      7
+
+  fun total[X: Tk](x: ?X) -> Int
+    x.sum()
+
+  fun size[X: Num2](x: ?X) -> Int
+    x.abs()
+
+  sub main()
+    xs = List([3, 2, 1])
+    n = -5
+    t = String("t")
+    print(total(Named(name: ?t)), size(Named(name: ?t)), Named(name: ?t).sum())
+    print(Tk.sum(xs), Tk.contains(xs, 9), Tk.len(xs), Tk.swap(xs), total(xs))
+    print(Num2.abs(n), Num2.pow(n, 2), size(n))
+    print(xs[..].sum(), xs[..].any(|x| x > 2), xs.filter(|x| x > 1).count())
+
+test "apis own clash uncalled", '''
+  1000 1000 1000 1000 1000
+  1000 1000 1000
+  6 true 2
+'''
+  # Beside clashes no call reaches, another module's additions among
+  # them, the API's own form and a bound reach the addition, and the
+  # type's other members stay as they were.
+
+  use tk
+
+  fun total[X: tk.Tk](x: ?X) -> Int
+    x.sum()
+
+  fun size[X: tk.Num2](x: ?X) -> Int
+    x.abs()
+
+  sub main()
+    xs = List([3, 2, 1])
+    n = -5
+    print(tk.Tk.sum(xs), tk.Tk.contains(xs, 9), tk.Tk.len(xs), tk.Tk.swap(xs), total(xs))
+    print(tk.Num2.abs(n), tk.Num2.pow(n, 2), size(n))
+    print(xs[..].sum(), xs[..].any(|x| x > 2), xs.filter(|x| x > 1).count())
+
+  file "tk.rig"
+    pub api Tk
+      fun sum(?@) -> Int
+
+      fun contains(?@, x: Int) -> Int
+
+      fun len(?@) -> Int
+
+      fun swap(?@) -> Int
+
+    pub api Num2
+      fun abs(?@) -> Int
+
+      fun pow(?@, k: Int) -> Int
+
+      fun hash(?@) -> Int
+        1000
+
+    add List[T]: Tk
+      fun sum(?@) -> Int
+        1000
+
+      fun contains(?@, x: Int) -> Int
+        1000
+
+      fun len(?@) -> Int
+        1000
+
+      fun swap(?@) -> Int
+        1000
+
+    add Int: Num2
+      fun abs(?@) -> Int
+        1000
+
+      fun pow(?@, k: Int) -> Int
+        1000
+
+fail "apis own clash std method", errors: 5, "`xs.contains(?1)` could be a List's own `contains` or `Tk.contains`, which `Tk` adds; write `List.contains(xs, ?1)` or `Tk.contains(xs, ?1)`", "`m.get(1)` could be a Map's own `get` or `Tk.get`, which `Tk` adds; write `Map.get(m, 1)` or `Tk.get(m, 1)`", "`s.trim()` could be a String's own `trim` or `Tx.trim`, which `Tx` adds; write `String.trim(s)` or `Tx.trim(s)`", "`s.len()` could be a String's own `len` or `Tx.len`, which `Tx` adds; write `s.len` or `Tx.len(s)`", "`ys.join(\",\")` could be a List's own `join` or `Tj.join`, which `Tj` adds; write `List.join(ys, \",\")` or `Tj.join(ys, \",\")`"
+  # A method std declares.
+
+  api Tk
+    fun contains(?@, x: ?Int) -> Bool
+      true
+
+    fun get(?@, x: Int) -> Int
+      1000
+
+  api Tx
+    fun trim(?@) -> Int
+      1000
+
+    fun len(?@) -> Int
+      1000
+
+  api Tj
+    fun join(?@, by: String) -> Int
+      1000
+
+  add List[T]: Tk + Tj
+
+  add Map[K, V]: Tk
+
+  add String: Tx
+
+  sub main()
+    xs = List([1])
+    print(xs.contains(?1))
+    m = Map[Int, Int]()
+    print(m.get(1))
+    s = String(" a")
+    print(s.trim(), s.len())
+    ys = List(["a"])
+    print(ys.join(","))
+
+fail "apis own clash chain consumer", errors: 7, "`xs.sum()` could be a List's own `sum` or `Tk.sum`, which `Tk` adds; write `List.sum(xs)` or `Tk.sum(xs)`", "`xs.count()` could be a List's own `count` or `Tk.count`, which `Tk` adds; write `List.count(xs)` or `Tk.count(xs)`", "`xs.min()` could be a List's own `min` or `Tk.min`, which `Tk` adds; write `List.min(xs)` or `Tk.min(xs)`", "`xs.max()` could be a List's own `max` or `Tk.max`, which `Tk` adds; write `List.max(xs)` or `Tk.max(xs)`", "`xs.collect()` could be a List's own `collect` or `Tk.collect`, which `Tk` adds; write `List.collect(xs)` or `Tk.collect(xs)`", "`m.count()` could be a Map's own `count` or `Tk.count`, which `Tk` adds; write `Map.count(m)` or `Tk.count(m)`", "`(!b).sum()` could be a Bag's own `sum` or `Tk.sum`, which `Tk` adds; write `geo.Bag.sum(!b)` or `Tk.sum(b)`"
+  # A chain's word that takes no function.
+
+  use geo
+
+  api Tk
+    fun sum(?@) -> Int
+      1000
+
+    fun count(?@) -> Int
+      1000
+
+    fun min(?@) -> Int
+      1000
+
+    fun max(?@) -> Int
+      1000
+
+    fun collect(?@) -> Int
+      1000
+
+  add List[T]: Tk
+
+  add Map[K, V]: Tk
+
+  add geo.Bag: Tk
+
+  sub main()
+    xs = List([1, 2])
+    print(xs.sum(), xs.count(), xs.min(), xs.max())
+    print(xs.collect())
+    m = Map[Int, Int]()
+    print(m.count())
+    b = geo.Bag(i: 0)
+    print((!b).sum())
+
+  file "geo.rig"
+    pub obj Bag
+      pub i: Int
+
+      pub fun next(!@) -> Int?
+        @i += 1
+        return none if @i > 2
+        @i
+
+fail "apis own clash chain function", errors: 8, "`xs.any(|x| x > 1)` could be a List's own `any` or `Tk.any`, which `Tk` adds; write `List.any(xs, |x| x > 1)` or `Tk.any(xs, |x| x > 1)`", "`xs.all(|x| x > 1)` could be a List's own `all` or `Tk.all`, which `Tk` adds; write `List.all(xs, |x| x > 1)` or `Tk.all(xs, |x| x > 1)`", "`xs.find(|x| x > 1)` could be a List's own `find` or `Tk.find`, which `Tk` adds; write `List.find(xs, |x| x > 1)` or `Tk.find(xs, |x| x > 1)`", "`xs.reduce(0, |a, x| a + x)` could be a List's own `reduce` or `Tk.reduce`, which `Tk` adds; write `List.reduce(xs, 0, |a, x| a + x)` or `Tk.reduce(xs, 0, |a, x| a + x)`", "`xs.map(|x| x + 1)` could be a List's own `map` or `Tk.map`, which `Tk` adds; write `List.map(xs, |x| x + 1)` or `Tk.map(xs, |x| x + 1)`", "`xs.filter(|x| x > 1)` could be a List's own `filter` or `Tk.filter`, which `Tk` adds; write `List.filter(xs, |x| x > 1)` or `Tk.filter(xs, |x| x > 1)`", "`xs.take(1)` could be a List's own `take` or `Tk.take`, which `Tk` adds; write `List.take(xs, 1)` or `Tk.take(xs, 1)`", "`xs.take(2)` could be a List's own `take` or `Tk.take`, which `Tk` adds; write `List.take(xs, 2)` or `Tk.take(xs, 2)`"
+  # A chain's word that takes a function, and a stage: called alone, and
+  # as the first stage of a chain or of a `for` loop's source.
+
+  api Tk
+    fun any(?@, f: ?fun(Int) -> Bool) -> Int
+      1000
+
+    fun all(?@, f: ?fun(Int) -> Bool) -> Int
+      1000
+
+    fun find(?@, f: ?fun(Int) -> Bool) -> Int
+      1000
+
+    fun reduce(?@, k: Int, f: ?fun(Int, Int) -> Int) -> Int
+      1000
+
+    fun map(?@, f: ?fun(Int) -> Int) -> Kept
+      Kept(n: 1)
+
+    fun filter(?@, f: ?fun(Int) -> Bool) -> Kept
+      Kept(n: 1)
+
+    fun take(?@, k: Int) -> List[Int]
+      List([1000])
+
+  obj Kept
+    n: Int
+
+    fun count(?@) -> Int
+      @n
+
+  add List[T]: Tk
+
+  sub main()
+    xs = List([1, 2])
+    print(xs.any(|x| x > 1))
+    print(xs.all(|x| x > 1))
+    k = xs.find(|x| x > 1)
+    print(xs.reduce(0, |a, x| a + x))
+    print(xs.map(|x| x + 1).count())
+    print(xs.filter(|x| x > 1).count())
+    print(xs.take(1).count())
+    for x in xs.take(2)
+      print(x)
+
+fail "apis own clash compiler method", errors: 10, "`n.abs()` could be an Int's own `abs` or `Tk.abs`, which `Tk` adds; write `Int.abs(n)` or `Tk.abs(n)`", "`n.pow(2)` could be an Int's own `pow` or `Tk.pow`, which `Tk` adds; write `Int.pow(n, 2)` or `Tk.pow(n, 2)`", "`5.abs()` could be an Int's own `abs` or `Tk.abs`, which `Tk` adds; write `Int.abs(5)` or `Tk.abs(5)`", "`n.hash()` could be an Int's own `hash` or `Tk.hash`, which `Tk` adds; write `Int.hash(n)` or `Tk.hash(n)`", "`n.order(1)` could be an Int's own `order` or `Tk.order`, which `Tk` adds; write `Int.order(n, 1)` or `Tk.order(n, 1)`", "`n.count_ones()` could be an Int's own `count_ones` or `Tk.count_ones`, which `Tk` adds; write `Int.count_ones(n)` or `Tk.count_ones(n)`", "`f.floor()` could be a Float's own `floor` or `Tf.floor`, which `Tf` adds; write `Float.floor(f)` or `Tf.floor(f)`", "`f.total_order(1)` could be a Float's own `total_order` or `Tf.total_order`, which `Tf` adds; write `Float.total_order(f, 1)` or `Tf.total_order(f, 1)`", "`!xs.swap(0, 1)` could be a List's own `swap` or `Tl.swap`, which `Tl` adds; write `List.swap(!xs, 0, 1)` or `Tl.swap(!xs, 0, 1)`", "`!xs.fill(1)` could be a List's own `fill` or `Tl.fill`, which `Tl` adds; write `List.fill(!xs, 1)` or `Tl.fill(!xs, 1)`"
+  # A method the compiler gives.
+
+  api Tk
+    fun abs(?@) -> Int
+      1000
+
+    fun pow(?@, k: Int) -> Int
+      1000
+
+    fun hash(?@) -> Int
+      1000
+
+    fun order(?@, k: Int) -> Int
+      1000
+
+    fun count_ones(?@) -> Int
+      1000
+
+  api Tf
+    fun floor(?@) -> Int
+      1000
+
+    fun total_order(?@, k: Int) -> Int
+      1000
+
+  api Tl
+    sub swap(!@, i: Int, j: Int)
+      pass
+
+    sub fill(!@, x: Int)
+      pass
+
+  add Int: Tk
+
+  add Float: Tf
+
+  add List[T]: Tl
+
+  sub main()
+    n = 5
+    print(n.abs(), n.pow(2), 5.abs())
+    print(n.hash(), n.order(1), n.count_ones())
+    f = 1.5
+    print(f.floor(), f.total_order(1))
+    xs = List([1, 2])
+    !xs.swap(0, 1)
+    !xs.fill(1)
+
+fail "apis own clash fixed name", errors: 5, "`add Int: Tk` declares `eq` with the signature `Eq` fixes, and `==` would pass it by: rename it", "`add Int: Tk` declares `order` with the signature `Ord` fixes, and `<` would pass it by: rename it", "`add Int: Tk` declares `hash_into` with the signature `Hash` fixes, and hashing would pass it by: rename it", "`add Int: Tk` declares `print` with the signature `Print` fixes, and `print` would pass it by: rename it", "`add List[T]: Te` adopts the default `eq` with the signature `Eq` fixes, and `==` would pass it by: rename it"
+  # `==`, `<`, hashing, and `print` are no calls to report, so a method
+  # they would pass by is an error where the type is given it.
+
+  api Tk
+    fun eq(?@, other: ?Self) -> Bool
+
+    fun order(?@, other: ?Self) -> Order
+
+    sub hash_into(?@, h: !Hasher)
+
+    sub print(?@, out: !Printer)
+
+  api Te
+    fun eq(?@, other: ?Self) -> Bool
+      true
+
+  add Int: Tk
+    fun eq(?@, other: ?Self) -> Bool
+      true
+
+    fun order(?@, other: ?Self) -> Order
+      .less
+
+    sub hash_into(?@, h: !Hasher)
+      pass
+
+    sub print(?@, out: !Printer)
+      pass
+
+  add List[T]: Te
+
+  sub main()
     print(1)
+
+fail "apis own default passed by", errors: 6, "`P` takes `Tk`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `P`, and name `Eq` on its header", "`P` takes `Tk`'s default `order`, with the signature `Ord` fixes, and `<` would pass it by", "`P` takes `Tk`'s default `hash_into`, with the signature `Hash` fixes, and hashing would pass it by", "`P` takes `Tk`'s default `print`, with the signature `Print` fixes, and `print` would pass it by", "`G` takes `Te`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `G`, and name `Eq` on its header", "`E` takes `Te`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `E`, and name `Eq` on its header"
+  # A type that takes an API's default by its header has a method `==`,
+  # `<`, hashing, and `print` never call, as an addition's.
+
+  api Tk
+    fun eq(?@, other: ?Self) -> Bool
+      true
+
+    fun order(?@, other: ?Self) -> Order
+      .less
+
+    sub hash_into(?@, h: !Hasher)
+      pass
+
+    sub print(?@, out: !Printer)
+      pass
+
+  api Te
+    fun eq(?@, other: ?Self) -> Bool
+      true
+
+  obj P: Tk
+    n: Int
+
+  obj G[T]: Te
+    n: T
+
+  enum E: Te
+    a
+    b
+
+  print(1)
+
+fail "apis own default passed by, the built-in API named", errors: 1, "`P` takes `Te`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `P`"
+  # `Eq` on the header with no `eq` written compares the fields, so the
+  # default is passed by all the same.
+
+  api Te
+    fun eq(?@, other: ?Self) -> Bool
+      true
+
+  obj P: Te + Eq
+    n: Int
+
+  print(P(n: 1) == P(n: 2))
+
+fail "apis own default passed by, from an API it builds on", errors: 1, "`P` takes `Te`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by"
+  # The default comes from the API the header's API builds on.
+
+  api Te
+    fun eq(?@, other: ?Self) -> Bool
+      true
+
+  api Tf: Te
+    fun f(?@) -> Int
+
+  obj P: Tf
+    n: Int
+
+    fun f(?@) -> Int
+      @n
+
+  print(P(n: 1).f())
+
+test "apis own default the type writes itself", '''
+  true true
+  P 1
+  false true
+'''
+  # The type names `Eq` and `Print` and writes both methods, so `==` and
+  # `print` call them, and so does a call through the API. A default under
+  # one of the names with another signature is an ordinary method.
+
+  api Tk
+    fun eq(?@, other: ?Self) -> Bool
+      false
+
+    sub print(?@, out: !Printer)
+      pass
+
+  api To
+    fun eq(?@) -> Bool
+      true
+
+  obj P: Tk + Eq + Print
+    n: Int
+    seen: Int
+
+    fun eq(?@, other: ?Self) -> Bool
+      @n == other.n
+
+    sub print(?@, out: !Printer)
+      !out.text("P ")
+      !out.value(@n)
+
+  obj Q: To
+    n: Int
+
+  p = P(n: 1, seen: 0)
+  q = P(n: 1, seen: 5)
+  print(p == q, Tk.eq(p, ?q))
+  print(p)
+  print(Q(n: 1) == Q(n: 2), To.eq(Q(n: 1)))
+
+fail "apis own clash default", errors: 6, "`i.sum()` could be an It's own `sum` or `Tk.sum`, which `Tk` gives; write `It.sum(!i)` or `Tk.sum(i)`", "`!i.sum()` could be an It's own `sum` or `Tk.sum`, which `Tk` gives; write `It.sum(!i)` or `Tk.sum(i)`", "`!i.count()` could be an It's own `count` or `Tk.count`, which `Tk` gives; write `It.count(!i)` or `Tk.count(i)`", "`p.hash()` could be a P's own `hash` or `Tk.hash`, which `Tk` gives; write `P.hash(p)` or `Tk.hash(p)`", "`e.text()` could be an E's own `text` or `Tk.text`, which `Tk` gives; write `e.text` or `Tk.text(e)`", "`p.size()` could be a P's own `size` or `Tk.size`, which `Tk` gives; write `p.size` or `Tk.size(p)`"
+  # A default an API gives a type that names it on its header, as one an
+  # addition gives: a chain's word, a method the compiler gives, and a
+  # field.
+
+  api Tk
+    fun base(?@) -> Int
+
+    fun sum(?@) -> Int
+      1000
+
+    fun count(?@) -> Int
+      4000
+
+    fun hash(?@) -> Int
+      7
+
+    fun text(?@) -> Int
+      6000
+
+    fun size(?@) -> Int
+      8000
+
+    fun mine(?@) -> Int
+      5000
+
+  obj It: Tk
+    n: Int = 0
+
+    fun base(?@) -> Int
+      1
+
+    fun next(!@) -> Int?
+      return none if @n > 2
+      @n += 1
+      @n
+
+  enum E: Tk
+    a
+    b
+
+    fun base(?@) -> Int
+      2
+
+  obj P: Tk
+    size: Int = 4
+
+    fun base(?@) -> Int
+      3
+
+  sub main()
+    i = It()
+    print(i.sum())
+    print(!i.sum())
+    print(!i.count())
+    p = P()
+    print(p.hash())
+    e = E.a
+    print(e.text())
+    print(p.size())
+
+test "apis own clash default none", '''
+  5000 1000 4000 7
+  6000 8000 4
+  6000 6
+  1 5000
+'''
+  # A default whose name the type does not have runs, as does each one
+  # through its API; and a method the type writes is its
+  # own, a default's name or not.
+
+  api Tk
+    fun base(?@) -> Int
+
+    fun sum(?@) -> Int
+      1000
+
+    fun map(?@) -> Int
+      4000
+
+    fun hash(?@) -> Int
+      7
+
+    fun text(?@) -> Int
+      6000
+
+    fun size(?@) -> Int
+      8000
+
+    fun mine(?@) -> Int
+      5000
+
+  obj It: Tk
+    n: Int = 0
+
+    fun base(?@) -> Int
+      1
+
+    fun next(!@) -> Int?
+      return none if @n > 2
+      @n += 1
+      @n
+
+  enum E: Tk
+    a
+    b
+
+    fun base(?@) -> Int
+      2
+
+  obj P: Tk
+    size: Int = 4
+
+    fun base(?@) -> Int
+      3
+
+  obj Q: Tk
+    n: Int = 0
+
+    fun base(?@) -> Int
+      1
+
+    fun sum(?@) -> Int
+      1
+
+    fun next(!@) -> Int?
+      return none if @n > 2
+      @n += 1
+      @n
+
+  sub main()
+    i = It()
+    print(i.mine(), Tk.sum(i), Tk.map(i), Tk.hash(i))
+    p = P()
+    print(p.text(), Tk.size(p), p.size)
+    print(Tk.text(E.a), (!i).filter(|x| x > 0).sum())
+    q = Q()
+    print(q.sum(), q.mine())
+
+test "apis own clash none", '''
+  1000 1000 1000 1000
+  1000 1000 6 7
+'''
+  # A name nothing else has, a fixed name with another signature, and a
+  # type's own method beside an API it does not provide: no clash.
+
+  api Tk
+    fun last(?@) -> Int
+      1000
+
+    fun first(?@) -> Int
+      1000
+
+    fun print(?@) -> Int
+      1000
+
+    fun eq(?@) -> Int
+      1000
+
+  api Other
+    fun sum(?@) -> Int
+      1000
+
+    fun abs(?@) -> Int
+      1000
+
+  add List[T]: Tk
+
+  add Int: Tk
+
+  add Bool: Other
+
+  obj Own
+    n: Int
+
+    fun sum(?@) -> Int
+      @n
+
+  sub main()
+    xs = List([1, 2, 3])
+    n = 7
+    print(xs.last(), n.first(), xs.print(), n.eq())
+    print(true.sum(), true.abs(), xs.sum(), Own(n: n.abs()).sum())
+
+fail "apis own clash two APIs", errors: 2, "`xs.sum()` could be a List's own `sum` or `Shape.sum`, which `Shape` adds; write `List.sum(xs)` or `Shape.sum(xs)`", "`xs.area()` could call `Shape.area` or `Region.area`, which both apply to `List[Int]`; name the API: `Shape.area(xs)`"
+  # Two additions of a name the type has already: the first is named.
+
+  api Shape
+    fun sum(?@) -> Int
+
+    fun area(?@) -> Int
+
+  api Region
+    fun sum(?@) -> Int
+
+    fun area(?@) -> Int
+
+  add List[T]: Shape + Region
+    fun sum(?@) -> Int
+      1
+
+    fun area(?@) -> Int
+      1
+
+  sub main()
+    xs = List([1])
+    print(xs.sum(), xs.area())
+
+fail "apis own clash under a bound", errors: 1, "`geo.Wrap(v: 1).area()` could be a Wrap's own `area` or `Shape.area`, which `Shape` adds; write `geo.Wrap.area(geo.Wrap(v: 1))` or `Shape.area(geo.Wrap(v: 1))`"
+  # A type's own method, where an addition gives its instances the name:
+  # the instance the addition covers clashes, and another calls its own.
+
+  use geo
+
+  api Shape
+    fun area(?@) -> Int
+
+  add geo.Wrap[T: Num]: Shape
+    fun area(?@) -> Int
+      1000
+
+  sub main()
+    print(geo.Wrap(v: 1).area(), geo.Wrap(v: true).area())
+
+  file "geo.rig"
+    pub obj Wrap[T]
+      pub v: T
+
+      pub fun area(?@) -> Int
+        1
 
 # Calls through a bound, and witnesses: a call on a bounded `T` is typed
 # from the API's declaration and reaches each type's method through the
@@ -7150,3 +7940,172 @@ fail "apis a method under bounds states what its body needs in its own brackets"
 
   p = Pair(a: 1, b: 1)
   print(p.same())
+
+test "a default is asked only what it makes", '''
+  ok
+  ok
+  ok
+'''
+  # `H` fits none of what the other defaults make: no call reaches them.
+  obj H
+    h: *Int
+
+  api Gives
+    type Item
+
+    fun give(!@) -> Item? from @
+
+    sub table(!@)
+      f: Table[Item, 10] = Table()
+      print(f.len)
+
+    sub frozen(!@)
+      x = !@give() ?? return
+      f = *Frozen(Hold[Item](x: <x))
+      _ = ?f
+
+    sub helper(!@)
+      Sizes(n: 1).sized[Item]()
+
+    sub chain(!@)
+      !@table()
+
+    sub ok(?@)
+      print("ok")
+
+    sub on(?@)
+      @ok()
+
+  obj Hold[T]
+    x: T
+
+  obj Sizes
+    n: Int
+
+    sub sized[T](?@)
+      f: Table[T, 9] = Table()
+      print(f.len)
+
+  obj G: Gives
+    h: *Int
+
+    fun give(!@) -> H?
+      H(h: *1)
+
+  sub main()
+    a = G(h: *1)
+    a.ok()
+    a.on()
+    Gives.ok(a)
+
+test "an addition's method is asked only what it makes", "ok"
+  obj H
+    h: *Int
+
+  api Two
+    sub ok(?@)
+    sub table(?@)
+    sub chain(?@)
+
+  add List[T]: Two
+    sub ok(?@)
+      print("ok")
+
+    sub table(?@)
+      f: Table[T, 10] = Table()
+      print(f.len)
+
+    sub chain(?@)
+      @table()
+
+  sub main()
+    a: List[H] = List()
+    a.ok()
+
+fail "a default called after another is asked what it makes", "`G.table` instantiates `Table[H, 10]`", errors: 1
+  obj H
+    h: *Int
+
+  api Gives
+    type Item
+
+    fun give(!@) -> Item? from @
+
+    sub table(!@)
+      f: Table[Item, 10] = Table()
+      print(f.len)
+
+    sub ok(?@)
+      print("ok")
+
+  obj G: Gives
+    h: *Int
+
+    fun give(!@) -> H?
+      H(h: *1)
+
+  sub main()
+    a = G(h: *1)
+    a.ok()
+    !a.table()
+
+fail "a default that another calls is asked what it makes", "`G.chain` instantiates `Table[H, 10]`", errors: 1
+  obj H
+    h: *Int
+
+  api Gives
+    type Item
+
+    fun give(!@) -> Item? from @
+
+    sub table(!@)
+      f: Table[Item, 10] = Table()
+      print(f.len)
+
+    sub chain(!@)
+      !@table()
+
+    sub ok(?@)
+      print("ok")
+
+  obj G: Gives
+    h: *Int
+
+    fun give(!@) -> H?
+      H(h: *1)
+
+  sub main()
+    a = G(h: *1)
+    a.ok()
+    !a.chain()
+
+fail "a default that freezes is asked where it is called", "`G.frozen` cannot use `Item = H`", errors: 1
+  obj H
+    h: *Int
+
+  obj Hold[T]
+    x: T
+
+  api Gives
+    type Item
+
+    fun give(!@) -> Item? from @
+
+    sub frozen(!@)
+      x = !@give() ?? return
+      f = *Frozen(Hold[Item](x: <x))
+      _ = ?f
+
+    sub ok(?@)
+      print("ok")
+
+  obj G: Gives
+    h: *Int
+
+    fun give(!@) -> H?
+      H(h: *1)
+
+  sub main()
+    a = G(h: *1)
+    a.ok()
+    !a.frozen()

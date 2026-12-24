@@ -575,20 +575,29 @@ fail "branch temporaries, a view of a name the part binds", "`v` is dropped here
 
   kept(1)
 
-fail "branch temporaries, a view of what a deferred body changes", "cannot change `x` while a read view of `x.t` is still in use", "bind the value made with it to a name in a statement before, so that it is dropped before the deferred code runs", errors: 3
+test "branch temporaries, a view of what a deferred body changes", '''
+  holds t7
+  7
+  drop 7
+  7
+  drop 7
+  1 1
+  holds t7
+  7
+  drop 7
+  0
+  holds t7
+  7
+  drop 7
+  7
+  drop 7
+  1 1
+'''
   # The statement's temporaries are dropped before the deferred body
-  # runs, so the Core allows these; the compiler checks the body with
-  # them still held, as it does one made on every path
-  # (test/oracle/differences). `named_before`, below, is the fix.
-  # oracle: returned accept
-  # oracle: failed accept
-  # oracle: ended accept
+  # runs (test/rig/ownership-defer-temps.rig.test has every form).
 
   error E
     bad
-
-  error Told
-    told(why: String)
 
   obj T
     t: String
@@ -608,85 +617,23 @@ fail "branch temporaries, a view of what a deferred body changes", "cannot chang
       for v in ?@vs
         print("holds", v)
 
-  obj N
-    vs: List[?String]
-
-    fun keep(!@, v: ?String) -> Int keeps v
-      !@vs.push(v)
-      @vs.len
-
-  obj P
-    v: ?String
-
-  obj K
-    vs: List[?P]
-
-    fun keep(!@, v: ?P) -> Int keeps v
-      !@vs.push(v)
-      @vs.len
-
-    drop(!@)
-      for v in ?@vs
-        print("holds", v.v)
-
   fun mk(n: Int) -> T
     T(t: String(`t{n}`), n: n)
 
   fun mkh() -> H
     H(vs: List())
 
-  fun mkn() -> N
-    N(vs: List())
-
-  fun mkk() -> K
-    K(vs: List())
-
-  fun mkp(v: ?String) -> P from v
-    P(v: v)
-
-  fun hold_plain(p: ?P) -> K from p
-    k = mkk()
-    !k.vs.push(p)
-    k
-
-  fun hold(v: ?String) -> H from v
-    h = mkh()
-    !h.vs.push(v)
-    h
-
-  fun yes(n: Int) -> Bool
-    n > 0
-
   fun opt(n: Int) -> Int?
     return none if n < 0
     n
-
-  fun optt(n: Int) -> T?
-    return none if n < 0
-    mk(n)
 
   fun res(n: Int) -> Int!
     return E.bad if n < 0
     n
 
-  fun told(n: Int) -> Int!Told
-    return Told.told(why: String(`why{n}`)) if n < 0
-    n
-
-  fun why(e: ?Told) -> ?String from e
-    match e
-      .told(w) => w
-
-  fun eat(t: T) -> Int
-    t.n
-
   fun change(t: !T) -> Int
     t.t = String("new")
     t.n
-
-  fun seen(n: Int, v: ?String) -> ?String from v
-    print(n)
-    v
 
   fun both(a: Int, b: Int) -> Int
     a * 100 + b
@@ -706,7 +653,9 @@ fail "branch temporaries, a view of what a deferred body changes", "cannot chang
     defer print(change(!x))
     opt(k) ?? !mkh().keep(?x.t)
 
-  print(returned(1))
+  print(returned(-1), returned(1))
+  print(failed(-1) catch 0)
+  print(ended(-1), ended(1))
 
 fail "branch temporaries, a method of what a method gives, held", "128:32: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "131:32: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "134:32: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "137:21: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "140:26: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "143:21: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it; bind the value to a name first: `t1 = mkbox().pt().same()`, then `print(!mkk().keep(?t1.me()))`", "146:20: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it; bind the value to a name first: `t1 = mkbox().pt().same()`, then `both(!mkk().keep(?t1.me()), 0)`", "149:15: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "152:27: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "155:32: a view of the temporary `mkbox()` is held by `mkk()`, a temporary its statement drops after it", "159:71: cannot change `p` while a read view of it is still in use", "163:69: cannot change `p` while a read view of it is still in use", "167:65: cannot change `p` while a read view of it is still in use", "171:33: a view of the temporary `mkbox().wrap(?p)` is held by `mkkw()`, a temporary its statement drops after it", "174:6: a view of the temporary `mkbox()` outlives its statement, which drops it; bind the value to a name first: `t1 = mkbox()`, then `if ?t1.nums().get(1) as v`", "178:6: a view of the temporary `mkbox()` outlives its statement, which drops it; bind the value to a name first: `t1 = mkbox()`, then `if ?t1.part().ome() as v`", "182:9: a view of the temporary `mkbox()` outlives its statement, which drops it", "188:39: a view of the temporary `mkbox()` outlives its statement, which drops it", "193:8: a view of the temporary `mkbox()` outlives its statement, which drops it; bind the value to a name first: `t1 = mkbox()`, then `if ?t1.part().ome() as v`", "197:21: a view of the temporary `mkbox()` outlives its statement, which drops it", errors: 20
   # A method called on what a method gives: the two temporaries start at

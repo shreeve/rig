@@ -365,6 +365,11 @@ pub fn isMethodCallee(callee: Sexp) bool {
     return isBracketList(callee) and ir.get(callee, .object).isKind(.member);
 }
 
+/// The member a method call's `callee` (`isMethodCallee`) names.
+pub fn calleeMember(callee: Sexp) Sexp {
+    return if (callee.isKind(.member)) callee else ir.get(callee, .object);
+}
+
 /// The member a variant pattern names, `.name(...)` or `E.name(...)`:
 /// its name's leaf.
 pub fn variantPatternName(p: Sexp) Sexp {
@@ -3238,8 +3243,8 @@ const HiddenName = enum(u16) {
     /// The binding that holds a loop's source. It has a space, so no
     /// program can write it, and a message that names it says what it is.
     iterator = 1,
-    /// The variable of a bare `for`, which binds nothing: `for xs` is
-    /// `for _ in xs`.
+    /// The variable of a bare `for`, which binds nothing: `for 0..8` is
+    /// `for _ in 0..8`.
     discard = 2,
     /// The type of each byte of a byte string, `[U8(65), U8(66)]`.
     u8 = 3,
@@ -4066,6 +4071,10 @@ pub const Parser = struct {
         /// there (`Checker.writtenRead`), so a leaf that copies is kept
         /// as a view too.
         leaf_viewed,
+        /// A call written through its self's type, `List.sum(xs)`, and
+        /// rewritten as the method call it means, `xs.sum()`
+        /// (`ownCalls`): it is the type's own, whatever an API adds.
+        own_call,
     };
 
     pub fn mark(self: *Parser, m: Mark, node: Sexp) std.mem.Allocator.Error!void {
@@ -5422,7 +5431,7 @@ pub const Parser = struct {
         // The kind is read once for every flag below.
         if (sexp.kind()) |k| switch (k) {
             // Each asks for a call.
-            .call => if (mayBeChain(self.base.source, sexp) or self.mayBePreludeCall(sexp) or self.mayBeMakerCall(sexp)) {
+            .call => if (mayBeChain(self.base.source, sexp) or self.mayBePreludeCall(sexp) or self.mayBeMakerCall(sexp) or self.mayBeOwnCall(sexp)) {
                 self.rewritable += 1;
             },
             // `+` over a join, or over a path from an `if` or a `match`, is
@@ -5699,6 +5708,40 @@ pub const Parser = struct {
         }
     }
 
+    /// Whether `node` is written as a call of a method through its self's
+    /// type, `List.sum(xs)`, `Int.abs(n)`, or `lib.It.count(!it)`, which
+    /// typecheck may find it is (`StdFormCheck.ownCall`).
+    pub fn mayBeOwnCall(self: *const Parser, node: Sexp) bool {
+        const callee = ir.Call.callee(node);
+        if (!isMethodCallee(callee)) return false;
+        const member = calleeMember(callee);
+        if (!self.mayNameType(ir.Member.object(member)) or ir.Call.args(node).len == 0) return false;
+        const name = ir.Member.name(member);
+        return name == .src and !isHiddenLeaf(name);
+    }
+
+    /// Whether `node`, a method call's object, may name a type:
+    /// `List`, `Map[K, V]`, `lib.It`. Asked of every method call, and
+    /// most are a value's, `xs.len()`: a source leaf that starts with no
+    /// capital is told by its first byte.
+    pub fn mayNameType(self: *const Parser, node: Sexp) bool {
+        var owner = node;
+        if (owner != .src) {
+            while (owner.isKind(.index) or owner.isKind(.inst)) owner = owner.items()[1];
+            if (owner.isKind(.member)) owner = ir.Member.name(owner);
+            if (owner != .src) return false;
+        }
+        if (self.startsLower(owner.src) or isHiddenLeaf(owner)) return false;
+        const type_name = leafText(self.base.source, owner.src);
+        return type_name.len > 0 and std.ascii.isUpper(type_name[0]);
+    }
+
+    /// Whether `leaf` is a source leaf that starts with no capital, and so
+    /// names no type.
+    fn startsLower(self: *const Parser, leaf: parser.Src) bool {
+        return leaf.id < named_id_base and leaf.pos < self.base.source.len and !std.ascii.isUpper(self.base.source[leaf.pos]);
+    }
+
     /// Whether `name`, a member's name leaf, is the name of a method the
     /// prelude declares on a built-in type (`prelude_methods`).
     fn isPreludeMethodName(self: *const Parser, name: Sexp) bool {
@@ -5734,10 +5777,9 @@ pub const Parser = struct {
         const qualified = callee.isKind(.member);
         if (qualified) callee = ir.Member.name(callee);
         if (callee != .src or isHiddenLeaf(callee)) return false;
-        // Most calls are a method's or a function's, lower case: a
-        // source leaf that starts with no capital names no type.
+        // Most calls are a method's or a function's, lower case.
         const leaf = callee.src;
-        if (leaf.id < named_id_base and leaf.pos < self.base.source.len and !std.ascii.isUpper(self.base.source[leaf.pos])) return false;
+        if (self.startsLower(leaf)) return false;
         const name = leafText(self.base.source, leaf);
         if (name.len == 0 or !std.ascii.isUpper(name[0])) return false;
         const args = ir.Call.args(node);
@@ -7317,6 +7359,38 @@ pub const Parser = struct {
         try self.preludeCallsAt(@constCast(slot), calls);
     }
 
+    /// The calls `calls` in `slot`, each written through its self's type,
+    /// `List.push(!xs, 3)`, as the method calls they mean, `!xs.push(3)`:
+    /// self, with the sigil written on it, and the other arguments are the
+    /// same trees, so the call is the dotted one in every way but that it
+    /// is the type's own (`Mark.own_call`).
+    pub fn ownCalls(self: *Parser, slot: *const Sexp, calls: []const parser.NodeId) std.mem.Allocator.Error!void {
+        if (calls.len == 0 or slot.* != .list) return;
+        for (slot.items()) |*child| try self.ownCalls(child, calls);
+        const old = slot.*;
+        const id = old.list.id;
+        if (std.mem.findScalar(parser.NodeId, calls, id) == null) return;
+        const callee = ir.Call.callee(old);
+        const args = ir.Call.args(old);
+        const recv = args[0];
+        const name = ir.Member.name(calleeMember(callee));
+        // At the text written, `List.push`, by which an error names it.
+        var method = try self.base.newNode(.member, &.{ recv, name }, self.span(calleeMember(callee)));
+        // `List.read[U32, .little](b, 0)`.
+        if (isBracketList(callee)) {
+            const list = callee.items();
+            method = .{ .list = parser.List.withId(try std.mem.concat(self.allocator(), Sexp, &.{ list[0..1], &.{method}, list[2..] }), callee.list.id) };
+        }
+        const items = try std.mem.concat(self.allocator(), Sexp, &.{ &.{ .{ .tag = .call }, ir.get(old, .task), method }, args[1..] });
+        const call: Sexp = .{ .list = parser.List.withId(items, id) };
+        // A chain takes its source as `(<xs).filter(f)`; any other sigil
+        // stands before the call.
+        const word = leafText(self.base.source, name.src);
+        if (recv.isKind(.read) or recv.isKind(.write) or (recv.isKind(.move) and !chain_names.has(word))) try self.mark(.self_sigil, recv);
+        try self.mark(.own_call, call);
+        @constCast(slot).* = call;
+    }
+
     fn preludeCallsAt(self: *Parser, slot: *Sexp, calls: []const PreludeCall) std.mem.Allocator.Error!void {
         if (slot.* != .list) return;
         for (@constCast(slot.items())) |*child| try self.preludeCallsAt(child, calls);
@@ -8590,8 +8664,9 @@ pub const Parser = struct {
         return self.base.newNode(.call, &.{ .nil, member }, at);
     }
 
-    /// A bare `for xs` is `for _ in xs`: the variable the grammar left
-    /// out is the discard name, at the `for` keyword.
+    /// A bare `for 0..8` is `for _ in 0..8`: the variable the grammar left
+    /// out is the discard name, at the `for` keyword. Over any other
+    /// source it is an error (`FlowCheck.unnamedLoop`).
     fn bareFor(self: *Parser, loop: Sexp, items: []Sexp) void {
         const slot = ir.slot(.@"for", .@"var");
         if (items[slot] != .nil) return;

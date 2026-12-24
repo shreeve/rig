@@ -1485,7 +1485,7 @@ test "header temporary bound first", '''
   for x in [[1, 2], [3, 4]][i]
     print(x)
 
-fail "header temporary outlived", "32:11: the loop would walk the temporary `mk()` after its header drops it", "34:11: the loop would walk a view of the temporary `mv()` after its header drops it", "36:5: cannot move a part out of the temporary `mk()`", errors: 3
+fail "header temporary outlived", "32:11: this `?` views a part of `mk()`, which the loop's header makes and no name holds: remove the `?`", "34:11: the loop would walk a view of the temporary `mv()` after its header drops it", "36:5: cannot move a part out of the temporary `mk()`", errors: 3
   # A header's temporaries end with the header, so nothing it binds may
   # view one: not what a `for` views. A call's result a `for` views would
   # end with the header too, and a part of a temporary cannot be moved out
@@ -1957,7 +1957,7 @@ fail "a name over a value its header makes is not kept past it", "18:9: cannot r
       v => k = v
     print(k, out())
 
-fail "a view of a part of a made value is not kept past its header, where the header cannot read it", "18:9: the pattern's bindings would outlive the temporary `mkp()`, which the `match` subject drops; bind it to a name first", "24:9: the pattern's bindings would outlive the temporary `mkp()`, which the `match` subject drops; bind it to a name first", "30:7: a call that gives several results stands only where each result is bound: `a, b = mkp().name.split_once(\":\")`", "36:7: a call that gives several results stands only where each result is bound: `a, b = mkp().name.split_once(\":\")`", "42:13: `for v in ?mkp().name.lines()` would only read an iterator made here, which `next` cannot advance; write `for v in mkp().name.lines()`, which holds it for the loop", "48:13: `for v in ?mkp().name.lines()` would only read an iterator made here, which `next` cannot advance; write `for v in mkp().name.lines()`, which holds it for the loop", "54:12: a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mkp()` to a name first", "60:12: a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mkp()` to a name first", "66:13: a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mkp()` to a name first", "72:13: a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mkp()` to a name first", "78:12: the loop would walk the temporary `mkp()` after its header drops it; bind it to a name first", "84:12: the loop would walk the temporary `mkp()` after its header drops it; bind it to a name first", "90:13: the loop would walk the temporary `mkp()` after its header drops it; bind it to a name first", "96:13: the loop would walk the temporary `mkp()` after its header drops it; bind it to a name first", "102:13: the `?` before this chain reaches no place and does nothing: remove it; the chain walks `mkp().tags` as a `for` over it would", "108:13: the `?` before this chain reaches no place and does nothing: remove it; the chain walks `mkp().tags` as a `for` over it would", errors: 16, whole: true
+fail "a view of a part of a made value is not kept past its header, where the header cannot read it", "18:9: the pattern's bindings would outlive the temporary `mkp()`, which the `match` subject drops; bind it to a name first", "24:9: the pattern's bindings would outlive the temporary `mkp()`, which the `match` subject drops; bind it to a name first", "30:7: a call that gives several results stands only where each result is bound: `a, b = mkp().name.split_once(\":\")`", "36:7: a call that gives several results stands only where each result is bound: `a, b = mkp().name.split_once(\":\")`", "42:13: `for v in ?mkp().name.lines()` would only read an iterator made here, which `next` cannot advance; write `for v in mkp().name.lines()`, which holds it for the loop", "48:13: `for v in ?mkp().name.lines()` would only read an iterator made here, which `next` cannot advance; write `for v in mkp().name.lines()`, which holds it for the loop", "54:13: this `?` views a part of `mkp()`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `mkp()` to a name first: `t = mkp()`, then `for v in ?t.tags`", "60:13: this `?` views a part of `mkp()`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `mkp()` to a name first: `t = mkp()`, then `for v in ?t.tags`", "66:12: the loop would walk the temporary `mkp()` after its header drops it; bind it to a name first: `t = mkp()`, then `for v in ?t.tags[1..]`", "72:12: the loop would walk the temporary `mkp()` after its header drops it; bind it to a name first: `t = mkp()`, then `for v in ?t.tags[1..]`", "78:13: the loop would walk the temporary `mkp()` after its header drops it; bind it to a name first: `t = mkp()`, then `for v in ?t.tags[1..]`", "84:13: the loop would walk the temporary `mkp()` after its header drops it; bind it to a name first: `t = mkp()`, then `for v in ?t.tags[1..]`", "90:13: the `?` before this chain reaches no place and does nothing: remove it; the chain walks `mkp().tags` as a `for` over it would", "96:13: the `?` before this chain reaches no place and does nothing: remove it; the chain walks `mkp().tags` as a `for` over it would", errors: 14, whole: true
   enum Item
     named(n: String)
     other
@@ -2006,18 +2006,6 @@ fail "a view of a part of a made value is not kept past its header, where the he
   sub f32()
     keep: ?String = ""
     for v in ?mkp().name.lines()
-      keep = ?v
-    print(keep)
-
-  sub f33()
-    keep: ?String = ""
-    for v in mkp().tags
-      keep = v
-    print(keep)
-
-  sub f34()
-    keep: ?String = ""
-    for v in mkp().tags
       keep = ?v
     print(keep)
 
@@ -2071,6 +2059,38 @@ fail "a view of a part of a made value is not kept past its header, where the he
 
   sub main()
     pass
+
+fail "a view of an element of a made value's List is not kept past its loop", "18:12: a view of the temporary `mkp()` outlives its statement, which drops it; bind the value to a name first: `t = mkp()`, then `for v in ?t.tags`", "24:12: a view of the temporary `mkp()` outlives its statement, which drops it; bind the value to a name first: `t = mkp()`, then `for v in ?t.tags`", errors: 2, whole: true
+  enum Item
+    named(n: String)
+    other
+
+  obj P
+    name: String
+    item: Item
+    tags: List[String]
+
+  fun mkp() -> P
+    tags = List[String]()
+    !tags.push(String("one"))
+    !tags.push(String("two"))
+    P(name: String("a:b"), item: Item.named(n: String("n")), tags: <tags)
+
+  sub f33()
+    keep: ?String = ""
+    for v in mkp().tags
+      keep = v
+    print(keep)
+
+  sub f34()
+    keep: ?String = ""
+    for v in mkp().tags
+      keep = ?v
+    print(keep)
+
+  sub main()
+    f33()
+    f34()
 
 fail "a view of a part of a made value is not kept past its header, marked on the header", "18:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "24:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "30:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "37:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "44:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "51:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "58:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "64:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "70:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "76:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "82:7: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "88:7: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", errors: 12, whole: true
   enum Item
@@ -2658,7 +2678,7 @@ test "an element and a rest of a List a made value holds are kept within the hea
         v = ?r
         print(v[0], b)
 
-fail "header loop over a temporary the header makes keeps no element past the loop", "48:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", "61:15: a view of the temporary `mk(v)` outlives the loop, which drops it at its end", "69:13: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkb(v)`, then `for x in ?t.arr`", "77:12: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkb(v)`, then `for x in ?t.arr`", "84:13: cannot return a view of `mk(v)`, which belongs to this function", errors: 5, whole: true
+fail "header loop over a temporary the header makes keeps no element past the loop", "48:12: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", "61:14: a view of the temporary `mk(v)` outlives the loop, which drops it at its end", "69:12: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkb(v)`, then `for x in ?t.arr`", "77:12: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkb(v)`, then `for x in ?t.arr`", "84:12: cannot return a view of `mk(v)`, which belongs to this function", errors: 5, whole: true
   # A loop over a part of a value its header makes (`for x in ?mk(v).arr`)
   # walks the header's temporary in place: a view of an element is a view
   # of that temporary, which the loop drops at its end, so it is not kept
@@ -2706,10 +2726,10 @@ fail "header loop over a temporary the header makes keeps no element past the lo
   called fun c_q_kept(v: Int) -> Int
     z = mkL(-1)
     k = ?z
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       k = ?x
     s = 0
-    for y in ?mk(900).arr
+    for y in mk(900).arr
       s += y.h
     c = clobber(10)
     print(k.a, s)
@@ -2719,7 +2739,7 @@ fail "header loop over a temporary the header makes keeps no element past the lo
     z = mkL(-1)
     k = ?z
     if v > 0
-      for x in ?mk(v).arr
+      for x in mk(v).arr
         k = ?x
     c = clobber(10)
     print(k.a)
@@ -2727,7 +2747,7 @@ fail "header loop over a temporary the header makes keeps no element past the lo
 
   called fun g_q_kept[T: Copy](v: ?T, z: ?T) -> T
     k = z
-    for x in ?mkb(v).arr
+    for x in mkb(v).arr
       k = ?x
     c = clobber(10)
     print(c)
@@ -2742,7 +2762,7 @@ fail "header loop over a temporary the header makes keeps no element past the lo
     +k
 
   called fun c_return(v: Int, z: ?Large) -> ?Large
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       if x.a == v + 1
         return ?x
     z
@@ -2794,7 +2814,7 @@ test "header loop over a temporary the header makes views its elements within th
     if d > 0
       return in_body(v, d - 1)
     t = 0
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       k = ?x
       best = ?x
       t += k.h + best.a
@@ -2806,7 +2826,7 @@ test "header loop over a temporary the header makes views its elements within th
     if d > 0
       return copy_kept(v, d - 1)
     k = mkL(-1)
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       k = +x
     j = mkL(-1)
     for x in mk(v).arr
@@ -2844,7 +2864,7 @@ test "header loop over a temporary the header makes views its elements within th
     b = mkL(-1)
     print(s, g_copy_kept(?a, ?b, 3).h, g_in_body(?a, ?b, 3).h)
 
-fail "header loop over a temporary the header makes lets no element view escape", "88:13: cannot return a view of `mk(v)`, which belongs to this function", "96:7: cannot store a view of `mk(v)` in `h.held`: `h` outlives it", "101:7: cannot let this call store a view of `mk(v)` in `out`: `out` outlives it", "106:12: cannot let this call store a view of `mk(v)` in `h`: `h` outlives it", "110:15: a view of the temporary `mk(v)` outlives the loop, which drops it at its end", "120:12: cannot return a view of `mkb(v)`, which belongs to this function", "130:7: cannot store a view of `mkb(v)` in `h.held`: `h` outlives it", "137:7: cannot let this call store a view of `mkb(v)` in `out`: `out` outlives it", "144:13: cannot let this call store a view of `mkb(v)` in `h`: `h` outlives it", "150:14: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end", errors: 10, whole: true
+fail "header loop over a temporary the header makes lets no element view escape", "88:12: cannot return a view of `mk(v)`, which belongs to this function", "96:7: cannot store a view of `mk(v)` in `h.held`: `h` outlives it", "101:7: cannot let this call store a view of `mk(v)` in `out`: `out` outlives it", "106:12: cannot let this call store a view of `mk(v)` in `h`: `h` outlives it", "110:14: a view of the temporary `mk(v)` outlives the loop, which drops it at its end", "120:12: cannot return a view of `mkb(v)`, which belongs to this function", "130:7: cannot store a view of `mkb(v)` in `h.held`: `h` outlives it", "137:7: cannot let this call store a view of `mkb(v)` in `out`: `out` outlives it", "144:13: cannot let this call store a view of `mkb(v)` in `h`: `h` outlives it", "150:14: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end", errors: 10, whole: true
   # Every way a view of such an element leaves the loop is rejected: a
   # returned field of it, a store into a field the caller reaches, a push,
   # a `keeps` call, and a `break` value of an enclosing loop, concrete and
@@ -2856,9 +2876,9 @@ fail "header loop over a temporary the header makes lets no element view escape"
   # oracle: c_keep reject C6
   # oracle: c_break reject C5
   # oracle: g_ret reject C5
-  # oracle: g_store reject C5
+  # oracle: g_store reject C6
   # oracle: g_push reject C6
-  # oracle: g_keep reject C5
+  # oracle: g_keep reject C6
   # oracle: g_break reject C5
   obj Large
     a: Int
@@ -2932,29 +2952,29 @@ fail "header loop over a temporary the header makes lets no element view escape"
     t
 
   called fun c_ret_field(v: Int, z: ?Pair) -> ?Large
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       if x.n == v + 1
         return ?x.l
     ?z.l
 
   called sub c_store(v: Int, h: !Holder)
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       if x.n == v + 1
         h.held = ?x
 
   called sub c_push(v: Int, out: !List[?Pair])
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       if x.n == v + 1
         !out.push(?x)
 
   called sub c_keep(v: Int, h: !Holder)
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       if x.n == v + 1
         keep(!h, ?x)
 
   called fun c_break(v: Int, z: ?Pair) -> Int
     r = $o: loop
-      for x in ?mk(v).arr
+      for x in mk(v).arr
         if x.n == v + 1
           break $o ?x
       break $o z
@@ -2972,7 +2992,7 @@ fail "header loop over a temporary the header makes lets no element view escape"
 
   called sub g_store[T: Copy](v: ?T, h: !GH[T]) keeps v
     i = 0
-    for x in ?mkb(v).arr
+    for x in mkb(v).arr
       if i == 1
         h.held = ?x
       i += 1
@@ -2986,7 +3006,7 @@ fail "header loop over a temporary the header makes lets no element view escape"
 
   called sub g_keep[T: Copy](v: ?T, h: !GH[T]) keeps v
     i = 0
-    for x in ?mkb(v).arr
+    for x in mkb(v).arr
       if i == 1
         keepg(!h, ?x)
       i += 1

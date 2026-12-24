@@ -1145,7 +1145,7 @@ test "review-text3-d11", '''
   print(f(<x) ?? 0)
   print("end")
 
-fail "review-text3-d14", "`o` owns a `String?`, which can't be copied by `=`: write `<o` to move it, `+o` to clone it, or `?o` to view it"
+fail "review-text3-d14", "`o` owns a `String?`, which can't be copied by `=`: write `(<o)` to move it, `+o` to clone it, or `?o` to view it"
   sub take(t: String)
     print(t)
 

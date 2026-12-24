@@ -308,8 +308,10 @@ pub fn isBoolResult(self: *Checker, ty: TypeId) bool {
 
 /// Whether a write call on `recv`, returning `returns`, is written
 /// `(!s).m(...)`: its value is used (`usesValue`) and is a `Bool`
-/// (`isBoolResult`), so its `!` never reads as `not`.
+/// (`isBoolResult`), so its `!` never reads as `not`. The `!` of a self
+/// that is an argument, `P.hit(!p, 2)`, stands before no call.
 pub fn parenthesized(self: *Checker, recv: Sexp, returns: TypeId) bool {
+    if (self.expect.current_call) |c| if (StdFormCheck.isOwnCall(self, c)) return false;
     return isBoolResult(self, returns) and usesValue(self, recv, returns);
 }
 
@@ -630,6 +632,59 @@ fn reversedBound(self: *Checker, range: Sexp) Error!bool {
     return true;
 }
 
+/// `for xs`, a loop with no variable over anything but a range written
+/// there (`for 0..8`, which repeats its body): reported, and true, with
+/// `for _ in xs`, which means the same, as the fix; a source with an
+/// error of its own is reported for that. The variable the parser put
+/// there is the discard name at the `for` keyword
+/// (`rig.Parser.bareFor`).
+fn unnamedLoop(self: *Checker, node: Sexp) Error!bool {
+    const binding = ir.For.@"var"(node);
+    const source = ir.For.source(node);
+    const mode = ir.For.mode(node).tag;
+    if (source.isKind(.@"..") or binding != .src or !std.mem.eql(u8, self.text(binding), "_")) return false;
+    const text = self.ctx.source;
+    const start = self.ctx.span(node).start;
+    if (self.startOf(binding) != start or !std.mem.startsWith(u8, text[start..], "for")) return false;
+    const ty = try synthQuiet(self, source);
+    if (self.isPoison(ty)) {
+        const errors = self.ctx.diagnostics.items.len;
+        const chains = self.chains.items.len;
+        const saved = self.expect.chain_for;
+        self.expect.chain_for = node;
+        defer self.expect.chain_for = saved;
+        _ = if (rig.isRangeIndex(source)) try ViewCheck.viewSlice(self, source, if (mode == .write) .write else .read) else try PatternCheck.synthExpr(self, source);
+        // A chain found is not rewritten: its loop is an error.
+        self.chains.shrinkRetainingCapacity(chains);
+        if (self.ctx.diagnostics.items.len > errors or source == .src) return true;
+    }
+    // An iterator a name holds is advanced through a `!`.
+    const advanced = !self.isPoison(ty) and (mode == .iter or mode == .read) and try iteratorShape(self, ty) == .iterator and ViewCheck.hands(self, source).kind == .place;
+    // The source as written, with its sigil and its parentheses.
+    var at = start + 3;
+    while (at < text.len and (text[at] == ' ' or text[at] == '\t')) at += 1;
+    var end = @max(at, self.ctx.span(source).end);
+    var open = std.mem.count(u8, text[at..end], "(") -| std.mem.count(u8, text[at..end], ")");
+    while (open > 0 and end < text.len and (text[end] == ')' or text[end] == ' ')) : (end += 1) {
+        if (text[end] == ')') open -= 1;
+    }
+    const a = self.ctx.arena.allocator();
+    const written = text[at..end];
+    const shown = if (advanced) try a.print("!{s}", .{std.mem.trimStart(u8, written, "?")}) else if (std.mem.indexOfScalar(u8, written, '\n')) |line| try a.print("{s} ...", .{std.mem.trimEnd(u8, written[0..line], " \t\r")}) else written;
+    // A name alone may be a loop whose variable was forgotten.
+    const named = if (source == .src and self.ctx.symbolOf(source) != null) try a.print(", or `for {s} in {s}` to use each element", .{ if (std.mem.eql(u8, self.text(source), "x")) "e" else "x", shown }) else "";
+    const edits = [1]diag.Edit{.{ .start = at, .end = at, .text = "_ in " }};
+    try self.ctx.errAtEdits(source, comptime fixits.byId("loop.unnamed"), edits[0..@intFromBool(!advanced)], "a `for` names its variable: write `for _ in {s}`{s}; only a range written there, as in `for 0..8`, needs none", .{ shown, named });
+    return true;
+}
+
+/// Whether the value the header holds (`expect.held_base`) is one made
+/// there that does not copy, and no view a call returns.
+fn holdsOwner(self: *Checker) bool {
+    const ty = self.ctx.typeOf(self.expect.held_base) orelse return false;
+    return !sema.isReadOrWriteView(self.ctx, ty) and sema.copies(self.ctx, ty) == .no;
+}
+
 pub fn checkFor(self: *Checker, node: Sexp) Error!void {
     var frame: Checker.LoopFrame = undefined;
     try enterLoop(self, &frame, node);
@@ -651,7 +706,9 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
     var elem_poisoned = false;
     // A loop over an iterator, checked as the `while` it means.
     var rewrite: ?struct { how: rig.IterSource, mark: sema.Mark } = null;
-    if (source.isKind(.@"..")) {
+    if (try unnamedLoop(self, node)) {
+        // The body is checked as that of `for _ in`.
+    } else if (source.isKind(.@"..")) {
         if (try reversedBound(self, source)) {
             elem_ty = self.t().invalid_id;
             elem_poisoned = true;
@@ -750,7 +807,11 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
             // A branch the loop walks where it stands is viewed there,
             // as its mode views it (`for x in ?S`, `for x in !S`) or
             // read.
-            if (mode != .move and !self.isPoison(source_ty) and !try PatternCheck.headerViewsBranch(self, .{ .node = peeled_source, .sigil = switch (mode) {
+            if (mode != .move and !self.isPoison(source_ty) and try mixedList(self, peeled_source, source_ty)) {
+                try self.err(self.startOf(source), "a loop over a List of `{s}` walks a List that a name holds, or a field or element of one; bind the List to a name first", .{try self.tyName(sema.listElem(self.ctx, sema.unwrapViews(self.ctx, source_ty)).?)});
+                source_ty = self.t().invalid_id;
+                elem_poisoned = true;
+            } else if (mode != .move and !self.isPoison(source_ty) and !try PatternCheck.headerViewsBranch(self, .{ .node = peeled_source, .sigil = switch (mode) {
                 .read => .read,
                 .write => .write,
                 else => null,
@@ -761,16 +822,18 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
             }
             // How the loop has a bare source (docs/internals/INTERNALS.md, "Header
             // subjects"): a place is walked where it stands, as
-            // `for x in ?p`; an array made here whose elements move is
-            // taken, as `for x in <e`; a part of a made value is walked
-            // where the loop holds that value.
+            // `for x in ?p`; an array or a List made here whose elements
+            // move is taken, as `for x in <e`; a part of a made value is
+            // walked where the loop holds that value.
             const source_hands = ViewCheck.hands(self, source);
             if (mode == .iter and !self.isPoison(source_ty)) switch (source_hands.kind) {
                 .place => {
                     eff = .read;
                     try self.ctx.recordHeader(node, .viewed, .nil);
                 },
-                .part_of_made => if (self.expect.held_base != .nil and sema.copies(self.ctx, source_ty) == .no) {
+                // Plain data is read where nothing has a `drop` to run, and
+                // walked where it is in a value that has one.
+                .part_of_made => if (self.expect.held_base != .nil and (sema.copies(self.ctx, source_ty) == .no or (self.ctx.types.get(source_ty) == .array and holdsOwner(self)))) {
                     eff = .read;
                     if (try PatternCheck.holdsHeld(self, source)) {
                         try self.ctx.recordHeader(node, .held, self.expect.held_base);
@@ -779,6 +842,8 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
                 .made => if (self.ctx.types.get(source_ty) == .array and sema.copies(self.ctx, self.ctx.types.get(source_ty).array.elem) == .no) {
                     eff = .move;
                     try self.ctx.recordHeader(node, .taken, .nil);
+                } else if (sema.listElem(self.ctx, source_ty)) |e| if (sema.moves(self.ctx, e) == .yes) {
+                    eff = .move;
                 },
                 .view, .branches, .jump, .none => {},
             };
@@ -802,15 +867,35 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
                 try self.errAt(peeled_source, "a `for` walks {s}: bind this `{s}` to a name first", .{ what, try self.tyName(source_ty) });
             }
             self.expect.loop_access = null;
-            elem_ty = try elementTypeForLoop(self, source, peeled_source, source_ty, eff);
+            // A `?` on a List of values that move, or on one in a value,
+            // that the header makes: the loop has it with no `?`.
+            const marked_made = mode == .read and list_moves and !self.isPoison(source_ty) and sema.listElem(self.ctx, source_ty) != null and !walksPlace(self, peeled_source);
+            const made_owner = if (marked_made) PatternCheck.madeOwner(self, peeled_source) else null;
+            if (made_owner) |owner| {
+                try madePartMark(self, source, owner);
+                elem_poisoned = true;
+            } else if (marked_made and peeled_hands.kind == .made) {
+                try madeMark(self, source, binding);
+                elem_poisoned = true;
+            } else elem_ty = try elementTypeForLoop(self, source, peeled_source, source_ty, eff);
             if (elem_poisoned) elem_ty = self.t().invalid_id;
             // What the loop binds views the source, unless it takes it.
             // The source is a header: a temporary it reads into ends with
             // it, before the loop walks it.
             const walks_temp = if (eff != .move and !self.isPoison(elem_ty)) PatternCheck.tempBase(self, source) else null;
-            if (walks_temp) |temp| {
+            // With no `?` the loop holds the value a List or an array is in.
+            const unmarked = if (mode == .read and walks_temp != null and (list or self.ctx.types.get(source_ty) == .array)) PatternCheck.madeOwner(self, source) else null;
+            if (unmarked) |owner| {
+                try madePartMark(self, source, owner);
+            } else if (walks_temp) |temp| {
                 const shown = CallCheck.sourceText(self, temp);
                 try self.errAt(temp, "the loop would walk the temporary `{s}` after its header drops it; {s}", .{ shown, try bindHint(self, temp, shown, '?', .it) });
+            }
+            // A `?` on a place in a value made here (`?mk().xs`) keeps
+            // nothing, also where the value copies: the loop takes such
+            // a value with no `?`, to the same meaning (Core §3).
+            if (mode == .read and walks_temp == null and !self.isPoison(source_ty) and !self.isPoison(elem_ty) and !Projection.made(self, source)) {
+                if (PatternCheck.madeOwner(self, source)) |owner| try madePartMark(self, source, owner);
             }
             // `for x in ?e` and `for x in !e` view `e`: one made here
             // would end with the header. A call's result is taken:
@@ -819,7 +904,7 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
             // `first(?ls)` gives).
             const views_on = sema.isReadOrWriteView(self.ctx, source_ty) and sema.livesIn(self.ctx, source).onlyPlaces();
             if ((mode == .read or mode == .write) and !views_on and !(unbound and list) and !source_hands.hasStorage() and !self.isPoison(source_ty) and !self.isPoison(elem_ty) and sema.moves(self.ctx, sema.unwrapViews(self.ctx, source_ty)) == .yes) {
-                try self.errAt(source, "the loop would walk a view of the temporary `{s}` after its header drops it; take it with `for {s} in {s}`, or bind it to a name first", .{ CallCheck.sourceText(self, source), self.text(binding), CallCheck.sourceText(self, source) });
+                try madeMark(self, source, binding);
             }
         }
     }
@@ -1012,10 +1097,10 @@ fn tableFor(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: Type
 /// m`, exactly, as is a Set's with two names, which count either way; a
 /// Map's with two names would take them as each key and value, so its
 /// fix is a suggestion. A loop the checker wrote so (`tableLoop`) is
-/// none of these. True when reported.
+/// none of these, nor is `Map.items(m)`. True when reported.
 fn itemsLoop(self: *Checker, node: Sexp, source: Sexp) Error!bool {
     if (self.ctx.parser) |p| if (p.marked(.table_loop, node)) return false;
-    if (!source.isKind(.call) or ir.Call.args(source).len != 0) return false;
+    if (!source.isKind(.call) or ir.Call.args(source).len != 0 or StdFormCheck.isOwnCall(self, source)) return false;
     const callee = ir.Call.callee(source);
     if (!callee.isKind(.member) or !std.mem.eql(u8, self.text(ir.Member.name(callee)), "items")) return false;
     const object = ir.Member.object(callee);
@@ -1112,6 +1197,45 @@ fn bindHint(self: *Checker, node: Sexp, shown: []const u8, sigil: u8, it: enum {
     return a.print("bind {s} to a name first{s}", .{ name, fix });
 }
 
+/// Report the `?` a `for` writes on `source`, a part of `owner`, which
+/// its header makes. Its fix removes the mark.
+fn madePartMark(self: *Checker, source: Sexp, owner: Sexp) Error!void {
+    const text = self.ctx.source;
+    // Before the source, or the parentheses it starts with.
+    var at = self.ctx.span(source).start;
+    while (at > 0 and (text[at - 1] == '(' or text[at - 1] == ' ')) at -= 1;
+    const written = at > 0 and text[at - 1] == '?';
+    const edits = [1]diag.Edit{.{ .start = if (written) at - 1 else at, .end = at, .text = "" }};
+    const row = comptime fixits.byId("loop.made_part");
+    const shown = CallCheck.sourceText(self, owner);
+    try self.ctx.errAtEdits(source, row, edits[0..@intFromBool(written)], "this `?` views a part of `{s}`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, {s}", .{ shown, try bindHint(self, owner, shown, '?', .named) });
+}
+
+/// Whether `source`, a List of values that move, is on one branch a value
+/// made there and on another what a name holds: no sigil on each branch
+/// (`ViewCheck.viewsBranch`) makes a loop of it.
+fn mixedList(self: *Checker, source: Sexp, source_ty: TypeId) Error!bool {
+    const elem = sema.listElem(self.ctx, sema.unwrapViews(self.ctx, source_ty)) orelse return false;
+    if (sema.moves(self.ctx, elem) != .yes) return false;
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.ctx.allocator);
+    try sema.valueLeaves(self.ctx.allocator, source, &leaves);
+    var made = false;
+    var place = false;
+    for (leaves.items) |leaf| switch (ViewCheck.hands(self, leaf).kind) {
+        .made => made = true,
+        .place => place = true,
+        else => {},
+    };
+    return made and place;
+}
+
+/// Report the sigil a `for` writes on `source`, a value its header makes.
+fn madeMark(self: *Checker, source: Sexp, binding: Sexp) Error!void {
+    const shown = CallCheck.sourceText(self, source);
+    try self.errAt(source, "the loop would walk a view of the temporary `{s}` after its header drops it; take it with `for {s} in {s}`, or bind it to a name first", .{ shown, if (binding == .src) self.text(binding) else "_", shown });
+}
+
 /// Whether a `for` is a loop over an iterator `it`, which is the
 /// `while` it means, and how it walks its source.
 pub fn iterLoop(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: TypeId) Error!Checker.IterFor {
@@ -1126,10 +1250,7 @@ pub fn iterLoop(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: 
     }
     const shown = CallCheck.sourceText(self, source);
     const name = self.text(ir.For.@"var"(node));
-    // A bare `for xs` hints in its own form: `for !it`, not `for _ in !it`.
-    const head = if (self.startOf(ir.For.@"var"(node)) == self.startOf(node))
-        "for "
-    else if (ir.For.index(node) != .nil)
+    const head = if (ir.For.index(node) != .nil)
         try self.ctx.arena.allocator().print("for {s}, {s} in ", .{ self.text(ir.For.index(node)), name })
     else
         try self.ctx.arena.allocator().print("for {s} in ", .{name});
@@ -1525,6 +1646,14 @@ pub fn walksPlace(self: *Checker, source: Sexp) bool {
     return StmtCheck.placeOf(self, source).named() or sema.livesIn(self.ctx, source).onlyPlaces();
 }
 
+/// Whether `source` is a part of the value the loop being checked holds
+/// (`Header.held`): it lives until the loop ends, so the loop reads the
+/// elements where they are, as a place's.
+fn holdsSource(self: *Checker, source: Sexp) bool {
+    const base = self.expect.held_base;
+    return base != .nil and CompatCheck.sameNode(sema.pathRoot(source), base);
+}
+
 pub fn elementTypeForLoop(self: *Checker, source: Sexp, inner_source: Sexp, source_ty: TypeId, mode: ?Tag) Error!TypeId {
     const pos = self.startOf(source);
     if (self.isPoison(source_ty)) return self.t().invalid_id;
@@ -1553,7 +1682,8 @@ pub fn elementTypeForLoop(self: *Checker, source: Sexp, inner_source: Sexp, sour
             if (is_resource) {
                 // The one diagnostic for such a loop over any other
                 // source; `checkFor` reports nothing more of it.
-                if (!walksPlace(self, inner_source)) {
+                const taken = mode == .move and ViewCheck.hands(self, inner_source).kind == .made;
+                if (!taken and !walksPlace(self, inner_source) and !holdsSource(self, inner_source)) {
                     // What to bind: the value made here that the
                     // source is, is a part of, or views (`mk()` in
                     // `first(?mk())`, `sema.madeIn`); a branching

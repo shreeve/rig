@@ -843,6 +843,10 @@ pub const Emitter = struct {
     /// (`rig.poison`), so a view that outlives it reads garbage: set for
     /// the sanitizer (`RIG_SANITIZE`).
     poison: bool = false,
+    /// A fault for the test of `checkOlderViews` (`RIG_SELF_CHECK_NEST=1`,
+    /// which only a self-checking compiler reads): declare the younger
+    /// name of each pair in a block of its own.
+    nest_younger: bool = false,
     /// The Zig error set of every error of the module's error sets,
     /// which its fallible Zig-backed functions may return.
     module_errors: []const u8 = "error{}",
@@ -886,6 +890,9 @@ pub const Emitter = struct {
     /// In a split build, what the module's emitted file is named, without
     /// `.zig`, which starts the symbol of each function it cuts.
     split_stem: []const u8 = "",
+    /// The Zig name of each local of `SemContext.older_views` declared
+    /// since the last function ended (`checkOlderViews`).
+    older_names: std.AutoHashMapUnmanaged(SymbolId, []const u8) = .empty,
     /// The functions the module cuts, each exported by the unit that owns
     /// it (`emitCut`).
     cut_exports: std.ArrayList([]const u8) = .empty,
@@ -929,6 +936,7 @@ pub const Emitter = struct {
         self.additions.deinit(self.allocator);
         self.targets.deinit(self.allocator);
         self.cut_exports.deinit(self.allocator);
+        self.older_names.deinit(self.allocator);
         self.flag_names.deinit(self.allocator);
         self.line_starts.deinit(self.allocator);
         self.line_marks.deinit(self.allocator);
@@ -1748,10 +1756,20 @@ pub const Emitter = struct {
     }
 
     /// `__rig_plain_T`, or `__rig_plain_I_Item` for an associated type:
-    /// the bit a generic takes of its parameter's `$plain`.
+    /// the bit a generic takes of its parameter's `$plain`. Two APIs among
+    /// the bounds may each give `I` an `Item`: those after the first are
+    /// told apart by their place, `__rig_plain_I_Item_1`.
     fn writePlainBitName(self: *Emitter, sym: SymbolId) Error!void {
         const s = self.facts.symbols.items[sym];
-        if (s.assoc_of) |of| return self.w.print("__rig_plain_{s}_{s}", .{ self.facts.symbols.items[of.base].name, of.name });
+        if (s.assoc_of) |of| {
+            const base = self.facts.symbols.items[of.base];
+            try self.w.print("__rig_plain_{s}_{s}", .{ base.name, of.name });
+            for (base.assoc, 0..) |other, i| {
+                if (other == sym) return;
+                if (std.mem.eql(u8, self.facts.symbols.items[other].assoc_of.?.name, of.name)) return self.w.print("_{d}", .{std.mem.findScalarPos(SymbolId, base.assoc, i, sym).?});
+            }
+            return;
+        }
         try self.w.print("__rig_plain_{s}", .{s.name});
     }
 
@@ -1762,6 +1780,7 @@ pub const Emitter = struct {
     fn writePlainBit(self: *Emitter, bit: facts.PlainBit) Error!void {
         switch (bit) {
             .known => |k| try self.w.writeAll(if (k) "true" else "false"),
+            .unknown => try self.w.writeAll("@compileError(\"internal error: a `$plain` that is not known\")"),
             .leaves => |ls| {
                 try self.w.writeAll(if (ls.len > 1) "(" else "@as(bool, ");
                 for (ls, 0..) |l, i| {
@@ -1852,19 +1871,14 @@ pub const Emitter = struct {
                 const args = try self.facts.layout(.conformanceArgs, .{ self.arena.allocator(), c.ty });
                 if (args.len == 0) return self.unsupported(.nil, "a generic type's witness for another type");
                 try self.w.writeAll("(");
-                try self.writeArgsWithWitnesses(args, c.args);
+                try self.writeArgsWithBits(args, c.args, self.facts.witnessBits(c.module_id, c.index, c.ty));
                 try self.w.writeAll(")");
             },
         }
     }
 
-    /// Type arguments `args`, each followed by the witnesses `ws` give it.
-    fn writeArgsWithWitnesses(self: *Emitter, args: []const TypeId, ws: []const facts.ArgWitness) Error!void {
-        return self.writeArgsWithBits(args, ws, &.{});
-    }
-
-    /// `writeArgsWithWitnesses`, each argument's witnesses followed by
-    /// the bits `bits` passes after it.
+    /// Type arguments `args`, each followed by the witnesses `ws` give it
+    /// and the bits `bits` passes after it.
     fn writeArgsWithBits(self: *Emitter, args: []const TypeId, ws: []const facts.ArgWitness, bits: []const facts.PlainArg) Error!void {
         for (args, 0..) |arg, i| {
             if (i > 0) try self.w.writeAll(", ");
@@ -1934,11 +1948,11 @@ pub const Emitter = struct {
         }
         // The first conformance an addition writes holds its methods, those
         // only the addition's other APIs declare included; the others name
-        // them there.
+        // them there (`addedHome`).
         const first: u32 = for (self.facts.conformances(), 0..) |c, i| {
             if (c.kind == .add and c.pos == conf.pos) break @intCast(i);
         } else index;
-        if (conf.kind == .add and first == index) {
+        if (conf.kind == .add) {
             var written: std.ArrayList([]const u8) = .empty;
             for (self.facts.conformances()) |c| {
                 if (c.kind != .add or c.pos != conf.pos) continue;
@@ -1949,27 +1963,32 @@ pub const Emitter = struct {
                     } else false;
                     if (seen) continue;
                     try written.append(a, m.name);
+                    if (self.addedHome(conf.pos, first, m.name) != index) continue;
                     const node = self.additionMethod(conf.pos, m.name) orelse return self.unsupported(.nil, "an addition's method without its declaration");
                     try self.emitAddedMethod(conf, node, depth);
                 }
             }
         }
-        for (conf.members) |m| switch (m.from) {
-            .own => {
+        for (conf.members, 0..) |m, k| switch (m.from) {
+            .own => if (self.facts.unanswered(index, k)) |u| try self.writeUnanswered(m.name, u, false, depth) else {
                 try self.writeIndent(depth);
                 try self.w.print("pub const {f} = ", .{ident(m.name)});
                 try self.emitTypeTy(conf.ty);
                 try self.w.print(".{f};\n", .{ident(m.name)});
             },
-            .added => if (first != index) {
+            .added => if (self.facts.unanswered(index, k)) |u| try self.writeUnanswered(m.name, u, true, depth) else if (self.addedHome(conf.pos, first, m.name) != index) {
                 try self.writeIndent(depth);
-                try self.w.print("pub const {f} = {s}", .{ ident(m.name), try self.facts.layout(.witnessName, .{ a, self.facts.moduleId(), first }) });
+                try self.w.print("pub const {f} = {s}", .{ ident(m.name), try self.facts.layout(.witnessName, .{ a, self.facts.moduleId(), self.addedHome(conf.pos, first, m.name).? }) });
                 if (params.len > 0) {
                     try self.w.writeAll("(");
                     for (params, 0..) |p, i| {
                         if (i > 0) try self.w.writeAll(", ");
                         try self.w.print("{f}", .{ident(self.facts.symbols.items[p].name)});
                         for (self.facts.symbols.items[p].user_apis) |api| try self.w.print(", {s}", .{try self.witnessParamName(p, api)});
+                        for (try self.plainBitParams(p)) |b| {
+                            try self.w.writeAll(", ");
+                            try self.writePlainBitName(b);
+                        }
                     }
                     try self.w.writeAll(")");
                 }
@@ -1985,10 +2004,40 @@ pub const Emitter = struct {
                 const api_sym = self.facts.layout(.apiSymbol, api) orelse return self.unsupported(.nil, "a default of an unknown API");
                 try self.w.print("__rig_defaults_{s}(", .{api_sym.name});
                 try self.emitTypeTy(conf.ty);
-                try self.w.print(", @This()).{f};\n", .{ident(m.name)});
+                try self.w.writeAll(", @This()");
+                try self.writePlainArgs(self.facts.defaultBits(index, api), 0);
+                try self.w.print(").{f};\n", .{ident(m.name)});
             },
         };
         try self.w.writeAll(if (params.len > 0) "    };\n}\n" else "};\n");
+    }
+
+    /// The conformance that holds method `name` of the addition at `pos`:
+    /// its first, `first`, or the first a call can reach the method
+    /// through where that one cannot (`facts.unanswered`); null for none.
+    fn addedHome(self: *Emitter, pos: u32, first: u32, name: []const u8) ?u32 {
+        for (self.facts.conformances()[first..], first..) |c, i| {
+            if (c.kind != .add or c.pos != pos) continue;
+            const reached = for (c.members, 0..) |m, k| {
+                if (std.mem.eql(u8, m.name, name)) break self.facts.unanswered(i, k) == null;
+            } else i == first;
+            if (reached) return @intCast(i);
+        }
+        return null;
+    }
+
+    /// Method `name` of a witness, where a call through the API passes
+    /// other bits than it takes (`sema.Unanswered`): an error of the
+    /// build, which Zig gives only where it compiles such a call.
+    fn writeUnanswered(self: *Emitter, name: []const u8, u: facts.Unanswered, added: bool, depth: u32) Error!void {
+        const api = (self.facts.layout(.apiSymbol, u.api) orelse return self.unsupported(.nil, "a method of an unknown API")).name;
+        const place = try self.shownPos(u.pos);
+        const why = if (!u.asks)
+            try self.fmt("{s}: `{s}.{s}` asks `$plain({s})`, and this `{s}` does not, so a call through `{s}` passes an answer it does not take; ask it here too, `_ = $plain({s})`", .{ place, api, name, u.param, name, api, u.param })
+        else
+            try self.fmt("{s}: `{s}` asks `$plain({s})`, itself or in what it calls, and a call through `{s}` does not pass the answer, since `{s}.{s}` does not ask; {s}", .{ place, name, u.param, api, api, name, if (added) "ask it in a generic function of its own, not in this method" else try self.fmt("call it by name, `x.{s}(...)`, or ask it in a generic function of its own", .{name}) });
+        try self.writeIndent(depth);
+        try self.w.print("pub const {f} = @compileError(\"{f}\");\n", .{ ident(name), std.zig.fmtString(why) });
     }
 
     /// The type parameters a witness takes: a generic type's, for a
@@ -2354,6 +2403,30 @@ pub const Emitter = struct {
 
     /// `(fun name params returns body)` / `(sub name params _ body)`.
     fn emitFun(self: *Emitter, node: Sexp) Error!void {
+        const start = self.w.end;
+        try self.emitFunWhole(node);
+        try self.checkOlderViews(node, start);
+    }
+
+    /// In a self-checking compiler, and in a sanitized build, each pair
+    /// of `SemContext.older_views` this text, from `start`, declares: the
+    /// younger name's storage ends with its Zig block, and the older
+    /// one's drop reads it, so both are declared in one block.
+    fn checkOlderViews(self: *Emitter, node: Sexp, start: usize) Error!void {
+        if (self.older_names.count() == 0) return;
+        defer self.older_names.clearRetainingCapacity();
+        // Without its place marks, which no Zig token holds.
+        const text = try self.arena.allocator().dupeSentinel(u8, (try placeSites(self.arena.allocator(), self.w.buffered()[start..])).zig, 0);
+        for (self.facts.layout(.olderViews, .{})) |v| {
+            const older = self.older_names.get(v.older) orelse continue;
+            const younger = self.older_names.get(v.younger) orelse continue;
+            if (!try declaredTogether(self.allocator, text, older, younger)) {
+                return self.unsupported(node, try self.fmt("`{s}`, which views the younger `{s}`: Zig ends the storage of `{s}` before the drop of `{s}`", .{ older, younger, younger, older }));
+            }
+        }
+    }
+
+    fn emitFunWhole(self: *Emitter, node: Sexp) Error!void {
         try self.expectWalked(node);
         const name_node = ir.get(node, .name);
         const name = self.srcText(name_node);
@@ -2727,6 +2800,9 @@ pub const Emitter = struct {
                 l.part_flags = flags;
             }
         }
+        if ((self_check or self.poison) and self.facts.symbols.items[l.sym].kind != .param) for (self.facts.layout(.olderViews, .{})) |v| {
+            if (v.older == l.sym or v.younger == l.sym) try self.older_names.put(self.allocator, l.sym, l.zig_name);
+        };
         const scope: u32 = @intCast(self.scopes.items.len - 1);
         const top = &self.scopes.items[scope];
         const ref: LocalRef = .{ .scope = scope, .index = @intCast(top.locals.items.len) };
@@ -3332,7 +3408,10 @@ pub const Emitter = struct {
         };
         switch (head) {
             .set => {
+                const nest = self_check and self.nest_younger and self.isYounger(ir.Set.target(sexp));
+                if (nest) try self.w.writeAll("{ ");
                 try self.emitSet(sexp);
+                if (nest) try self.w.writeAll(" }");
                 try self.rawAssigned(sexp);
             },
             .destructure => try self.emitDestructure(sexp),
@@ -3415,6 +3494,14 @@ pub const Emitter = struct {
     // -------------------------------------------------------------------------
     // Bindings and assignment
     // -------------------------------------------------------------------------
+
+    /// Whether `target` is a name an older one views (`older_views`).
+    fn isYounger(self: *Emitter, target: Sexp) bool {
+        if (target != .src) return false;
+        const sym = self.facts.node(.symbolOf, target) orelse return false;
+        for (self.facts.layout(.olderViews, .{})) |v| if (v.younger == sym) return true;
+        return false;
+    }
 
     /// `(set kind target type expr)`.
     fn emitSet(self: *Emitter, sexp: Sexp) Error!void {
@@ -4279,7 +4366,11 @@ pub const Emitter = struct {
 
     /// Where `node` starts, as `file.rig:L:C`.
     fn shownPlace(self: *Emitter, node: Sexp) Error![]const u8 {
-        const pos = self.facts.node(.startOf, node);
+        return self.shownPos(self.facts.node(.startOf, node));
+    }
+
+    /// Position `pos` of this module, as `file.rig:L:C`.
+    fn shownPos(self: *Emitter, pos: u32) Error![]const u8 {
         const at = self.file.locate(pos);
         const lc = diag.lineCol(at.text, pos - at.start);
         return self.fmt("{s}:{d}:{d}", .{ at.path, lc.line, lc.col });
@@ -5390,7 +5481,10 @@ pub const Emitter = struct {
         } else if (sym != null and self.facts.layout(.isUsed, sym.?)) {
             const local = try self.declare(.{ .sym = sym.?, .ty = ty }, self.srcText(binding));
             try self.line("const {s} = {s};", .{ local.zig_name, tmp });
-        } else try self.line("_ = {s};", .{tmp});
+        } else {
+            // No name owns the element (`for _ in <v`): it is dropped here.
+            try self.line(rt(.discard) ++ "({s});", .{tmp});
+        }
         try self.bindLoopIndex(sexp, counter);
         try self.closeLoopBody(lp, body, ir.For.body(sexp));
         try self.closeLabeled(l);
@@ -9076,8 +9170,15 @@ pub const Emitter = struct {
         if (how == .expr and base == .src) if (self.localOf(base)) |local| if (local.is_ptr and local.ty != null and self.genericReadView(local.ty.?) != null) {
             return self.w.writeAll(local.zig_name);
         };
-        // A value that branches is indexed where the leaf it takes is.
+        // A value that branches is indexed where the leaf it takes is, but
+        // for plain data an index may change, copied before it runs.
         if (try self.reachesLeaf(base)) return self.emitMemberBase(base, base_ty);
+        if (base_ty != null and try self.copiedBase(base)) {
+            if (how == .address) try self.w.writeAll("&");
+            try self.writeAsOpen(base_ty.?);
+            try self.emitExpr(base);
+            return self.w.writeAll(")");
+        }
         switch (how) {
             .expr => try self.emitBaseExpr(base),
             .bare => try self.emitBare(base),
@@ -9354,7 +9455,7 @@ pub const Emitter = struct {
         // (`sema.writesTemp`) or not, is reached in the slot (below),
         // which has that type, never in a copy: a change through it is
         // the temporary's own, which its drop sees.
-        if (!self.facts.node(.writesTemp, o) and !self.dropsTemp(o)) if (o.isKind(.@"if") or o.isKind(.match) or o.isKind(.@"??") or o.isKind(.@"catch")) if (o_ty) |t| {
+        if (!self.facts.node(.writesTemp, o) and !self.dropsTemp(o)) if (o.isKind(.@"if") or o.isKind(.match) or o.isKind(.@"??") or o.isKind(.@"catch") or try self.copiedBase(o)) if (o_ty) |t| {
             if (self.hoistedOf(o)) |h| if (h.flag.len == 0) {
                 try self.w.writeAll(h.name);
                 return self.derefToHandle(t);
@@ -9378,6 +9479,13 @@ pub const Emitter = struct {
         // A call yielding a view held by pointer: Zig reaches a field
         // through a pointer to a struct, but not through one to a handle.
         if (o.isKind(.call) and o_ty != null and self.isPtrViewTy(o_ty.?) and !self.isStructLike(o_ty.?)) try self.w.writeAll(".*");
+    }
+
+    /// Whether `e`, an element's base, is copied before the index runs:
+    /// the recorded decision (`lower.copiedBase`), but for one its statement
+    /// has evaluated already.
+    fn copiedBase(self: *Emitter, e: Sexp) Error!bool {
+        return self.hoistedOf(e) == null and (self.lowered.?.answersOf(e) orelse return false).copied_base;
     }
 
     /// Whether `e` is reached where its leaves are: the recorded decision
@@ -11073,7 +11181,8 @@ pub const Emitter = struct {
     /// A method of a built-in type that typecheck resolved as one emit
     /// lowers on its own (`Facts.builtinCallOf`): `x.is_empty()` of a
     /// built-in length is `x.len == 0`; a Cell holding a List answers the
-    /// List's members; a set's `wait_first` takes the slot
+    /// List's members; a set's `wait_first`, and a
+    /// task's `cancel` through its type, take the slot
     /// (`wait_firstInto`); `get` of an array, a slice, or a `?String` is
     /// `rig.elementAt`; and `set`, `swap`, `compare_swap`, `add`, and
     /// `sub` change a Cell through any path to it, a mutable pointer
@@ -11096,10 +11205,14 @@ pub const Emitter = struct {
                     else => ".listGet(",
                 });
             },
-            .wait_first => {
+            .into_slot => {
                 const out = self.slotOf(sexp);
                 try self.emitExpr(callee);
-                return self.w.print("Into({s})", .{out});
+                try self.w.writeAll("Into(");
+                // Called through its type, it is given the task or the
+                // set first.
+                try self.emitArgs(sexp);
+                return self.w.print("{s}{s})", .{ if (ir.Call.args(sexp).len > 0) ", " else "", out });
             },
             .element_get => {
                 try self.w.writeAll(rt(.elementAt) ++ "(");
@@ -13552,6 +13665,54 @@ pub const Emitter = struct {
 // =============================================================================
 // Free helpers
 // =============================================================================
+
+/// Whether some block of the Zig `text` declares both `a` and `b`. Text
+/// that declares a name in two blocks passes where one of them has both.
+fn declaredTogether(gpa: std.mem.Allocator, text: [:0]const u8, a: []const u8, b: []const u8) !bool {
+    var blocks: std.ArrayList(struct { a: bool = false, b: bool = false }) = .empty;
+    defer blocks.deinit(gpa);
+    var open: std.ArrayList(usize) = .empty;
+    defer open.deinit(gpa);
+    try blocks.append(gpa, .{});
+    try open.append(gpa, 0);
+    var tokens = std.zig.Tokenizer.init(text);
+    while (true) {
+        const t = tokens.next();
+        switch (t.tag) {
+            .eof => break,
+            .l_brace => {
+                try open.append(gpa, blocks.items.len);
+                try blocks.append(gpa, .{});
+            },
+            .r_brace => if (open.items.len > 1) {
+                _ = open.pop();
+            },
+            .keyword_var, .keyword_const => {
+                const name = tokens.next();
+                const shown = text[name.loc.start..name.loc.end];
+                const at = &blocks.items[open.items[open.items.len - 1]];
+                if (std.mem.eql(u8, shown, a)) at.a = true;
+                if (std.mem.eql(u8, shown, b)) at.b = true;
+                if (at.a and at.b) return true;
+            },
+            else => {},
+        }
+    }
+    return false;
+}
+
+test "a view of a younger name is emitted in one block with it" {
+    const gpa = std.testing.allocator;
+    const good = "fn go() void {\n var h: H = .{};\n defer drop(&h);\n const x: i64 = 5; // }\n h.v = &x;\n {\n const y = \"}\";\n _ = y;\n }\n}";
+    try std.testing.expect(try declaredTogether(gpa, good, "h", "x"));
+    // The same with `x` moved into a block that ends before `h` is
+    // dropped, and into another function.
+    const short = "fn go() void {\n var h: H = .{};\n defer drop(&h);\n {\n const x: i64 = 5;\n h.v = &x;\n }\n}";
+    try std.testing.expect(!try declaredTogether(gpa, short, "h", "x"));
+    const apart = "fn a() void { var h: H = .{}; }\nfn b() void { const x: i64 = 5; }";
+    try std.testing.expect(!try declaredTogether(gpa, apart, "h", "x"));
+    try std.testing.expect(!try declaredTogether(gpa, good, "h", "z"));
+}
 
 /// Zig spellings of Rig's default numeric types.
 const int_zig = "i64";

@@ -37,10 +37,10 @@ rig build --release -o hub-release hub_release.rig >build.log 2>&1 || fail $? "b
 report="panic: deadlock: these calls wait on each other, and none can go on: Hub.run -> a slot in Hub's mailbox"
 for i in $(seq 1 60); do
     RIG_NO_CRASH_REPORT=1 ./hub-release >/dev/null 2>err.txt
-    head -1 err.txt | grep -qF "$report" || fail $? "release run $i reported: $(head -1 err.txt)"
+    head -1 err.txt | has -F "$report" || fail $? "release run $i reported: $(head -1 err.txt)"
 done
 for i in $(seq 1 5); do
     RIG_SANITIZE=1 RIG_NO_CRASH_REPORT=1 ./hub >/dev/null 2>err.txt
-    head -1 err.txt | grep -qF "$report" || fail $? "sanitized run $i reported: $(head -1 err.txt)"
+    head -1 err.txt | has -F "$report" || fail $? "sanitized run $i reported: $(head -1 err.txt)"
 done
 exit 0

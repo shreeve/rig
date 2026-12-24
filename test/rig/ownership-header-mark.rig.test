@@ -1,0 +1,1239 @@
+# A `for`'s `?` on a place in a value its header makes (CORE §3): rejected,
+# also where the value copies. The loop takes such a value with no `?`, and
+# no `?` there keeps a view past it. A `?` on anything else stays legal, one
+# that changes nothing among them: on a place, on a whole value made there,
+# on a method's self, and on what a view reaches.
+
+fail "loop mark: a field of a made value", "this `?` views a part of `trio(1)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(1)` to a name first: `t = trio(1)`, then `for x in ?t.xs`", errors: 1
+  # oracle: main reject C5
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  for x in ?trio(1).xs
+    print(x)
+
+fail "loop mark: a field of a constructor", "this `?` views a part of `Trio(xs: [1, 2, 3], n: 1)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `Trio(xs: [1, 2, 3], n: 1)` to a name first: `t = Trio(xs: [1, 2, 3], n: 1)`, then `for x in ?t.xs`", errors: 1
+  # oracle: main reject C5
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  for x in ?Trio(xs: [1, 2, 3], n: 1).xs
+    print(x)
+
+fail "loop mark: an element of a literal", "this `?` views a part of `[[1, 2], [3, 4]]`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `[[1, 2], [3, 4]]` to a name first: `t = [[1, 2], [3, 4]]`, then `for x in ?t[0]`", errors: 1
+  # oracle: main reject C5
+  for x in ?[[1, 2], [3, 4]][0]
+    print(x)
+
+fail "loop mark: a field of an element", "this `?` views a part of `[trio(1), trio(2)]`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `[trio(1), trio(2)]` to a name first: `t = [trio(1), trio(2)]`, then `for x in ?t[0].xs`", errors: 1
+  # oracle: main reject C5
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  for x in ?[trio(1), trio(2)][0].xs
+    print(x)
+
+fail "loop mark: a field of a field", "this `?` views a part of `grid()`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `grid()` to a name first: `t1 = grid()`, then `for x in ?t1.t.xs`", errors: 1
+  # oracle: main reject C5
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  obj Grid
+    t: Trio
+
+  fun grid() -> Grid
+    Grid(t: trio(7))
+
+  for x in ?grid().t.xs
+    print(x)
+
+fail "loop mark: a unique value of plain data", "this `?` views a part of `un()`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `un()` to a name first: `t = un()`, then `for x in ?t.xs`", errors: 1
+  # It does not copy; the loop takes it all the same.
+  # oracle: main reject C5
+  obj Un unique
+    xs: [3]Int
+
+  fun un() -> Un
+    Un(xs: [1, 2, 3])
+
+  for x in ?un().xs
+    print(x)
+
+fail "loop mark: a clone", "this `?` views a part of `+t`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `+t` to a name first: `t1 = +t`, then `for x in ?t1.xs`", errors: 1
+  # oracle: main reject C5
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  t = trio(1)
+  for x in ?(+t).xs
+    print(x + t.n)
+
+fail "loop mark: a branch of made values", "this `?` views a part of `trio(1) if c else trio(2)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(1) if c else trio(2)` to a name first: `t = trio(1) if c else trio(2)`, then `for x in ?t.xs`", errors: 1
+  # oracle: main reject C5
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  c = true
+  for x in ?(trio(1) if c else trio(2)).xs
+    print(x)
+
+fail "loop mark: a part beside a view", "this `?` views a part of `wrap(?t)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `wrap(?t)` to a name first: `t1 = wrap(?t)`, then `for x in ?t1.xs`", errors: 1
+  # `xs` is in the value `wrap` makes, though another field views `t`.
+  # oracle: main reject C5
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  obj Hold
+    r: ?Trio
+    xs: [2]Int
+
+  fun wrap(t: ?Trio) -> Hold
+    Hold(r: ?t, xs: [1, 2])
+
+  t = trio(1)
+  for x in ?wrap(?t).xs
+    print(x)
+
+fail "loop mark: elements that are views", "this `?` views a part of `pair(?s, ?u)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `pair(?s, ?u)` to a name first: `t = pair(?s, ?u)`, then `for x in ?t.vs`", errors: 1
+  # With no `?`, `k = x` still keeps the view each element is (below).
+  # oracle: main reject C5
+  obj Pair
+    vs: [2]?String
+
+  fun pair(a: ?String, b: ?String) -> Pair
+    Pair(vs: [?a, ?b])
+
+  s = String("a")
+  u = String("b")
+  k: ?String = ?s
+  for x in ?pair(?s, ?u).vs
+    k = x
+  print(k)
+
+fail "loop mark: a method's result on a made value", "this `?` views a part of `trio(1).twin()`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(1).twin()` to a name first: `t = trio(1).twin()`, then `for x in ?t.xs`", errors: 1
+  # `?f(x).g()` is a `?` on the whole (`Parser.selfSigil`).
+  # oracle: main reject C5
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  for x in ?trio(1).twin().xs
+    print(x)
+
+fail "loop mark: with an index", "this `?` views a part of `trio(1)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(1)` to a name first: `t = trio(1)`, then `for i, x in ?t.xs`", errors: 1
+  # oracle: main reject C5
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  for i, x in ?trio(1).xs
+    print(i, x)
+
+fail "loop mark: in a generic body, by its bounds", "this `?` views a part of `gen(a)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `gen(a)` to a name first: `t = gen(a)`, then `for x in ?t.xs`", errors: 1
+  # oracle: show reject C5
+  obj Gen[T: Copy]
+    xs: [2]T
+
+  fun gen[T: Copy](a: T) -> Gen[T]
+    Gen(xs: [a, a])
+
+  sub show[T: Copy + Print](a: T)
+    for x in ?gen(a).xs
+      print(x)
+
+  sub main()
+    show(1)
+
+fail "loop mark: in parentheses", "this `?` views a part of `trio(1)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(1)` to a name first: `t = trio(1)`, then `for x in ?t.xs`", errors: 1
+  # oracle: main reject C5
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  for x in ?(trio(1)).xs
+    print(x)
+
+fail "loop mark: a whole path in parentheses", "this `?` views a part of `trio(1)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(1)` to a name first: `t = trio(1)`, then `for x in ?(?t.xs)`", errors: 1
+  # oracle: main reject C5
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  for x in ?(trio(1).xs)
+    print(x)
+
+fail "loop mark: a caught value", "this `?` views a part of `may(1) catch trio(2)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `may(1) catch trio(2)` to a name first: `t = may(1) catch trio(2)`, then `for x in ?t.xs`", errors: 1
+  # oracle: main reject C5
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  error E
+    bad
+
+  fun may(n: Int) -> Trio!
+    return E.bad if n > 100
+    trio(n)
+
+  for x in ?(may(1) catch trio(2)).xs
+    print(x)
+
+fail "loop mark: a value passed by `!`", "this `?` views a part of `may(1)!`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `may(1)!` to a name first: `t = may(1)!`, then `for x in ?t.xs`", errors: 1
+  # oracle: main reject C5
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  error E
+    bad
+
+  fun may(n: Int) -> Trio!
+    return E.bad if n > 100
+    trio(n)
+
+  sub main()!
+    for x in ?may(1)!.xs
+      print(x)
+
+fail "loop mark: an optional with a fallback", "this `?` views a part of `opt(1) ?? trio(2)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `opt(1) ?? trio(2)` to a name first: `t = opt(1) ?? trio(2)`, then `for x in ?t.xs`", errors: 1
+  # oracle: main reject C5
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  fun opt(n: Int) -> Trio?
+    return none if n > 100
+    trio(n)
+
+  for x in ?(opt(1) ?? trio(2)).xs
+    print(x)
+
+fail "loop mark: an element of a field", "this `?` views a part of `rows(1)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `rows(1)` to a name first: `t = rows(1)`, then `for x in ?t.arr[1]`", errors: 1
+  # oracle: main reject C5
+  obj Rows
+    arr: [2][2]Int
+
+  fun rows(n: Int) -> Rows
+    Rows(arr: [[n, n + 1], [n + 2, n + 3]])
+
+  for x in ?rows(1).arr[1]
+    print(x)
+
+fail "loop mark: elements that are arrays", "this `?` views a part of `rows(1)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `rows(1)` to a name first: `t = rows(1)`, then `for x in ?t.arr`", errors: 1
+  # oracle: main reject C5
+  obj Rows
+    arr: [2][2]Int
+
+  fun rows(n: Int) -> Rows
+    Rows(arr: [[n, n + 1], [n + 2, n + 3]])
+
+  for x in ?rows(1).arr
+    print(x[0])
+
+fail "loop mark: elements that are optional", "this `?` views a part of `some(1)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `some(1)` to a name first: `t = some(1)`, then `for x in ?t.arr`", errors: 1
+  # oracle: main reject C5
+  obj Some
+    arr: [2]Int?
+
+  fun some(n: Int) -> Some
+    Some(arr: [n, none])
+
+  for x in ?some(1).arr
+    print(x ?? 0)
+
+fail "loop mark: elements that are objects", "this `?` views a part of `line(1)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `line(1)` to a name first: `t = line(1)`, then `for p in ?t.pts`", errors: 1
+  # oracle: main reject C5
+  obj Pt
+    x: Int
+    y: Int
+
+  obj Line
+    pts: [2]Pt
+
+  fun line(n: Int) -> Line
+    Line(pts: [Pt(x: n, y: 2), Pt(x: 3, y: 4)])
+
+  for p in ?line(1).pts
+    print(p.x, p.y)
+
+fail "loop mark: one loop in another", "this `?` views a part of `trio(x)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(x)` to a name first: `t = trio(x)`, then `for y in ?t.xs`", errors: 2
+  # Each header is reported.
+  # oracle: main reject C5
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  for x in ?trio(1).xs
+    for y in ?trio(x).xs
+      print(y)
+
+fail "loop mark: a generic value of a view", "this `?` views a part of `gen(v)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `gen(v)` to a name first: `t = gen(v)`, then `for x in ?t.xs`", errors: 1
+  # oracle: last reject C5
+  obj Gen[T: Copy]
+    xs: [2]T
+
+  fun gen[T: Copy](v: ?T) -> Gen[T]
+    Gen[T](xs: [v, v])
+
+  fun last[T: Copy](v: ?T) -> T
+    k = +v
+    for x in ?gen(v).xs
+      k = +x
+    k
+
+  sub main()
+    a = 1
+    print(last(?a))
+
+fail "loop mark: reported once, with the element kept", "this `?` views a part of `trio(1)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(1)` to a name first: `t1 = trio(1)`, then `for x in ?t1.xs`", errors: 1
+  # The element kept is reported once the `?` is gone.
+  # oracle: main reject C5
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  t = trio(0)
+  k = ?t.n
+  for x in ?trio(1).xs
+    k = ?x
+  print(k)
+
+test "loop mark: the loops with no mark", "1\n2\n3\n7\n8\nb"
+  # What the message says to write, `?x` within the pass among it.
+  # oracle: main accept
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  obj Pair
+    vs: [2]?String
+
+  fun pair(a: ?String, b: ?String) -> Pair
+    Pair(vs: [?a, ?b])
+
+  s = String("a")
+  u = String("b")
+  k: ?String = ?s
+  for x in trio(1).xs
+    y = ?x
+    print(y)
+  for x in [[7, 8], [9, 9]][0]
+    print(x)
+  for x in pair(?s, ?u).vs
+    k = x
+  print(k)
+
+test "loop mark: a name first", "3"
+  # The way to keep a view past the loop.
+  # oracle: main accept
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  t = trio(1)
+  k = ?t.n
+  for x in ?t.xs
+    k = ?x
+  print(k)
+
+test "loop mark: a whole value made there", "1\n2\n7\n8\n4\n5"
+  # Not a part of one: the `?` changes nothing, and stays legal.
+  # oracle: main accept
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  fun arr() -> [2]Int
+    [7, 8]
+
+  sub main()
+    c = false
+    for x in ?[1, 2]
+      print(x)
+    for x in ?arr()
+      print(x)
+    for x in ?([1, 2] if c else [4, 5])
+      print(x)
+
+test "loop mark: a view a call returns", "1\n2\n3\n1\n2\n3\n1\n2\n3"
+  # The loop walks `t.xs`, so the `?` is on a place a name holds.
+  # oracle: main accept
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  fun same(t: ?Trio) -> ?Trio
+    ?t
+
+  fun part(t: ?Trio) -> ?[3]Int
+    ?t.xs
+
+  t = trio(1)
+  for x in ?same(?t).xs
+    print(x)
+  for x in ?part(?t)
+    print(x)
+  for x in ?[same(?t)][0].xs
+    print(x)
+
+test "loop mark: through a view a made value holds", "1\n2\n3"
+  # `r` views `t`: what the path reaches is in `t`, not in the value made.
+  # oracle: main accept
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  obj Via
+    r: ?Trio
+
+  fun via(t: ?Trio) -> Via
+    Via(r: ?t)
+
+  t = trio(1)
+  for x in ?via(?t).r.xs
+    print(x)
+
+test "loop mark: a slice a made value holds", "4\n5\n5"
+  # The elements are in `v`.
+  # oracle: main accept
+  obj Sl
+    xs: []Int
+
+  fun sl(v: ?List[Int]) -> Sl
+    Sl(xs: ?v[0..])
+
+  v: List[Int] = List()
+  !v.push(4)
+  !v.push(5)
+  k = ?v[0]
+  for x in ?sl(?v).xs
+    k = ?x
+    print(x)
+  print(k)
+
+test "loop mark: a method's self", "1\n2\n3\n1\n2\n3"
+  # `?t.twin().xs` is `(?t).twin().xs`: the `?` is on `t`.
+  # oracle: main accept
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  t = trio(1)
+  for x in ?t.twin().xs
+    print(x)
+  for x in ?t.all()
+    print(x)
+
+# Twelve programs 0.7.8 accepted with the `?` (ownership-header-temp and
+# ownership-header hold them with none, where they still run): each uses
+# the element within its pass, or keeps a copy.
+
+fail "loop mark: header temporary review f1 over reject", "this `?` views a part of `mk()`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `mk()` to a name first: `t1 = mk()`, then `for p in ?t1.pts`", errors: 1, whole: true
+  # oracle: f reject C5
+  obj Pt
+    x: Int
+    y: Int
+
+  obj Path
+    pts: [2]Pt
+
+  fun mk() -> Path
+    Path(pts: [Pt(x: 1, y: 2), Pt(x: 3, y: 4)])
+
+  fun f() -> Int
+    z = Pt(x: 0, y: 0)
+    k = ?z
+    t = 0
+    for p in ?mk().pts
+      k = ?p
+      t += k.y
+    t
+
+  sub main()
+    print(f())
+
+fail "loop mark: header temporary review f1b over reject reassigned", "this `?` views a part of `mk()`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `mk()` to a name first: `t = mk()`, then `for p in ?t.pts`", errors: 1, whole: true
+  # oracle: f reject C5
+  obj Pt
+    x: Int
+    y: Int
+
+  obj Path
+    pts: [2]Pt
+
+  fun mk() -> Path
+    Path(pts: [Pt(x: 1, y: 2), Pt(x: 3, y: 4)])
+
+  fun f() -> Int
+    z = Pt(x: 0, y: 0)
+    k = ?z
+    for p in ?mk().pts
+      k = ?p
+    k = ?z
+    k.y
+
+  sub main()
+    print(f())
+
+fail "loop mark: header temporary review o01 body only", "this `?` views a part of `mk(v)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `mk(v)` to a name first: `t1 = mk(v)`, then `for x in ?t1.arr`", errors: 1, whole: true
+  # oracle: f reject C5
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    t = 0
+    for x in ?mk(v).arr
+      k = ?x
+      t += k.h
+    t
+
+  sub main()
+    print(f(5))
+
+fail "loop mark: header temporary review o02 copy kept", "this `?` views a part of `mk(v)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `mk(v)` to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+  # oracle: f reject C5
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    k = mkL(-1)
+    for x in ?mk(v).arr
+      k = +x
+    _ = clobber(10)
+    k.h
+
+  sub main()
+    print(f(5))
+
+fail "loop mark: header temporary review o03 outer holder inside only", "this `?` views a part of `mk(v)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `mk(v)` to a name first: `t1 = mk(v)`, then `for x in ?t1.arr`", errors: 1, whole: true
+  # oracle: f reject C5
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    t = 0
+    for x in ?mk(v).arr
+      k = ?x
+      t += k.h
+    t
+
+  sub main()
+    print(f(5))
+
+fail "loop mark: header temporary review o04 reassigned after", "this `?` views a part of `mk(v)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `mk(v)` to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+  # oracle: f reject C5
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    for x in ?mk(v).arr
+      k = ?x
+    k = ?z
+    _ = clobber(10)
+    k.h
+
+  sub main()
+    print(f(5))
+
+fail "loop mark: header temporary review o06 view to call in loop", "this `?` views a part of `mk(v)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `mk(v)` to a name first: `t1 = mk(v)`, then `for x in ?t1.arr`", errors: 1, whole: true
+  # oracle: f reject C5
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  fun hh(x: ?Large) -> Int
+    x.h
+
+  called fun f(v: Int) -> Int
+    t = 0
+    for x in ?mk(v).arr
+      t += hh(?x)
+    t
+
+  sub main()
+    print(f(5))
+
+fail "loop mark: header temporary review o07 return copy", "this `?` views a part of `mk(v)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `mk(v)` to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+  # oracle: f reject C5
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Large
+    for x in ?mk(v).arr
+      return +x if x.a == v + 1
+    mkL(0)
+
+  sub main()
+    k = f(5)
+    _ = clobber(10)
+    print(k.a, k.h)
+
+fail "loop mark: header temporary review o08 break copy value", "this `?` views a part of `mk(v)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `mk(v)` to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+  # oracle: f reject C5
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    k = $found: loop
+      for x in ?mk(v).arr
+        break $found +x if x.a == v + 1
+      break $found mkL(0)
+    _ = clobber(10)
+    k.h
+
+  sub main()
+    print(f(5))
+
+fail "loop mark: header temporary review o09 inner closure", "this `?` views a part of `mk(v)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `mk(v)` to a name first: `t1 = mk(v)`, then `for x in ?t1.arr`", errors: 1, whole: true
+  # oracle: f reject C5
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    t = 0
+    for x in ?mk(v).arr
+      g = |?x| x.h
+      t += g()
+    t
+
+  sub main()
+    print(f(5))
+
+fail "loop mark: header temporary review o10 holder inside loop block", "this `?` views a part of `mk(v + i)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `mk(v + i)` to a name first: `t1 = mk(v + i)`, then `for x in ?t1.arr`", errors: 1, whole: true
+  # oracle: f reject C5
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    t = 0
+    for i in 0..2
+      z = mkL(-1)
+      k = ?z
+      for x in ?mk(v + i).arr
+        k = ?x
+        t += k.h
+    t
+
+  sub main()
+    print(f(5))
+
+fail "loop mark: header loop over a temporary the header makes views its elements within the loop", "this `?` views a part of `mk(v)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `mk(v)` to a name first: `t1 = mk(v)`, then `for x in ?t1.arr`", errors: 2, whole: true
+  # oracle: in_body reject C5
+  # oracle: copy_kept reject C5
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj Box[T: Copy]
+    arr: [3]T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v])
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun in_body(v: Int, d: Int) -> Int
+    if d > 0
+      return in_body(v, d - 1)
+    t = 0
+    for x in ?mk(v).arr
+      k = ?x
+      best = ?x
+      t += k.h + best.a
+    c = clobber(10)
+    print(t)
+    c
+
+  called fun copy_kept(v: Int, d: Int) -> Int
+    if d > 0
+      return copy_kept(v, d - 1)
+    k = mkL(-1)
+    for x in ?mk(v).arr
+      k = +x
+    j = mkL(-1)
+    for x in mk(v).arr
+      j = x
+    c = clobber(10)
+    print(k.a, k.h, j.a)
+    c
+
+  called fun g_in_body[T: Copy](v: ?T, z: ?T, d: Int) -> T
+    if d > 0
+      return g_in_body(v, z, d - 1)
+    n = 0
+    for x in mkb(v).arr
+      k = ?x
+      w = +k
+      _ = w
+      n += 1
+    c = clobber(10)
+    print(n, c)
+    +z
+
+  called fun g_copy_kept[T: Copy](v: ?T, z: ?T, d: Int) -> T
+    if d > 0
+      return g_copy_kept(v, z, d - 1)
+    j = +z
+    for x in mkb(v).arr
+      j = +x
+    c = clobber(10)
+    print(c)
+    j
+
+  sub main()
+    s = in_body(5, 3) + copy_kept(5, 3)
+    a = mkL(5)
+    b = mkL(-1)
+    print(s, g_copy_kept(?a, ?b, 3).h, g_in_body(?a, ?b, 3).h)

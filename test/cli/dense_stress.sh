@@ -41,7 +41,7 @@ sub main()
   print(>t)
 RIG
 "$RIG" check stress.rig >check.txt 2>&1 || fail $? "stress.rig: $(cat check.txt)"
-"$RIG" emit stress.rig 2>&1 | grep -q 'spawnDense(nap' || fail $? "stress.rig: nap is not on a dense stack"
+"$RIG" emit stress.rig 2>&1 | has 'spawnDense(nap' || fail $? "stress.rig: nap is not on a dense stack"
 rig build --release -o stress stress.rig >build.txt 2>&1 || fail $? "build stress.rig: $(cat build.txt)"
 python3 - <<'PY' || fail $? "stress: no guard was written into the executable"
 import sys

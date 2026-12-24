@@ -68,6 +68,11 @@ pub const Rule = enum {
     /// to a local where it is made and waited for there: nothing else
     /// moves it.
     T2,
+    /// §5: "Write views are not stored": a `!T` is a parameter, self, a
+    /// result, or a local, and never a field, an element, a type argument,
+    /// or what a handle or a box holds, whatever name the type goes by
+    /// (`M.Item` of an `M` whose `Item` is a `!String`).
+    W1,
 };
 
 pub const Finding = struct {
@@ -237,6 +242,9 @@ pub const Op = struct {
     /// For a kill: the end of a statement or scope ("does not live long
     /// enough"), rather than `-x`.
     scope_end: bool = false,
+    /// For an op of deferred code: the names with nothing to drop that
+    /// are declared after its `defer`, which it may not reach (Core §7).
+    later: []const VarId = &.{},
     /// A view reached through a slice or `?String` view stored in `reads`:
     /// it carries that view's loans, not the loans that point at their
     /// holder (Core s7). The flow leaves out pointer loans.
@@ -318,6 +326,10 @@ pub const Func = struct {
     /// A copy no bound allows (SPEC "Generic bodies"), which rejects the
     /// function where no other rule does.
     uncopied: ?Finding = null,
+    /// Why no accept can be given: a form read here as the nearest one the
+    /// core has. The rest of the function is checked all the same, and a
+    /// finding in it rejects the function.
+    unsure: ?[]const u8 = null,
     /// What a `from` clause says the result views (Core s7), a bit per
     /// parameter in `params`' order; null when the function writes none.
     from: ?u64 = null,

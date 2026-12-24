@@ -1302,7 +1302,10 @@ later pass reads. It runs these steps in order:
    (`resolve.registerBuiltins`), and every module's table starts with
    its symbols, at the same ids, and its scope with their names, so a
    built-in is `ctx.builtins.list`, a ref in module 0, in every module
-   (`program.Types.builtins`). `Cell[T]`, `List[T]`,
+   (`program.Types.builtins`). A symbol's number (`SymbolId`) is its place in
+   its module's table and names nothing outside it: what goes from
+   module to module (a type, a walk's path or `seen` set) holds a
+   `SymbolRef`, or the module's context beside the number. `Cell[T]`, `List[T]`,
    `^T`, and `Signal[T]` are registered as generic types whose methods are
    ordinary method fields, so calls to them go through the same lookup
    and substitution as user generics, and `Endian`, `Arch`, `Os`, and
@@ -1345,6 +1348,12 @@ later pass reads. It runs these steps in order:
    `frozenIn`, `unprintedIn`, `deepCloneable`) goes through them
    (`assocParts`) beside the type arguments, so a value holds what its
    fields hold at its instance.
+   An associated type is its base, the API that declares it, and its name:
+   two of `M`'s bounds may each give it an `Item`, and `Q[M]` with `obj
+   Q[M: Mk]` holds the one of `Mk` (`assocApiBy`). One that can't be found
+   is `StandIn.unresolved`, a type that holds everything: each walk
+   answers for it the safe way. It follows an error, or `reportUnresolved`
+   makes it one, in every build.
 5. **validation** (`checkTypeSizes`, then `resolve.checkDeclarations`):
    every object and enum fits `max_value_bytes`, each sized after the
    types it holds (a generic instance too, by `minBytes`, which sizes
@@ -1834,11 +1843,12 @@ instead of re-deriving it by name:
 | `callSlotsOf(call)` | for keyword or omitted arguments, which argument or default fills each parameter, or which arguments in their written order, the parts of a duration given by several units' keywords (`sema.DurationParts`, below) |
 | `sliceViewOf(slice)` | what a slice `xs[a..b]` views of what it slices (`sema.sliceView`): the elements of an array or a List, a String's bytes through handles and boxes, or nothing of a value that is itself a view; the type checker slices by it, and the ownership checker views by it |
 | `callParamsOf(call)` | for every call checked against a signature, what fills each parameter (self too) and which arguments the call passes loans on from ([Call origins](#call-origins)) |
+| `methodOf(call)` | for a method call, whose method it runs, by what the call resolved to: the compiler's own (`List.push`), or one declared in Rig, an addition's and an API's included; null for a call typecheck resolved to neither, which the ownership checker takes as one that may view self. Self's type does not say it: `add List[T]: Head` gives a List a method that is not the compiler's (`sema.givesValues`) |
 | `instanceOf(node)` | for a bracket list of compile-time arguments: the generic type's instance (`List[Int]`), or a function's arguments |
 | `get(.ct_calls, node)` | for a compile-time call, `(ct_call cap 8)`: the value the checker computed and its type (`cteval.Result`), none in a compile-time function's body ([Compile-time functions](#compile-time-functions)) |
 | `calleeOf(call)`, `ctArgsOf(call)` | a call's callee without its bracket list (`f` for `f[3](x)`, `Wrap` for `Wrap[Int](v: 3)`), and its compile-time arguments |
 | `elemCallOf(callee)` | for a call of a built-in element method (`!dst.copy_from(src)`, `!s.fill(v)`, `!s.swap(i, j)`, `b.read[T, e](at)`, `!b.write[T, e](at, v)`): which one, and for `read` and `write` the number type `T` (or vector of numbers); the bracket list is recorded as compile-time arguments (`instanceOf`). Also a number's own (`x.abs()`, `f.floor()`, `n.pow(k)`, whose `num` is `n`'s type and `elem` `k`'s), the methods of an integer's bits (`x.not()`, `x.count_ones()`) and of a vector (`Simd[T, n].splat(x)`, `m.bits()`, `m.select(a, b)`, ...), and the functions of a number type or a plain enum (`I32.wrap(x)`, `Status.from_int(n)`, `Color.from_text(word)`) |
-| `builtinCallOf(callee)` | for a call of a built-in type's method that emit lowers on its own (`sema.BuiltinCall`): `x.is_empty()` of a built-in length, a Cell-held List's `push`, `pop`, `clear`, `keep`, and `get`, a task set's `wait_first`, `get` of an array, a slice, or a `?String`, and a Cell's `set`, `swap`, `compare_swap`, `add`, and `sub`, recorded where typecheck resolves each, so emit matches no method name |
+| `builtinCallOf(callee)` | for a call of a built-in type's method that emit lowers on its own (`sema.BuiltinCall`): `x.is_empty()` of a built-in length, a Cell-held List's `push`, `pop`, `clear`, `keep`, and `get`, a task set's `wait_first`, a task's `cancel` called through its type, `get` of an array, a slice, or a `?String`, and a Cell's `set`, `swap`, `compare_swap`, `add`, and `sub`, recorded where typecheck resolves each, so emit matches no method name |
 | `builtinOf(call)` | for a call of a built-in function, not hidden by a declaration, which one it names (`sema.Builtin`): `print`, `warn`, a conversion to a number type named by its built-in name (`I32(x)`), or `swap`, with whether it exchanges two places or puts a value in one (`sema.SwapCall`, by `sema.swapsTwoPlaces`; `swapCallOf`). Decided where typecheck checks the call, and read by storage, the ownership checker, the oracle, and emit, so no later pass asks a callee's text |
 | `splatOf(node)` | for a scalar operand of a lane-wise operator or of `select`: the vector type it stands for, every lane its value; emit writes it `@as(V, @splat(x))` ([Vectors](#vectors)) |
 | `durationOf(node)` | for an argument given as a duration form (`sema.duration`: to a parameter typed std.time's `Duration` or `Duration?` in any module, `TypeResolver.paramDurations`, or to the deadline arm or `per:`, which take an `Int` of nanoseconds): a number's unit and whether it is a `Float`, the `Duration` it becomes (packed as the `Duration?` its parameter takes), or an `Int` of nanoseconds, and how it converts (`sema.DurationHow`, decided by the checker on a positive list): `total` (a constant it checked, an `Int` of `ns:` to `ms:`), `clamped` (in a wait), or `folded` into the callee's own error set, whose module and name it records. Emit writes `rig.durationInt(T, x, unit, how)` or `rig.durationFloat(T, x, unit, how)`, which fill the `Duration`'s fields, `s` and `nano`, by name, `how` being `.total`, `.clamped`, or for a folded form the callee's `range` error (with `invalid`, as a pair, for a `Float`); a folded form fails with it, and its failure breaks out of a block around the call (`emitCallPlain`, `fold_label`), or of a hoisted call's block, as the call's own failure. A `Duration` value given where an `Int` of nanoseconds goes is `rig.durationNs(d)`, clamped. A hoisted argument is held as what it becomes (`Duration.written`). Several units' keywords fill one parameter by their parts (`ArgSlot.parts`): each part is recorded as the `I128` of nanoseconds it counts (`Duration.part`), and emit writes `rig.durationSum(T, .{ a, b }, how)`, adding them in the order written; a hoisted part is held as its `i128` |
@@ -3002,12 +3012,19 @@ new appears. Emit writes the bit after the parameter and its witnesses
 (`__rig_plain_K`), and at each instance passes what `recordPlainFacts`
 recorded (`type_plain_bits`, `GenericCall.plain`, `plain_test_bits`):
 `true`, `false`, or the caller's own bits joined by `and`
-(`plainLeaves`), never computed from the Zig type. Zig compiles the
+(`plainLeafRefs`), never computed from the Zig type. Zig compiles the
 guarded code only where the bit holds, since `x and false`, with
-`false` known when it compiles, is itself known then. Where a
-bit passed on through a type that holds a parameter in no field would
-differ from the instance's own answer (`Tag[T]` at an owning `T`), the
-instance is rejected (`plainBitsAgree`). A program that tests no
+`false` known when it compiles, is itself known then. `plainLeafRefs`
+only proposes that answer: it puts an `Int` for each parameter the type
+reaches, which says nothing of a parameter the type holds in no field
+(`Tag[T]` at an owning `T`), nor of what an `M.Item` is. So `expand` asks at
+every instance whether the bits give what `isPlain` says of the type
+there (`plainDiffers`), and rejects the instance where they do not: of
+each test in a body, this module's or another's (`plain_tests`,
+`plainTestsAgree`), of what a body passes to a generic
+(`plainBitsAgree`), to a witness (`witnessBitsAgree`), and to a default
+(`defaultBitsAgree`). A bit no one can say (`PlainBit.unknown`) is
+written as a `@compileError`, never as `false`. A program that tests no
 `$plain` takes no bit, and its Zig is unchanged.
 A call through an API of a program's own (`t.look(?k)` on a bounded
 `T`, `c.look(?k)` on a type that provides it, `Keyed.look(?c, ?k)`)
@@ -3943,12 +3960,20 @@ place owns (a List, a box, a handle, an object holding one, or what a
 write view reaches: `print(v, grow(!v))`) leaves a read loan of the
 place's root, marked as an argument's read, until the call ends
 (`holdRead`), so a later argument cannot view it to write or move it.
+Where the place is reached through a view (`y = ?z`, `print(y.s,
+grow(!z))`), what the root views is held too, on its own places: `y`
+ends at its last use, which this read may be. A view made through a
+view (`?y.s`) holds the same for its statement (`holdMade`), as one of
+a name's own place does.
 The same hold covers every operand read in place before a later operand
 of the same form runs, marked with what reads it: a method's self
 that is no place (`(a if c else b).peek(!a)`), the value a call calls
 (`h.f(reset(!h))`), a binary operator's left operand until its right
 one has run (`a == grow(!a)`, `walkThenHeld`), and an indexed value
-that is no place until its index has run. A value that is no place
+that is no place until its index has run. Whoever walks a value and uses
+it only after a later operand has run walks it with `walkRead`, never
+with `walkE` alone, which holds nothing (a place found before its index
+is held with `holdFound`). A value that is no place
 holds what it may be and what its owning fields and elements are read
 from (`holdBranchReads`). Desugared, each is the read held as a view:
 `a == grow(!a)` is `r = ?a` then `r == grow(!a)`, which sentence 5
@@ -4296,6 +4321,14 @@ containers, loops, and calls, so the store is found where that value
 is stored, and nowhere else; and a value whose drop runs a user `drop` body may not
 view, directly or through what it views, a value dropped before it
 (declared later in the same scope), since the body could read it.
+A later value with nothing to drop may be viewed, since its storage
+lasts to its block's end: each such pair goes in
+`SemContext.older_views`, and a self-checking compiler, or any under
+`RIG_SANITIZE`, reads the Zig it wrote for the function and stops where
+the two are declared in different blocks (`Emitter.checkOlderViews`).
+The check goes by Zig names, so a function that declares both names again
+in one block of its own passes; `RIG_SELF_CHECK_NEST=1` shows that it
+catches a younger name moved to a block of its own.
 
 Types come from the facts table; an unknown type is assumed to be able
 to hold a view, which keeps the checker sound after errors.
@@ -4674,7 +4707,10 @@ held in a value (`ViewNode.held`), a named function's address, nowhere
 (CORE §7). A slice's targets
 are elements: an array's, a slice's, or a generic instance's argument
 (`elem_view`), never a field, so an object's `n: Int` cannot be what an
-`[]Int` views. A holder type
+`[]Int` views. A `?T` whose `T` a read view copies (`copiedByReadView`: a
+view, or an optional of one) also points where that copy's own views do:
+a `?(?String)?` views the text, whichever optional it was copied from.
+A holder type
 reaches a target `owned` when a path of parts it holds by value (fields,
 payloads, an optional's, array's, List's, box's, Cell's or Signal's
 contents, a handle's) and write views leads to memory of the target's
@@ -5070,14 +5106,16 @@ there; an unused one is a plain `{ }`, which Zig compiles to nothing.
 
 ### Bare `for`
 
-`for source` is `for _ in source`. The grammar's second `for`
-alternative leaves the `var` role empty; the Parser wrapper
-(`Parser.bareFor`) fills it with a hidden leaf named `_` at the `for`
-keyword, before the source sigil is promoted into the mode, so every
-later pass sees the `for` node of `for _ in source` and has no case for
-the bare form. LALR(1) needs no conflict: after `for`, a name followed
-by `in` or `,` is the binding form, and a name followed by anything
-else is the start of a source (`in` follows no expression).
+`for 0..8` is `for _ in 0..8`, and a `for` with no variable over any
+other source is an error (`FlowCheck.unnamedLoop`), whose fix writes the
+`_ in`. The grammar takes every source, so that the error can name the
+loop to write. Its second `for` alternative leaves the `var` role empty;
+the Parser wrapper (`Parser.bareFor`) fills it with a hidden leaf named
+`_` at the `for` keyword, before the source sigil is promoted into the
+mode, so every later pass sees the `for` node of `for _ in source` and
+has no case for the bare form. LALR(1) needs no conflict: after `for`, a
+name followed by `in` or `,` is the binding form, and a name followed by
+anything else is the start of a source (`in` follows no expression).
 
 ### Closures with fewer parameters
 
@@ -6340,6 +6378,9 @@ that is a recorded fact.
     `(@as(Q, if (c) mkq(5) else b)).me()` (never of a `Q` that holds a
     Cell by value, which no temporary is), or on a value made there that
     no slot keeps, `(mkq(6)).me()`;
+  - an array of plain data that branches, copied before an index that may
+    change what it is read from (`lower.copiedBase`), where its length may
+    be 0: `rig.elems(&@as([n]i64, o orelse d))[i]`;
   - the values the labeled value blocks (`__rig_blk_N`, `__rig_if_N`)
     yield, where an address of them is taken other than as a leaf.
 

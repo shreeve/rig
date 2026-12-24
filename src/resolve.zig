@@ -1802,6 +1802,11 @@ fn resolveVariantsEarly(ctx: *SemContext, decl: Sexp) Error!void {
 /// that needs its own value.
 pub fn ensureCtSig(ctx: *SemContext, id: SymbolId) Error!bool {
     const f = ctx.ct.funs.getPtr(id) orelse return false;
+    // Asked for from a method's signature or body, it is under no bound of
+    // that method.
+    const method_bounds = ctx.method_bounds;
+    defer ctx.method_bounds = method_bounds;
+    ctx.method_bounds = &.{};
     switch (f.sig) {
         .done => return f.sig_ok,
         .open => {
@@ -1834,6 +1839,10 @@ pub fn ensureCtSig(ctx: *SemContext, id: SymbolId) Error!bool {
 /// time (`cteval.checkBody`). False when it cannot be run.
 pub fn ensureCtFun(ctx: *SemContext, id: SymbolId) Error!bool {
     const f = ctx.ct.funs.getPtr(id) orelse return false;
+    // As in `ensureCtSig`.
+    const method_bounds = ctx.method_bounds;
+    defer ctx.method_bounds = method_bounds;
+    ctx.method_bounds = &.{};
     switch (f.body) {
         .done => return f.ok,
         .open => {
@@ -2257,7 +2266,7 @@ pub fn checkDeclarations(ctx: *SemContext) Error!void {
 pub const DeferredCheck = union(enum) {
     /// `[N]T` spelled at `at`, with `T` spelled at `node`; `ty` is the
     /// array type, when its size is still to be checked.
-    array: struct { node: Sexp, elem: TypeId, at: Sexp, ty: ?TypeId },
+    array: struct { node: Sexp, elem: TypeId, at: Sexp, ty: ?TypeId, bounds: []const sema.OwnerBound },
     /// `List[T]`, `^T`, `Cell[T]`, or `Signal[T]` spelled at `pos`.
     builtin: struct { pos: u32, sym: SymbolId, args: []const TypeId },
     /// An instance of a generic type the program declares, spelled at
@@ -2277,6 +2286,9 @@ pub const DeferredCheck = union(enum) {
 fn runCheck(ctx: *SemContext, check: DeferredCheck) Error!void {
     switch (check) {
         .array => |c| {
+            const prev = ctx.method_bounds;
+            defer ctx.method_bounds = prev;
+            ctx.method_bounds = c.bounds;
             if (c.ty) |ty| if (!try sema.checkArrayBytes(ctx, ctx.startOf(c.at), ty)) return;
             // `[N]T` in a generic type: every instance must supply plain
             // data for the parameters the element holds.
@@ -2368,8 +2380,8 @@ pub const ConstNames = struct {
 
 /// "type" when a generic type's parameters are all types, and
 /// "compile-time" when some are values.
-pub fn argsNoun(ctx: *const SemContext, tparams: []const SymbolId) []const u8 {
-    for (tparams) |tp| if (ctx.symbols.items[tp].kind == .param) return "compile-time";
+pub fn argsNoun(home: *const SemContext, tparams: []const SymbolId) []const u8 {
+    for (tparams) |tp| if (home.symbols.items[tp].kind == .param) return "compile-time";
     return "type";
 }
 
@@ -2551,6 +2563,10 @@ pub const TypeResolver = struct {
             const name = ir.get(m, .name);
             const mname = identAt(self.ctx.source, name) orelse continue;
             if (try self.checkDuplicateMember(&names, mname, name.src.pos, owner)) continue;
+            try self.checkDropName(m, switch (of) {
+                .api => "an API",
+                .add => "an addition",
+            });
             // Its signature is made where the method is reached, as a
             // type's method's is (`resolveFunction`).
             const prev_body = self.body;
@@ -3739,6 +3755,7 @@ pub const TypeResolver = struct {
                             }
                             const mname_node = ir.get(m, .name);
                             if (try self.reservedEnumMember(plain_enum, .method, identAt(self.ctx.source, mname_node) orelse "", mname_node.src.pos)) continue;
+                            try self.checkDropName(m, if (is_enum) "an enum" else if (generic) "a generic object" else null);
                             try self.resolveMethod(m, isPubMember(node, m), sym_id, &fields, &names);
                         },
                         .none_value => {
@@ -3886,7 +3903,7 @@ pub const TypeResolver = struct {
             return true;
         }
         if (sema.writeViewMisplaced(self.ctx, ty, home)) {
-            try self.ctx.errAt(node, sema.write_view_misplaced, .{try sema.formatType(self.ctx, ty)});
+            try sema.reportWriteView(self.ctx, self.ctx.span(node), ty);
             return true;
         }
         // A frozen value lives only behind `*`, whose allocation holds it.
@@ -4426,6 +4443,20 @@ pub const TypeResolver = struct {
         try self.methodParams(&fields.items[fields.items.len - 1], params);
     }
 
+    /// Reject method `node` when it is named `drop` and takes only self: it
+    /// reads as a `drop` body, and never runs by itself. `bodyless` says
+    /// what declares it where no `drop` body can stand.
+    fn checkDropName(self: *TypeResolver, node: Sexp, bodyless: ?[]const u8) Error!void {
+        const name = ir.get(node, .name);
+        const params = ir.get(node, .params).items();
+        if (params.len != 1 or !self.isSelfParam(params[0]) or !std.mem.eql(u8, identAt(self.ctx.source, name) orelse "", "drop")) return;
+        const what = "a method named `drop` that takes only self never runs by itself";
+        if (bodyless) |where|
+            try self.ctx.errAt(name, what ++ ", and {s} has no `drop` body: name the method something else, such as `close`", .{where})
+        else
+            try self.ctx.errAt(name, what ++ ": a `drop` body is written `drop(!@)`, with no `sub` or `fun`; name a method to call something else, such as `close`", .{});
+    }
+
     /// Method `f`'s parameters as a call reads them: their names, their
     /// defaults, which are durations, and which belong to a group, from
     /// its signature `f.ty` and `params` as written.
@@ -4747,7 +4778,7 @@ pub const TypeResolver = struct {
                         // large is poison.
                         const ready = self.ctx.contents_ready;
                         if (ready and !try sema.checkArrayBytes(self.ctx, self.ctx.startOf(sexp), ty)) return t.invalid_id;
-                        try self.checkWhenResolved(.{ .array = .{ .node = elem_node, .elem = elem, .at = sexp, .ty = if (ready) null else ty } });
+                        try self.checkWhenResolved(.{ .array = .{ .node = elem_node, .elem = elem, .at = sexp, .ty = if (ready) null else ty, .bounds = self.ctx.method_bounds } });
                         return ty;
                     },
                     .fun_type => {
@@ -5292,7 +5323,7 @@ pub const TypeResolver = struct {
             inline_len = (try self.inlineLen(ir.Kwarg.value(kw))) orelse return t.invalid_id;
         }
         if (supplied.len != tparams.len) {
-            try self.ctx.err(pos, "generic type `{s}` expects {d} {s} argument{s}, got {d}", .{ name, tparams.len, argsNoun(self.ctx, tparams), if (tparams.len == 1) @as([]const u8, "") else "s", supplied.len });
+            try self.ctx.err(pos, "generic type `{s}` expects {d} {s} argument{s}, got {d}", .{ name, tparams.len, argsNoun(home, tparams), if (tparams.len == 1) @as([]const u8, "") else "s", supplied.len });
             return t.invalid_id;
         }
         var args: std.ArrayList(TypeId) = .empty;

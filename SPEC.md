@@ -2430,11 +2430,10 @@ A function type takes several results as a function does: `?fun(Int) ->
 (Int, Int)`. Named results, a `for` that binds several results a step,
 and several results nested in a type argument are not Rig's.
 
-At most one result is a write view in this first version, a limit of
-its own rather than a rule of the ownership model: two write views of
-different arguments are disjoint, and will be allowed.
+A call may return at most one write view, even when the views would
+refer to different arguments.
 
-```rig pending
+```rig reject
 fun both(a: !Int, b: !Int) -> (!Int, !Int)
   return a, b
 
@@ -2447,8 +2446,8 @@ sub main()
   print(x, y)
 ```
 
-```output
-11 22
+```error
+at most one of a function's results is a write view
 ```
 
 ### Function markers
@@ -4147,6 +4146,47 @@ sub main()
 `dup[String]` cannot use `T = String`: `String` cannot be copied
 ```
 
+A generic body works out `$plain` of a type it makes from whether its
+own parameters are plain. Where that does not settle the answer, the
+program is rejected at the call that needs it, never answered with a
+guess. So it is with a type that has a parameter and no field that
+holds it: `Tag[String]` below is plain data, though a `String` is not.
+
+```rig reject
+obj Tag[T]
+  n: Int
+
+fun ask[T](x: T) -> Bool
+  _ = <x
+  $plain(Tag[T])
+
+sub main()
+  print($plain(Tag[String]), ask(3))
+  print(ask(String("s")))
+```
+
+```error
+`$plain(Tag[T])` depends on more than whether `T` is plain, so the generic body that asks it has no answer for `Tag[String]`: ask it where the type is known
+```
+
+A body that gives such a type to a generic that asks is rejected the
+same way. Ask `$plain(T)` where that is what the code needs, or ask
+where the type is written out, as `main` does with
+`$plain(Tag[String])`, and pass the answer on as a `Bool`.
+
+**Known limit.** A call through an API does not pass on what a method
+asks of a type parameter of its own. Say a type's `fun go[I](...)` asks
+`$plain(I)`, itself or in what it calls, and the `go` that the API
+declares does not. `rig check` accepts a call of it through the API, and
+`rig build`, `rig run`, and `rig test` stop with an error that names the
+method. The same happens where the API's default asks `$plain(I)` and
+the type's own `go` does not.
+
+In the first case, ask `$plain(I)` in a generic function that calls
+`go`, not in `go`; a method that the type itself declares can also be
+called by its name, `x.go(...)`. In the second, ask in the type's own
+`go` too: `_ = $plain(I)` is enough.
+
 A declaration that makes a shared or weak
 handle of a parameter (`*T`, `~T`) cannot be instantiated with a
 function type, since `*fun(Int) -> Int` is an owned closure, not a
@@ -4508,7 +4548,11 @@ names, on a type that names the API, is an error. So is the very
 signature on a type that does not name the API, since `==` and the
 others would pass it by: `` `P.eq` has the signature `Eq` fixes, but
 `P` does not name `Eq`, so `==` does not use it: name it on the header,
-`obj P: Eq`, or rename the method ``. A method under one of these names
+`obj P: Eq`, or rename the method ``. A method declared under a bound,
+`sub Stack[T: Print].print(?@, out: !Printer)`, is no different: the
+type has the API for every `T` or not at all, so the header takes the
+bound too, `obj Stack[T: Print]: Print`, and the method is written
+`sub Stack[T].print`. A method under one of these names
 with another signature, on a type that does not name the API, is an
 ordinary method. Naming an API without writing its method keeps the
 derived meaning: `Eq`, `Hash`, and `Print` by the fields, and `Ord` by
@@ -4603,9 +4647,9 @@ is `b` when `a < b` and `a` otherwise, so of two equal values it is
 `a`; `min` is `b` when `b < a` and `a` otherwise; `clamp` is `lo` when
 `x < lo`, `hi` when `hi < x`, and `x` otherwise, and panics when
 `hi < lo`. Of floats a NaN loses to a number, whichever side it is on,
-and of `0.0` and `-0.0` either may come back, as the floats' own
-methods say ([Floats in order](#floats-in-order)); `clamp` of floats
-also panics at a NaN bound. Neither takes more than two values:
+and of `0.0` and `-0.0` either may come back ([Floats in
+order](#floats-in-order)); `clamp` of floats also panics at a NaN
+bound. Neither takes more than two values:
 `max(a, max(b, c))`.
 
 Each argument is taken as a parameter of their type takes it: a value
@@ -4615,24 +4659,14 @@ argument views (`max(?s, ?t)`). A generic body calls them on a type
 parameter its bounds order: `[T: Ord]`, or `[T: Num]`, whose floats
 are ordered as above.
 
-The same three are methods of every type that provides `Ord`, as they
-are of floats: `a.max(b)` is `max(a, b)`, `a.min(b)` is `min(a, b)`, and
-`x.clamp(lo, hi)` is `clamp(x, lo, hi)`, so a chain takes the largest of
-several, `a.max(b).max(c)`, and a literal self takes the argument's
-type, as in `max(3, U8(4))`. A self that copies is read, as a `?@`
-method's is (`(?n).max(1)`); an owned one is taken, as a `<@` method's
-is: `<s.max(<t)` for owned text. Of views, whose result views what
-either one views, the function is the form: `max(?s, ?t)`, not
-`(?s).max(?t)`. A type that declares a member of its own by one of
-these names keeps it: `Int.max` is the largest `Int`, and
-`time.Duration.max` the longest Duration, so `d.max(e)` is rejected
-with `max(d, e)` offered. In a generic body, `a.max(b)` is a bound API's
-`max` when one declares it, and otherwise the built-in, so an instance
-whose type declares its own `max` (a method or a field, not a variant)
-is rejected; `max(a,
-b)` is the built-in for every instance. Beside a type parameter, a
-literal argument is a value of it, as beside `<`: `max(x, 0)` in a
-`[T: Num]` body.
+`min`, `max`, and `clamp` are functions. Write `min(a, b)`,
+`max(a, b)`, and `clamp(x, lo, hi)`. Calling them as methods produces a
+diagnostic suggesting the corresponding function call.
+
+A type that declares a member of its own by one of these names keeps
+it: `Int.max` is the largest `Int`, and `time.Duration.max` the longest
+Duration. Beside a type parameter, a literal argument is a value of it,
+as beside `<`: `max(x, 0)` in a `[T: Num]` body.
 
 ```rig
 enum Size: Ord
@@ -4650,6 +4684,17 @@ sub main()
 ```output
 9 2.5 10 pear
 .medium 9 9223372036854775807
+```
+
+```rig reject
+sub main()
+  a = 1
+  b = 2
+  print(a.max(b))
+```
+
+```error
+no method `max` on type `Int`; it is the built-in function: `max(a, b)`
 ```
 
 A local or a parameter named `max`, `min`, or `clamp` is no error
@@ -4700,8 +4745,22 @@ a type parameter, `add Slot[n]: Shape`, `add Table[T, n]: Shape`, and
 its methods read `n`. A
 type provides an API once in the whole program, in its own module or
 the API's; an addition gives the APIs its API builds on too, so it is
-written where each of them may be. An addition names no member the type
-has already, a built-in type's included (a String's `push` and `len`).
+written where each of them may be.
+An addition, or an API's default, may give a method a name the type has
+already. A call by that name, `xs.sum()`, is then an error that names
+both, whether the other is a method of the type, a chain's word, or a
+method the compiler gives (`n.abs()`):
+`` `xs.sum()` could be a List's own `sum` or `Tk.sum`, which `Tk` adds; write `List.sum(xs)` or `Tk.sum(xs)` ``.
+A call through the type's name, `List.sum(xs)`, `Int.abs(n)`, or
+`List.filter(xs, f).count()`, takes self first, with the sigil its dotted
+form has (`List.push(!xs, 4)`), and is never an API's: it calls the
+type's own method, one the compiler gives, or a chain's word.
+`Tk.sum(xs)`, and `x.sum()` on a `T` bounded by `Tk`, always call the
+API's. An `eq`, `hash_into`, `order`, or `print` with the signature
+`Eq`, `Hash`, `Ord`, or `Print` fixes is an error where an addition
+gives it, and where a type takes it as an API's default: `==`, hashing,
+`<`, and `print` would pass it by. The type names `Eq` on its header and
+writes its own `eq`, and so for the others.
 
 A method meets its API exactly: in how it takes self, in each
 parameter's type and mode, in `once`, in its compile-time parameters,
@@ -4906,8 +4965,9 @@ are `Copy`, `Clone`, `Owned`, `Sends`, and `Syncs`, and an API that
 builds on them, which say how a value of the type is copied, kept, and
 sent in every method, and go in the type's own brackets. A conformance
 is met only by methods its own bounds imply: such a method meets no API
-on the type's header, gives the type no own meaning, and is no loop's
-`next`; `add Wrap[T: Print]: Shape` gives an API under a bound. A
+on the type's header, gives the type no own meaning (with the very
+signature `Eq`, `Hash`, `Ord`, or `Print` fixes, it is an error), and is
+no loop's `next`; `add Wrap[T: Print]: Shape` gives an API under a bound. A
 method's own type parameter takes bounds as a function's does, `fun
 of[U: Shape](?@, xs: ?List[U])`.
 
@@ -6730,13 +6790,13 @@ it provides no `Hash`, and as Rust's floats are `PartialOrd` and not
 NaN. A bound `T: Ord` (`!xs.sort()`), an `obj` or `enum`
 whose header names `Ord` with a float field, a float's `x.order(?y)`,
 and `<` on an optional, an array, or a slice of floats are rejected,
-with the fix. A float's own methods compare it where a NaN must
-have a place, and the built-in functions `max(a, b)`, `min(a, b)`, and
-`clamp(x, lo, hi)` are those methods for floats ([Max, min, and
-clamp](#max-min-and-clamp)). `x.min(y)` and `x.max(y)` are the smaller and the larger,
+with the fix. The built-in functions `max(a, b)`, `min(a, b)`, and
+`clamp(x, lo, hi)` ([Max, min, and clamp](#max-min-and-clamp)), and a
+float's own method `x.total_order(?y)`, compare floats where a NaN must
+have a place. `min(x, y)` and `max(x, y)` are the smaller and the larger,
 where a NaN loses to a number (IEEE 754's minimumNumber and
 maximumNumber), so neither depends on which side a NaN is on; of `0.0`
-and `-0.0`, either may come back. `x.clamp(lo, hi)` is `lo` below
+and `-0.0`, either may come back. `clamp(x, lo, hi)` is `lo` below
 `lo`, `hi` above `hi`, and `x` otherwise, a NaN `x` included; it panics
 when `hi < lo` or a bound is a NaN. `x.total_order(?y)` is the `Order`
 of IEEE 754's totalOrder, Rust's `f64::total_cmp`, which places every
@@ -6745,7 +6805,7 @@ positive numbers, `inf`, `NaN`. `Float.nan` is a positive NaN; one an
 operation makes, `0.0 / 0.0`, may carry either sign, as the target
 gives it. Floats that may hold a NaN sort by it, with the NaNs last:
 `!xs.sort_with(|a, b| a.total_order(?b) == .less)`. All four take
-and give self's float type, `Float` or `F32`. A type that holds
+floats of one type, `Float` or `F32`. A type that holds
 a float orders by its own `order`, written with `total_order`
 ([Own meanings](#own-meanings)).
 
@@ -7358,6 +7418,31 @@ held for the loop, which owns its elements. A part of a value made
 there (`mk().arr`) is walked in that value, which the loop holds until
 it ends.
 
+A `?` on such a part is rejected, also where the value copies: the loop
+takes the value with no `?`, to the same meaning, and a `?` there keeps
+no view past the loop. Write `for x in mk().arr`, or bind the value to a
+name first to keep a view of an element. A `?` stays legal on a view a
+call returns (`?first(?ls)`), on what a view reaches, and on a whole
+value made there that copies (`?[1, 2]`).
+
+```rig reject
+obj Row
+  arr: [3]Int
+
+fun mk(n: Int) -> Row
+  Row(arr: [n, n + 1, n + 2])
+
+sub main()
+  for x in mk(1).arr
+    print(x)
+  for x in ?mk(4).arr
+    print(x)
+```
+
+```error
+this `?` views a part of `mk(4)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `mk(4)` to a name first: `t = mk(4)`, then `for x in ?t.arr`
+```
+
 A List or an array that a shared handle holds (`h: *List[T]`,
 `*Frozen[List[T]]`, `*[N]T`, or a view of one) is walked through the
 handle: `for x in ?h`, or `for x in h`, reads each element where it
@@ -7392,10 +7477,12 @@ sub main()
 6
 ```
 
-`for source`, with no variable, is `for _ in source` and nothing else:
-the same sources, sigils, checks and lowering, with no binding. The
-parser takes `for NAME in` and `for NAME, NAME in` as the binding form
-and anything else as the bare one. `it` is not special.
+`for 0..8` repeats its body 8 times: a range written there needs no
+variable, in parentheses too. Any other loop names its variable, or
+writes `_`: `for _ in xs` runs the body once per item and binds nothing,
+with the sources, sigils, and checks of `for x in xs`. `for xs`,
+`for !it`, and `for (0..8).reverse()` are errors, whose fix writes the
+`_ in`. `it` is not special.
 
 ```rig
 sub find(xs: ?[4]Int, target: Int)
@@ -7513,13 +7600,52 @@ does. A branching value that may be a name's (`a if c else b`) is a
 value, never a place, so walking it in place would make a view of it,
 which is rejected ([§7](#views)): put the sigil on each branch,
 `for e in ?a if c else ?b`.
-A List whose elements move (a `List[String]`, a List of
-owners) is walked only where it outlives the loop's header: where a
-name holds it, a field or element of one, or a view of places alone
-reaches it (CORE §9), as a view a call returns does
-(`for x in first(?ls)` walks `ls[0]`). A List a call makes, a part of a
-value made there (`mk().items`), and a List a view of a value made
-there reaches (`first(?mk())`) are bound to a name first:
+A List whose elements move (a `List[String]`, a List of owners) is
+walked in place where it outlives the loop's header: where a name holds
+it, a field or element of one, where a view of places alone reaches it
+(CORE §9), as a view a call returns does (`for x in first(?ls)` walks
+`ls[0]`), or where the loop holds the value it is a part of
+(`mk().items`), written with no sigil. Each name then views its element,
+or copies it where a plain use copies.
+A List a call makes (`names()`) is consumed, whatever its elements, a
+type parameter's included: each name owns its element. It may move it on
+(`<x`) and, where the element is an owner, change it in place
+(`x.n = 9`), though no loop name is assigned anew. What it still has is
+dropped at the end of its turn; `break`, `return`, and an error drop the
+rest. A List a view of a value made there reaches (`first(?mk())`) is
+bound to a name first:
+
+```rig
+obj H
+  items: List[String]
+
+fun names() -> List[String]
+  v: List[String] = List()
+  !v.push(String("ada"))
+  !v.push(String("grace"))
+  v
+
+fun mk() -> H
+  H(items: names())
+
+sub main()
+  kept: List[String] = List()
+  for i, x in names()
+    !x.append("!")
+    print(i, x)
+    !kept.push(<x)
+  for t in mk().items
+    print(t.len)
+  print(kept)
+```
+
+```output
+0 ada!
+1 grace!
+3
+5
+["ada!", "grace!"]
+```
 
 ```rig reject
 obj H
@@ -7528,18 +7654,21 @@ obj H
 fun mk() -> H
   H(items: List())
 
+fun first(h: ?H) -> ?List[String]
+  ?h.items
+
 sub main()
   a: List[Int] = List()
   b: List[Int] = List()
   for e in ?(a if a.len > 0 else b)
     print(e)
-  for t in mk().items
+  for t in first(?mk())
     print(t)
 ```
 
 ```error
 cannot make a view of `a if a.len > 0 else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?a if a.len > 0 else ?b`
-a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mk()` to a name first: `t1 = mk()`, then `for t in ?t1.items`
+a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mk()` to a name first: `t1 = mk()`, then `for t in first(?t1)`
 ```
 
 An iterator is a value whose type declares `next(!@) -> T?`. A
@@ -7721,7 +7850,15 @@ its entries or members, or an iterator), ended by a
 consumer, or used as a `for` loop's source. It is the loop it means,
 checked and emitted as that loop, so it costs what the loop costs: no
 allocation but `collect`'s, and each function a stage takes is called
-directly. A type's own method of the same name is called instead.
+directly. A type's own method of the same name, or its own field that
+holds a function, is called instead, also where more of a chain follows:
+`(!it).take(1).sum()` calls the `take` that `it`'s type declares, and sums
+what it gives. A field that holds anything else leaves the chain's word.
+In a function over `[I: Iter]`, only what `Iter` says of `I` is known, so
+`(!it).take(1)` there is the chain's word for every `I`, one with a
+`take` of its own too.
+Where an addition or an API's default gives the name, the call is an
+error ([APIs](#apis)).
 
 | Stage | Gives each item |
 |---|---|
@@ -8655,15 +8792,17 @@ function exits with an error, so it is written only where one can: in
 a `fun f() -> T!`, a `sub f()!`, `sub main()`, a closure whose type can
 fail, or a test. In a function, closure, or `drop` body that cannot
 fail, or inside deferred code, it is rejected: write `defer`. A deferred body may not move or drop
-outer bindings, even one it assigns again (`defer x = f(<x)`), or propagate with `!`. It runs after the values declared
-after it are dropped, so it may not read one through a view. An exit
-inside a call's arguments, `!v.push(parse(w)!)`, leaves before the call
-starts, so a deferred body it runs may write `v`, the call's self: the
-call never takes it. A view an earlier argument already made,
-`keep(!v, parse(w)!)`, stays in force while it runs. A
-one-line `defer` or `errdefer` cannot declare a name, nor several
-results' names (`defer q, r = f()`); a deferred block can. Nor is its
-statement a `defer` or an `errdefer` itself: it runs at the exit already.
+outer bindings, even one it assigns again (`defer x = f(<x)`), or
+propagate with `!`. It runs after the values declared after it are
+dropped, so it may not read, through a view, a name declared after it,
+one with nothing to drop included. An exit inside a call's arguments,
+`!v.push(parse(w)!)`, leaves before the call starts, so a deferred body
+it runs may write `v`, the call's self: the call never takes it. A view
+an earlier argument already made, `keep(!v, parse(w)!)`, stays in force
+while it runs. A one-line `defer` or `errdefer` cannot declare a name,
+nor several results' names (`defer q, r = f()`); a deferred block can.
+Nor is its statement a `defer` or an `errdefer` itself: it runs at the
+exit already.
 
 ```rig reject
 sub main()
@@ -9087,8 +9226,10 @@ drop 1
 ```
 
 Automatic drops at the end of a block run in reverse order of
-declaration. So a value whose drop runs a `drop` body may not view a
-value declared after it: that value is dropped first.
+declaration. So a value whose drop uses its views, in a `drop` body or
+as a task's handle does, may not view a value declared after it that has
+something to drop: that value is dropped first. A value with nothing to
+drop lasts until every drop in its block has run.
 
 ### Views
 
@@ -9975,6 +10116,8 @@ the checker tracks where every one came from.
   a value a call may have stored a view into (its self passed as a
   write view, and what its `!` arguments and other write views lead to):
   a view of each argument the call keeps, as above.
+- A signature that keeps more is a breaking change too: adding a
+  parameter to `keeps` or `from`, or removing a `from`.
 - A view may not outlive the value it views: not past the end of
   its block, not through `break`, and not out of the function.
 
@@ -10765,6 +10908,33 @@ because the fields are released after the body returns.
 `drop` bodies are only for non-generic objects; enums and generic
 objects get structural glue only.
 
+Giving a type a `drop` body is a breaking change:
+
+- its fields can no longer be taken;
+- neither it nor a type that holds it can be copied or cloned;
+- neither has the built-in `==` any more;
+- a value it views must be declared before it, unless the viewed value
+  has nothing to drop.
+
+A method named `drop` that takes only self, in a type or an API, is an
+error: a `drop` body is written `drop(!@)`, with no `sub` or `fun`.
+
+```rig reject
+obj File
+  fd: Int
+
+  sub drop(!@)
+    print("closing", @fd)
+
+sub main()
+  f = File(fd: 3)
+  print("using", f.fd)
+```
+
+```error
+a method named `drop` that takes only self never runs by itself
+```
+
 ---
 
 ## 9. Shared and weak handles
@@ -10859,6 +11029,7 @@ view of it is in use, and a marked call through a read view is
 rejected. The view begins before the call's arguments are evaluated
 and lasts as long as it is used: for the call, for the life of a task
 that holds self, or until a select returns; an actor's call keeps none.
+No call gives a write view of the value a cell holds.
 Each kind of handle, accepted and rejected:
 
 **`*Cell[T]`.** Two marked calls of one Cell may nest; a write to the
@@ -15619,6 +15790,43 @@ sub main()
 ```error
 a C declaration cannot be named `rig`
 ```
+
+### What `raw` code may rely on
+
+- A `raw` block turns off no check but those this section names. Moves,
+  views, and drops are checked inside it as outside, a value it declares
+  is dropped where the block ends, and an index, an overflow, or a
+  division that panics outside `raw` panics inside it.
+- A cast gives the value or panics, in every build mode. `$intCast`
+  panics where the integer does not fit, `$trunc` where the float's
+  integer part does not, and `$fromBackingInt` where no variant has the
+  number. `$truncate` keeps the low bits, and `$bitCast` reads a
+  number's bits as another number type of the same size, and nothing
+  else.
+- Only integers, floats, and `Bool` cross to C, as arguments, results,
+  and data.
+- Text may hold any bytes inside `raw`, and must be UTF-8 as it leaves
+  ([Strings](#strings)). Text that leaves otherwise breaks this contract
+  and never memory safety.
+
+### What `raw` code must keep
+
+- An `extern` declaration matches the C it names: Rig cannot check its
+  types, and a wrong one is undefined behavior.
+- A C function called from Rig leaves Rig's values as they were.
+
+### What is not promised
+
+- **The thread.** A task may move to another thread between any two
+  calls in a `raw` block, so C state kept for each thread (`errno`, a
+  library's "current" context) may not be there at the next call.
+- **Layout.** `$size` and `$align` say what this compiler chose. The
+  order of an object's fields, the padding, and how an optional, an
+  enum, or a String is held may change in any release.
+- **Addresses.** Rig has no raw pointers, and no builtin gives or takes
+  an address. A number that C returns as one is only a number to Rig.
+- **The Zig underneath.** The Zig a program becomes, its names, and any
+  Zig builtin SPEC does not list are not part of the language.
 
 ### Zig-backed declarations
 

@@ -38,11 +38,20 @@ change, so that a program migrates once for each:
   memory-safety holes found in generic code, calls, closures, and C data closed
   ([advisory](advisories/2026-12-23-generic-and-called.md),
   [release notes](releases/v0.7.9.md)).
-- **0.7.10, the last of the language work** (owner, 2026-12-22: all of
-  it finishes in 0.7.x). A bound on one method is being tried; the reference
-  checker's generic abstentions; and the generic loop over a `?` of a
-  value its header makes, where the compiler accepts what CORE rejects
-  (ACCEPTANCE §7, last box). The allocator's settings (item 3) and the
+- **0.7.10, safety, and what a call and a loop mean: done** (owner,
+  2026-12-23). Nine memory-safety holes closed; the
+  [advisory](advisories/2026-12-23-views-of-gone-values.md) has seven
+  parts, two of which cover two holes each. A call that could mean two methods is an
+  error, a type's name reaches every method Rig gives the type, a `for` names
+  its variable, and a `$plain` that a generic body cannot answer is an error
+  ([release notes](releases/v0.7.10.md)).
+- **0.7.11, the last of the language work** (owner, 2026-12-23), before 0.8.0
+  starts. A bound on one method; APIs that share a name; no answer depends on
+  where a type is declared; and the compiler stops where it has not
+  established an answer. Two fixes that 0.7.9's notes promised: `compare_swap`
+  on a `Cell[T]` in a generic body, and a task that can fail given to a generic
+  function as a plain `T`. The reference checker's generic abstentions go on
+  beside it. The allocator's settings (item 3) and the
   dead variables (item 6) need not hold its tag. The debt items were
   named on 2026-12-17 (the seventh on 2026-12-19), each fixed or decided
   before 0.9's freeze:
@@ -99,8 +108,38 @@ change, so that a program migrates once for each:
   building with only Zig, `rig test` without Swarm, and a contributor's
   guide; a design round on how far views reach; and the Lean model
   extended to headers, temporaries, and slices.
-- **1.0.** The freeze, tagged: code that compiles on 1.0 compiles on
-  every 1.x. Only additions and speed after it.
+- **1.0.** The freeze, tagged. **A program that compiles on 1.0 compiles
+  on every 1.x and means the same.** This covers the language and what
+  the documentation says of the standard library. Speed, the wording of
+  messages, and how the compiler works inside may change.
+
+  There are two exceptions:
+
+  - **A name that gains a second meaning.** Where an API gives a type a
+    method, by an `add` or a default, and Rig later gives that type a
+    method or a chain word of the same name, the call is an error, never
+    a silent change. The error names both meanings and shows how to
+    write each. Where the program's own type hides Rig's name, such as
+    its own `Map`, it says to write the call in another module, or to
+    rename the type.
+  - **A memory-safety fix.** It may refuse programs that the hole let
+    through, and safe ones it can't tell from them. The release notes
+    say so and give the rewrite.
+
+  To keep the promise, Rig holds itself to this:
+
+  - A program's own fields, functions, types, and variables, and the
+    methods its types declare themselves, win over every name Rig adds.
+  - Rig reserves no new word or type name.
+  - It adds no method to an API that a program's type can name, no API
+    that would refuse a method a program's type already has, and no
+    bound to a function.
+  - It adds no variant to an enum or error set that a program can match.
+  - It makes no change to a standard library type or function that SPEC
+    calls a breaking change, such as giving a type a `drop` body or
+    making a function keep more.
+
+  Everything else is additions and speed.
 
 Each release's decisions pass a board of three experts of different
 backgrounds before the owner decides: each reviews alone, then answers
@@ -130,7 +169,6 @@ Trig are done (owner, 2026-11-07).
 - **Raw pointers**: pointer types and pointer access inside `raw`, designed together with what `raw` code may assume.
 - **Drop bodies for enums and generic types.**
 - **Arenas** (the owner, 2026-11-21; [records/2026-11/arenas](history/records/2026-11/arenas/SYNTHESIS.md); CORE sentence 9, "Arenas", pending example). **Never build any part of this, the CORE rule included, until it has been discussed in full with the owner and he has approved building it.** `a = arena.Arena[Node].new()`, `!a.add(x)` gives a `?T` from `a`, and dropping the arena frees all of it at once. `T` copies, so nothing in an arena needs a drop; slices of `T` are copied in (`!a.copy(xs)`). The line it answers: the plain binarytrees port takes 877 ms on the Mac against 408 ms for Rust's, which uses typed-arena (the record's "Corrected evidence"). In this order: the rule that lets an arena's values view one another, with reference-checker and Lean cases both ways; a measure of Trig's share of cycles in the allocator and drop glue, and of its data that dies together; then the type, its memory in an address range of its own so a free there does nothing, and a use after the arena drops crashing under the sanitizer. Std's `Arena` and Trig's `Arena[T]` (src/core/arena.rig) share a name: one is renamed, or std's stays out of the prelude. Later, each when a program needs it: values whose drop must run, an arena of several types, and an arena that tasks add to. Built for speed (the owner, 2026-11-21; [records/2026-11/binarytrees-200](history/records/2026-11/binarytrees-200/SYNTHESIS.md)), so the plain port comes near the 200 ms its fast port and Rust's sit on: `!a.add(x)` inlined in the emitted Zig, its bump window in the arena value rather than behind a thread-local; a dropped arena's chunks kept warm for the next; and `add` taking its place before its argument runs, so a tree lies parent before children, where the checker proves the argument cannot move, reassign, or drop the arena's handle. Expected 220-260 ms, then profiled; 4-byte links (an arena type whose links are offsets from the field) wait for that measure, and inferring arenas for unchanged code is not planned.
-- **A `for` over a made List of owners**: `for x in names()` walks the List a call makes and drops it after the loop, as a `for` over plain elements does; today the List is bound to a name first (CORE §3, pending example).
 - **Tables, next** (`Table[T, n]` and `Slot[n]` are built, SPEC "Table"): a `Span` that std mints, covering a run of slots (`start`, `count`) with no test per element; then `program.files` as a table (an eager table of an owning `File`, for Trig); and, only if catching an id from another table at compile time is ever worth it, generative brands (`Table[T, B]`, `Id[B]`, a scope whose brand is fresh), which need rank-2 scopes and erased parameters. `pop`, `clear`, and `keep` (a `clear` restores every touched slot to `T()`).
 - **std's I/O sets in its signatures**: `file.Error` and `net.Error` exist (`std.file`, `std.net`), but std's I/O functions and its other fallible ones (`std.io`) still fail with any error, so a caller cannot match their members, and a function that declares a set cannot pass their failures on with `!` rather than catch them ([SPEC §13](../SPEC.md#declared-sets-and-fields)). Declaring them in the signatures waits for the owner's names for the rest.
 - **Per-server `http.serve` limits**: arguments to `http.serve` that set the header, body, and timeout limits for one server; the environment sets them for the whole process today ([STD, std.http](STD.md#stdhttp)).

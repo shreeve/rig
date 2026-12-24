@@ -1644,7 +1644,8 @@ pub fn requireBinding(self: *Checker, place: Checker.Place, access: Checker.Acce
             // and taken.
             const owned = sym.flags.as_bound or self.owned_bindings.contains(id);
             if (!whole and owned and sema.moves(self.ctx, sym.ty) == .yes) return true;
-            if (self.copied_from.get(id)) |from| {
+            // No loop writes a List that only the loop holds.
+            if (self.copied_from.get(id)) |from| if (from.kind != .loop or placeOf(self, from.place).named()) {
                 const shown = try ViewCheck.plainText(self, from.place);
                 switch (from.kind) {
                     .loop => try self.err(pos, "cannot {s} `{s}`{s}: it is a copy of an element of `{s}`; to change the elements in place, loop with `for {s} in !{s}`", .{ verb.head, name, verb.tail, shown, name, shown }),
@@ -1652,7 +1653,7 @@ pub fn requireBinding(self: *Checker, place: Checker.Place, access: Checker.Acce
                     .match_copy, .match_read => try self.err(pos, "cannot {s} `{s}`{s}: it is {s} of {s}`{s}`; to change {s} in place, {s}", .{ verb.head, name, verb.tail, if (from.kind == .match_copy and sema.moves(self.ctx, sym.ty) != .yes and self.ctx.types.get(sym.ty) != .read_view) "a copy" else "a read view", if (from.whole) "" else "a field of ", shown, if (from.whole) "it" else "the field", if (from.pattern != .nil) try self.ctx.arena.allocator().print("test it with `!{s} matches {s}`", .{ shown, try ViewCheck.plainText(self, from.pattern) }) else try PatternCheck.writeMatchAdvice(self, from.place) }),
                 }
                 return false;
-            }
+            };
             // A value that may move (a type parameter's) moves into
             // the new binding.
             if (sema.moves(self.ctx, sym.ty) != .no) {

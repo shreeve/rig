@@ -21,7 +21,7 @@ test "header temporary review f1 over reject", "6", release: true, whole: true
     z = Pt(x: 0, y: 0)
     k = ?z
     t = 0
-    for p in ?mk().pts
+    for p in mk().pts
       k = ?p
       t += k.y
     t
@@ -43,7 +43,7 @@ test "header temporary review f1b over reject reassigned", "0", release: true, w
   fun f() -> Int
     z = Pt(x: 0, y: 0)
     k = ?z
-    for p in ?mk().pts
+    for p in mk().pts
       k = ?p
     k = ?z
     k.y
@@ -51,7 +51,7 @@ test "header temporary review f1b over reject reassigned", "0", release: true, w
   sub main()
     print(f())
 
-fail "header temporary review f2 hint defer", "15:13: a view of the temporary `mk()` outlives the loop, which drops it at its end", errors: 1, whole: true
+fail "header temporary review f2 hint defer", "15:12: a view of the temporary `mk()` outlives the loop, which drops it at its end", errors: 1, whole: true
   obj Pt
     x: Int
     y: Int
@@ -66,14 +66,14 @@ fail "header temporary review f2 hint defer", "15:13: a view of the temporary `m
     z = Pt(x: 0, y: 0)
     k = ?z
     defer print(k.y)
-    for p in ?mk().pts
+    for p in mk().pts
       k = ?p
     0
 
   sub main()
     print(f())
 
-fail "header temporary review f2 hint defer applied", "14:15: deferred code reads `t` through `k`, but `t` is declared after the `defer` and dropped before it runs", errors: 1, whole: true
+fail "header temporary review f2 hint defer applied", "14:15: deferred code reads `t` through `k`, but `t` is declared after the `defer`: declare `t` before it", errors: 1, whole: true
   obj Pt
     x: Int
     y: Int
@@ -96,7 +96,7 @@ fail "header temporary review f2 hint defer applied", "14:15: deferred code read
   sub main()
     print(f())
 
-fail "header temporary review f2 hint name", "15:13: a view of the temporary `mk()` outlives the loop, which drops it at its end; bind it to a name first", errors: 1, whole: true
+fail "header temporary review f2 hint name", "15:12: a view of the temporary `mk()` outlives the loop, which drops it at its end; bind it to a name first", errors: 1, whole: true
   obj Pt
     x: Int
     y: Int
@@ -111,7 +111,7 @@ fail "header temporary review f2 hint name", "15:13: a view of the temporary `mk
     t = 0
     z = Pt(x: 0, y: 0)
     k = ?z
-    for p in ?mk().pts
+    for p in mk().pts
       k = ?p
       t += 1
     k.y + t
@@ -119,7 +119,7 @@ fail "header temporary review f2 hint name", "15:13: a view of the temporary `mk
   sub main()
     print(f())
 
-fail "header temporary review e01 return view", "41:13: cannot return a view of `mk(v)`, which belongs to this function", errors: 1, whole: true
+fail "header temporary review e01 return view", "41:12: cannot return a view of `mk(v)`, which belongs to this function", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -160,7 +160,7 @@ fail "header temporary review e01 return view", "41:13: cannot return a view of 
     s + (clobber(n - 1) if n > 0 else 0)
 
   called fun f(v: Int, z: ?Large) -> ?Large
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       if x.a == v + 1
         return ?x
     z
@@ -171,7 +171,7 @@ fail "header temporary review e01 return view", "41:13: cannot return a view of 
     c = clobber(10)
     print(k.a, k.h, c)
 
-fail "header temporary review e02 return field view", "41:13: cannot return a view of `mkn(v)`, which belongs to this function", errors: 1, whole: true
+fail "header temporary review e02 return field view", "41:12: cannot return a view of `mkn(v)`, which belongs to this function", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -212,7 +212,7 @@ fail "header temporary review e02 return field view", "41:13: cannot return a vi
     s + (clobber(n - 1) if n > 0 else 0)
 
   called fun f(v: Int, z: ?Large) -> ?Large
-    for x in ?mkn(v).arr
+    for x in mkn(v).arr
       if x.inner.a == v + 1
         return ?x.inner
     z
@@ -223,7 +223,7 @@ fail "header temporary review e02 return field view", "41:13: cannot return a vi
     c = clobber(10)
     print(k.a, k.h, c)
 
-fail "header temporary review e03 break value", "43:15: a view of the temporary `mk(v)` outlives the loop, which drops it at its end", errors: 1, whole: true
+fail "header temporary review e03 break value", "43:14: a view of the temporary `mk(v)` outlives the loop, which drops it at its end", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -266,7 +266,7 @@ fail "header temporary review e03 break value", "43:15: a view of the temporary 
   called fun f(v: Int) -> Int
     z = mkL(-1)
     k = $found: loop
-      for x in ?mk(v).arr
+      for x in mk(v).arr
         break $found ?x if x.a == v + 1
       break $found ?z
     c = clobber(10)
@@ -276,7 +276,7 @@ fail "header temporary review e03 break value", "43:15: a view of the temporary 
   sub main()
     print(f(5))
 
-fail "header temporary review e04 labeled break outer", "44:15: a view of the temporary `mk(v + i)` outlives the loop, which drops it at its end", errors: 1, whole: true
+fail "header temporary review e04 labeled break outer", "44:14: a view of the temporary `mk(v + i)` outlives the loop, which drops it at its end", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -320,7 +320,7 @@ fail "header temporary review e04 labeled break outer", "44:15: a view of the te
     z = mkL(-1)
     k = ?z
     $outer: for i in 0..2
-      for x in ?mk(v + i).arr
+      for x in mk(v + i).arr
         k = ?x
         break $outer
     c = clobber(10)
@@ -330,7 +330,7 @@ fail "header temporary review e04 labeled break outer", "44:15: a view of the te
   sub main()
     print(f(5))
 
-fail "header temporary review e05 continue outer", "44:15: a view of the temporary `mk(v + i)` outlives the loop, which drops it at its end", errors: 1, whole: true
+fail "header temporary review e05 continue outer", "44:14: a view of the temporary `mk(v + i)` outlives the loop, which drops it at its end", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -374,7 +374,7 @@ fail "header temporary review e05 continue outer", "44:15: a view of the tempora
     z = mkL(-1)
     k = ?z
     $outer: for i in 0..2
-      for x in ?mk(v + i).arr
+      for x in mk(v + i).arr
         k = ?x
         continue $outer
     c = clobber(10)
@@ -384,7 +384,7 @@ fail "header temporary review e05 continue outer", "44:15: a view of the tempora
   sub main()
     print(f(5))
 
-fail "header temporary review e06 plain break", "43:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+fail "header temporary review e06 plain break", "43:12: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -427,7 +427,7 @@ fail "header temporary review e06 plain break", "43:13: a view of the temporary 
   called fun f(v: Int) -> Int
     z = mkL(-1)
     k = ?z
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       k = ?x
       break
     c = clobber(10)
@@ -437,7 +437,7 @@ fail "header temporary review e06 plain break", "43:13: a view of the temporary 
   sub main()
     print(f(5))
 
-fail "header temporary review e07 field store", "43:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+fail "header temporary review e07 field store", "43:12: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -480,7 +480,7 @@ fail "header temporary review e07 field store", "43:13: a view of the temporary 
   called fun f(v: Int) -> Int
     z = mkL(-1)
     h = H(p: ?z)
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       h.p = ?x
     c = clobber(10)
     print(h.p.a, h.p.h)
@@ -489,7 +489,7 @@ fail "header temporary review e07 field store", "43:13: a view of the temporary 
   sub main()
     print(f(5))
 
-fail "header temporary review e08 list push", "42:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+fail "header temporary review e08 list push", "42:12: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -531,7 +531,7 @@ fail "header temporary review e08 list push", "42:13: a view of the temporary `m
 
   called fun f(v: Int) -> Int
     ls: List[?Large] = List()
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       !ls.push(?x)
     c = clobber(10)
     print(ls[0].a, ls[0].h)
@@ -540,7 +540,7 @@ fail "header temporary review e08 list push", "42:13: a view of the temporary `m
   sub main()
     print(f(5))
 
-fail "header temporary review e10 call from", "46:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+fail "header temporary review e10 call from", "46:12: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -586,7 +586,7 @@ fail "header temporary review e10 call from", "46:13: a view of the temporary `m
   called fun f(v: Int) -> Int
     z = mkL(-1)
     k = ?z
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       k = pick(?x, ?z)
     c = clobber(10)
     print(k.a, k.h)
@@ -595,7 +595,7 @@ fail "header temporary review e10 call from", "46:13: a view of the temporary `m
   sub main()
     print(f(5))
 
-fail "header temporary review e11 write param keeps", "46:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+fail "header temporary review e11 write param keeps", "46:12: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -641,7 +641,7 @@ fail "header temporary review e11 write param keeps", "46:13: a view of the temp
   called fun f(v: Int) -> Int
     z = mkL(-1)
     h = H(p: ?z)
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       keep(!h, ?x)
     c = clobber(10)
     print(h.p.a, h.p.h)
@@ -650,7 +650,7 @@ fail "header temporary review e11 write param keeps", "46:13: a view of the temp
   sub main()
     print(f(5))
 
-fail "header temporary review e12 outer pass read", "46:15: a view of the temporary `mk(v + i)` outlives the loop, which drops it at its end", errors: 1, whole: true
+fail "header temporary review e12 outer pass read", "46:14: a view of the temporary `mk(v + i)` outlives the loop, which drops it at its end", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -696,7 +696,7 @@ fail "header temporary review e12 outer pass read", "46:15: a view of the tempor
     t = 0
     for i in 0..3
       t += k.h
-      for x in ?mk(v + i).arr
+      for x in mk(v + i).arr
         k = ?x
       _ = clobber(10)
     t
@@ -704,7 +704,7 @@ fail "header temporary review e12 outer pass read", "46:15: a view of the tempor
   sub main()
     print(f(5))
 
-fail "header temporary review e13 defer reads", "44:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end", errors: 1, whole: true
+fail "header temporary review e13 defer reads", "44:12: a view of the temporary `mk(v)` outlives the loop, which drops it at its end", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -748,7 +748,7 @@ fail "header temporary review e13 defer reads", "44:13: a view of the temporary 
     z = mkL(-1)
     k = ?z
     defer print(k.a, k.h)
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       k = ?x
     clobber(10)
 
@@ -806,7 +806,7 @@ fail "header temporary review e14 errdefer bang", "50:18: deferred code reads `m
     z = mkL(-1)
     k = ?z
     errdefer print(k.a, k.h, clobber(10))
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       k = ?x
       _ = fail(x.a)!
     0
@@ -814,7 +814,7 @@ fail "header temporary review e14 errdefer bang", "50:18: deferred code reads `m
   sub main()
     print(f(5) catch -1)
 
-fail "header temporary review e15 nested inner view", "43:13: a view of the temporary `mkn(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkn(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+fail "header temporary review e15 nested inner view", "43:12: a view of the temporary `mkn(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkn(v)`, then `for x in ?t.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -857,7 +857,7 @@ fail "header temporary review e15 nested inner view", "43:13: a view of the temp
   called fun f(v: Int) -> Int
     z = mkL(-1)
     k = ?z
-    for x in ?mkn(v).arr
+    for x in mkn(v).arr
       for y in ?x.inner.a .. 0
         _ = y
       k = ?x.inner
@@ -868,7 +868,7 @@ fail "header temporary review e15 nested inner view", "43:13: a view of the temp
   sub main()
     print(f(5))
 
-fail "header temporary review e16 nested two temps", "44:15: a view of the temporary `mk(x.a)` outlives the loop, which drops it at its end", errors: 1, whole: true
+fail "header temporary review e16 nested two temps", "44:14: a view of the temporary `mk(x.a)` outlives the loop, which drops it at its end", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -911,8 +911,8 @@ fail "header temporary review e16 nested two temps", "44:15: a view of the tempo
   called fun f(v: Int) -> Int
     z = mkL(-1)
     k = ?z
-    for x in ?mk(v).arr
-      for y in ?mk(x.a).arr
+    for x in mk(v).arr
+      for y in mk(x.a).arr
         k = ?y
     c = clobber(10)
     print(k.a, k.h)
@@ -921,7 +921,7 @@ fail "header temporary review e16 nested two temps", "44:15: a view of the tempo
   sub main()
     print(f(5))
 
-fail "header temporary review e17 while around", "45:15: a view of the temporary `mk(v + i)` outlives the loop, which drops it at its end", errors: 1, whole: true
+fail "header temporary review e17 while around", "45:14: a view of the temporary `mk(v + i)` outlives the loop, which drops it at its end", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -966,7 +966,7 @@ fail "header temporary review e17 while around", "45:15: a view of the temporary
     k = ?z
     i = 0
     while i < 2
-      for x in ?mk(v + i).arr
+      for x in mk(v + i).arr
         k = ?x
       i += 1
     c = clobber(10)
@@ -976,7 +976,7 @@ fail "header temporary review e17 while around", "45:15: a view of the temporary
   sub main()
     print(f(5))
 
-fail "header temporary review e18 indexed for", "43:16: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for i, x in ?t.arr`", errors: 1, whole: true
+fail "header temporary review e18 indexed for", "43:15: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for i, x in ?t.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -1019,7 +1019,7 @@ fail "header temporary review e18 indexed for", "43:16: a view of the temporary 
   called fun f(v: Int) -> Int
     z = mkL(-1)
     k = ?z
-    for i, x in ?mk(v).arr
+    for i, x in mk(v).arr
       k = ?x if i == 1 else k
     c = clobber(10)
     print(k.a, k.h)
@@ -1028,7 +1028,7 @@ fail "header temporary review e18 indexed for", "43:16: a view of the temporary 
   sub main()
     print(f(5))
 
-fail "header temporary review e19 optional outer", "42:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+fail "header temporary review e19 optional outer", "42:12: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -1070,7 +1070,7 @@ fail "header temporary review e19 optional outer", "42:13: a view of the tempora
 
   called fun f(v: Int) -> Int
     k: (?Large)? = none
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       k = ?x
     c = clobber(10)
     if k as kk
@@ -1080,7 +1080,7 @@ fail "header temporary review e19 optional outer", "42:13: a view of the tempora
   sub main()
     print(f(5))
 
-fail "header temporary review e20 t in scope", "44:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first", errors: 1, whole: true
+fail "header temporary review e20 t in scope", "44:12: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -1124,7 +1124,7 @@ fail "header temporary review e20 t in scope", "44:13: a view of the temporary `
     t = 0
     z = mkL(-1)
     k = ?z
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       k = ?x
       t += 1
     print(k.a, k.h)
@@ -1133,7 +1133,7 @@ fail "header temporary review e20 t in scope", "44:13: a view of the temporary `
   sub main()
     print(f(5))
 
-fail "header temporary review g01 return", "47:13: cannot return a view of `mkb(v)`, which belongs to this function", "48:12: `g` returns a view of `v`, but its signature says it views only `z`", errors: 2, whole: true
+fail "header temporary review g01 return", "47:12: cannot return a view of `mkb(v)`, which belongs to this function", "48:12: `g` returns a view of `v`, but its signature says it views only `z`", errors: 2, whole: true
   obj Large
     a: Int
     b: Int
@@ -1180,7 +1180,7 @@ fail "header temporary review g01 return", "47:13: cannot return a view of `mkb(
     Box[T](arr: [v, v, v])
 
   called fun g[T: Copy](v: ?T, z: ?T) -> ?T from z
-    for x in ?mkb(v).arr
+    for x in mkb(v).arr
       return ?x
     ?z
 
@@ -1250,7 +1250,7 @@ fail "header temporary review g02 break value", "48:14: a view of the temporary 
     b = mkL(-1)
     print(g(?a, ?b).h)
 
-fail "header temporary review g03 labeled", "49:15: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end", errors: 1, whole: true
+fail "header temporary review g03 labeled", "49:14: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -1299,7 +1299,7 @@ fail "header temporary review g03 labeled", "49:15: a view of the temporary `mkb
   called fun g[T: Copy](v: ?T, z: ?T) -> T
     k = ?z
     $o: for _ in 0..2
-      for x in ?mkb(v).arr
+      for x in mkb(v).arr
         k = ?x
         break $o
     _ = clobber(10)
@@ -1310,7 +1310,7 @@ fail "header temporary review g03 labeled", "49:15: a view of the temporary `mkb
     b = mkL(-1)
     print(g(?a, ?b).h)
 
-fail "header temporary review g04 int", "48:13: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkb(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+fail "header temporary review g04 int", "48:12: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkb(v)`, then `for x in ?t.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -1358,7 +1358,7 @@ fail "header temporary review g04 int", "48:13: a view of the temporary `mkb(v)`
 
   called fun g[T: Copy](v: ?T, z: ?T) -> T
     k = ?z
-    for x in ?mkb(v).arr
+    for x in mkb(v).arr
       k = ?x
     _ = clobber(10)
     +k
@@ -1762,7 +1762,7 @@ test "header temporary review h11 keep applied", release: true, whole: true, '''
   sub main()
     print(f(5))
 
-fail "header temporary review h13 defer applied", "43:15: deferred code reads `t` through `k`, but `t` is declared after the `defer` and dropped before it runs", "43:20: deferred code reads `t` through `k`, but `t` is declared after the `defer` and dropped before it runs", errors: 2, whole: true
+fail "header temporary review h13 defer applied", "43:15: deferred code reads `t` through `k`, but `t` is declared after the `defer`: declare `t` before it", "43:20: deferred code reads `t` through `k`, but `t` is declared after the `defer`: declare `t` before it", errors: 2, whole: true
   obj Large
     a: Int
     b: Int
@@ -2272,7 +2272,7 @@ test "header temporary review o01 body only", "318", release: true, whole: true
 
   called fun f(v: Int) -> Int
     t = 0
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       k = ?x
       t += k.h
     t
@@ -2322,7 +2322,7 @@ test "header temporary review o02 copy kept", "107", release: true, whole: true
 
   called fun f(v: Int) -> Int
     k = mkL(-1)
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       k = +x
     _ = clobber(10)
     k.h
@@ -2374,7 +2374,7 @@ test "header temporary review o03 outer holder inside only", "318", release: tru
     z = mkL(-1)
     k = ?z
     t = 0
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       k = ?x
       t += k.h
     t
@@ -2478,7 +2478,7 @@ test "header temporary review o04 reassigned after", "99", release: true, whole:
   called fun f(v: Int) -> Int
     z = mkL(-1)
     k = ?z
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       k = ?x
     k = ?z
     _ = clobber(10)
@@ -2640,7 +2640,7 @@ test "header temporary review o06 view to call in loop", "318", release: true, w
 
   called fun f(v: Int) -> Int
     t = 0
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       t += hh(?x)
     t
 
@@ -2688,7 +2688,7 @@ test "header temporary review o07 return copy", "6 106", release: true, whole: t
     s + (clobber(n - 1) if n > 0 else 0)
 
   called fun f(v: Int) -> Large
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       return +x if x.a == v + 1
     mkL(0)
 
@@ -2739,7 +2739,7 @@ test "header temporary review o08 break copy value", "106", release: true, whole
 
   called fun f(v: Int) -> Int
     k = $found: loop
-      for x in ?mk(v).arr
+      for x in mk(v).arr
         break $found +x if x.a == v + 1
       break $found mkL(0)
     _ = clobber(10)
@@ -2790,7 +2790,7 @@ test "header temporary review o09 inner closure", "318", release: true, whole: t
 
   called fun f(v: Int) -> Int
     t = 0
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       g = |?x| x.h
       t += g()
     t
@@ -2843,7 +2843,7 @@ test "header temporary review o10 holder inside loop block", "639", release: tru
     for i in 0..2
       z = mkL(-1)
       k = ?z
-      for x in ?mk(v + i).arr
+      for x in mk(v + i).arr
         k = ?x
         t += k.h
     t
@@ -2851,7 +2851,7 @@ test "header temporary review o10 holder inside loop block", "639", release: tru
   sub main()
     print(f(5))
 
-fail "header temporary review o11 holder dead after", "44:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+fail "header temporary review o11 holder dead after", "44:12: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -2895,7 +2895,7 @@ fail "header temporary review o11 holder dead after", "44:13: a view of the temp
     z = mkL(-1)
     k = ?z
     s = 0
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       s += k.h
       k = ?x
     _ = clobber(10)
@@ -2904,7 +2904,7 @@ fail "header temporary review o11 holder dead after", "44:13: a view of the temp
   sub main()
     print(f(5))
 
-fail "header temporary review r01 recursion", "42:13: cannot return a view of `mk(v)`, which belongs to this function", errors: 1, whole: true
+fail "header temporary review r01 recursion", "42:12: cannot return a view of `mk(v)`, which belongs to this function", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -2946,7 +2946,7 @@ fail "header temporary review r01 recursion", "42:13: cannot return a view of `m
 
   called fun f(v: Int, d: Int, z: ?Large) -> ?Large from z
     return ?z if d == 0
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       return f(v, d - 1, ?x) if x.a == v
     ?z
 
@@ -2956,7 +2956,7 @@ fail "header temporary review r01 recursion", "42:13: cannot return a view of `m
     c = clobber(10)
     print(k.a, k.h, c)
 
-fail "header temporary review s01 deep path", "43:13: a view of the temporary `mkn(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkn(v)`, then `for x in ?t.m.arr`", errors: 1, whole: true
+fail "header temporary review s01 deep path", "43:12: a view of the temporary `mkn(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkn(v)`, then `for x in ?t.m.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -2999,7 +2999,7 @@ fail "header temporary review s01 deep path", "43:13: a view of the temporary `m
   called fun f(v: Int) -> Int
     z = mkL(-1)
     k = ?z
-    for x in ?mkn(v).m.arr
+    for x in mkn(v).m.arr
       k = ?x
     c = clobber(10)
     print(k.a, k.h)
@@ -3060,7 +3060,7 @@ fail "header temporary review s02 slice", "43:13: the loop would walk the tempor
   sub main()
     print(f(5))
 
-fail "header temporary review s03 parens", "43:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first", errors: 1, whole: true
+fail "header temporary review s03 parens", "43:12: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -3103,7 +3103,7 @@ fail "header temporary review s03 parens", "43:13: a view of the temporary `mk(v
   called fun f(v: Int) -> Int
     z = mkL(-1)
     k = ?z
-    for x in ?(mk(v)).arr
+    for x in (mk(v)).arr
       k = ?x
     c = clobber(10)
     print(k.a, k.h)
@@ -3167,7 +3167,7 @@ fail "header temporary review s04 view call", "46:20: a view of the temporary `m
   sub main()
     print(f(5))
 
-fail "header temporary review s05 join", "43:13: a view of the temporary `mk(v) if c0 else mk(v + 1)` outlives the loop, which drops it at its end; bind it to a name first", errors: 1, whole: true
+fail "header temporary review s05 join", "43:12: a view of the temporary `mk(v) if c0 else mk(v + 1)` outlives the loop, which drops it at its end; bind it to a name first", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -3210,7 +3210,7 @@ fail "header temporary review s05 join", "43:13: a view of the temporary `mk(v) 
   called fun f(v: Int, c0: Bool) -> Int
     z = mkL(-1)
     k = ?z
-    for x in ?(mk(v) if c0 else mk(v + 1)).arr
+    for x in (mk(v) if c0 else mk(v + 1)).arr
       k = ?x
     c = clobber(10)
     print(k.a, k.h)
@@ -3219,7 +3219,7 @@ fail "header temporary review s05 join", "43:13: a view of the temporary `mk(v) 
   sub main()
     print(f(5, true))
 
-fail "header temporary review s06 catch", "50:13: a view of the temporary `mke(v) catch mk(0)` outlives the loop, which drops it at its end; bind it to a name first", errors: 1, whole: true
+fail "header temporary review s06 catch", "50:12: a view of the temporary `mke(v) catch mk(0)` outlives the loop, which drops it at its end; bind it to a name first", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -3269,7 +3269,7 @@ fail "header temporary review s06 catch", "50:13: a view of the temporary `mke(v
   called fun f(v: Int) -> Int
     z = mkL(-1)
     k = ?z
-    for x in ?(mke(v) catch mk(0)).arr
+    for x in (mke(v) catch mk(0)).arr
       k = ?x
     c = clobber(10)
     print(k.a, k.h)
@@ -3278,7 +3278,7 @@ fail "header temporary review s06 catch", "50:13: a view of the temporary `mke(v
   sub main()
     print(f(5))
 
-fail "header temporary review s07 bang", "50:13: a view of the temporary `mke(v)!` outlives the loop, which drops it at its end; bind it to a name first: `t = mke(v)!`, then `for x in ?t.arr`", errors: 1, whole: true
+fail "header temporary review s07 bang", "50:12: a view of the temporary `mke(v)!` outlives the loop, which drops it at its end; bind it to a name first: `t = mke(v)!`, then `for x in ?t.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -3328,7 +3328,7 @@ fail "header temporary review s07 bang", "50:13: a view of the temporary `mke(v)
   called fun f(v: Int) -> Int!
     z = mkL(-1)
     k = ?z
-    for x in ?mke(v)!.arr
+    for x in mke(v)!.arr
       k = ?x
     c = clobber(10)
     print(k.a, k.h)
@@ -3389,7 +3389,7 @@ fail "header temporary review s08 array literal", "44:11: `x` is dropped here, a
   sub main()
     print(f(5))
 
-fail "header temporary review s09 optional coalesce", "47:13: a view of the temporary `mko(v) ?? mk(0)` outlives the loop, which drops it at its end; bind it to a name first", errors: 1, whole: true
+fail "header temporary review s09 optional coalesce", "47:12: a view of the temporary `mko(v) ?? mk(0)` outlives the loop, which drops it at its end; bind it to a name first", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -3436,7 +3436,7 @@ fail "header temporary review s09 optional coalesce", "47:13: a view of the temp
   called fun f(v: Int) -> Int
     z = mkL(-1)
     k = ?z
-    for x in ?(mko(v) ?? mk(0)).arr
+    for x in (mko(v) ?? mk(0)).arr
       k = ?x
     c = clobber(10)
     print(k.a, k.h)
@@ -3500,7 +3500,7 @@ fail "header temporary review s11 method view", "46:19: no method `items` on typ
   sub main()
     print(f(5))
 
-fail "header temporary review s12 block value", "44:13: a view of the temporary `mk(v) if m0 == 0 and c0 else mk(v + 1)` outlives the loop, which drops it at its end; bind it to a name first", errors: 1, whole: true
+fail "header temporary review s12 block value", "44:12: a view of the temporary `mk(v) if m0 == 0 and c0 else mk(v + 1)` outlives the loop, which drops it at its end; bind it to a name first", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -3544,7 +3544,7 @@ fail "header temporary review s12 block value", "44:13: a view of the temporary 
     z = mkL(-1)
     k = ?z
     m0 = 0
-    for x in ?(mk(v) if m0 == 0 and c0 else mk(v + 1)).arr
+    for x in (mk(v) if m0 == 0 and c0 else mk(v + 1)).arr
       k = ?x
     c = clobber(10)
     print(k.a, k.h)
@@ -3553,7 +3553,7 @@ fail "header temporary review s12 block value", "44:13: a view of the temporary 
   sub main()
     print(f(5, true))
 
-fail "header temporary review s13 elem of array", "49:13: a view of the temporary `mka(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mka(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+fail "header temporary review s13 elem of array", "49:12: a view of the temporary `mka(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mka(v)`, then `for x in ?t.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -3602,7 +3602,7 @@ fail "header temporary review s13 elem of array", "49:13: a view of the temporar
   called fun f(v: Int) -> Int
     z: [3]Large = [mkL(-1), mkL(-1), mkL(-1)]
     k = ?z
-    for x in ?mka(v).arr
+    for x in mka(v).arr
       k = ?x
     c = clobber(10)
     print(k[1].a, k[1].h)
@@ -3660,7 +3660,7 @@ fail "header temporary review s14 optional elem", "51:13: `y` is dropped here, a
   called fun f(v: Int) -> Int
     z = mkL(-1)
     k = ?z
-    for x in ?mko(v).arr
+    for x in mko(v).arr
       if x as y
         k = ?y
     c = clobber(10)
@@ -3670,7 +3670,7 @@ fail "header temporary review s14 optional elem", "51:13: `y` is dropped here, a
   sub main()
     print(f(5))
 
-fail "header temporary review s15 index header", "43:13: a view of the temporary `mka2(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mka2(v)`, then `for x in ?t.arr[1]`", errors: 1, whole: true
+fail "header temporary review s15 index header", "43:12: a view of the temporary `mka2(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mka2(v)`, then `for x in ?t.arr[1]`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -3713,7 +3713,7 @@ fail "header temporary review s15 index header", "43:13: a view of the temporary
   called fun f(v: Int) -> Int
     z = mkL(-1)
     k = ?z
-    for x in ?mka2(v).arr[1]
+    for x in mka2(v).arr[1]
       k = ?x
     c = clobber(10)
     print(k.a, k.h)
@@ -3728,7 +3728,7 @@ fail "header temporary review s15 index header", "43:13: a view of the temporary
   sub main()
     print(f(5))
 
-fail "header temporary review s16 string elem", "53:13: the loop would walk the temporary `mks(v)` after its header drops it; bind it to a name first", errors: 1, whole: true
+fail "header temporary review s16 string elem", "53:13: this `?` views a part of `mks(v)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `mks(v)` to a name first: `t = mks(v)`, then `for x in ?t.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -3790,7 +3790,7 @@ fail "header temporary review s16 string elem", "53:13: the loop would walk the 
   sub main()
     print(f(5))
 
-fail "header temporary review s17 int elem", "49:13: a view of the temporary `mki(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mki(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+fail "header temporary review s17 int elem", "49:12: a view of the temporary `mki(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mki(v)`, then `for x in ?t.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -3839,7 +3839,7 @@ fail "header temporary review s17 int elem", "49:13: a view of the temporary `mk
   called fun f(v: Int) -> Int
     z = -1
     k = ?z
-    for x in ?mki(v).arr
+    for x in mki(v).arr
       k = ?x
     c = clobber(10)
     print(k)
@@ -3851,9 +3851,10 @@ fail "header temporary review s17 int elem", "49:13: a view of the temporary `mk
 # The escape grid's programs 0.7.5 accepted (held/escape_grid.py): each
 # keeps, returns, stores, pushes, gives to a `keeps` call, or leaves with
 # by `break` a view of an element of the temporary a `for` header makes,
-# concrete and generic, `?` and bare.
+# concrete and generic. The `q` ones wrote a `?` in the header until 0.7.9
+# rejected it (ownership-header-mark.rig.test).
 
-fail "header temporary escape c for brk q", "74:15: a view of the temporary `mk(v)` outlives the loop, which drops it at its end", errors: 1, whole: true
+fail "header temporary escape c for brk q", "74:14: a view of the temporary `mk(v)` outlives the loop, which drops it at its end", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -3927,7 +3928,7 @@ fail "header temporary escape c for brk q", "74:15: a view of the temporary `mk(
 
   called fun probe(v: Int, z: ?Pair) -> Int
     r = $o: loop
-      for x in ?mk(v).arr
+      for x in mk(v).arr
         if x.n == v + 1
           break $o ?x
       break $o z
@@ -4012,7 +4013,7 @@ fail "header temporary escape c for keep q", "75:12: cannot let this call store 
     t
 
   called sub probe(v: Int, h: !Holder)
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       if x.n == v + 1
         keep(!h, ?x)
 
@@ -4024,7 +4025,7 @@ fail "header temporary escape c for keep q", "75:12: cannot let this call store 
     _ = c
     print(h.held.l.a, h.held.l.h)
 
-fail "header temporary escape c for kept q", "74:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t1 = mk(v)`, then `for x in ?t1.arr`", errors: 1, whole: true
+fail "header temporary escape c for kept q", "74:12: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t1 = mk(v)`, then `for x in ?t1.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -4098,7 +4099,7 @@ fail "header temporary escape c for kept q", "74:13: a view of the temporary `mk
 
   called fun probe(v: Int, z: ?Pair) -> Int
     r = z
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       if x.n == v + 1
         r = ?x
     c = clobber(10) + second()
@@ -4182,7 +4183,7 @@ fail "header temporary escape c for push q", "75:7: cannot let this call store a
     t
 
   called sub probe(v: Int, out: !List[?Pair])
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       if x.n == v + 1
         !out.push(?x)
 
@@ -4193,7 +4194,7 @@ fail "header temporary escape c for push q", "75:7: cannot let this call store a
     _ = c
     print(out[0].l.a, out[0].l.h)
 
-fail "header temporary escape c for ret q", "73:13: cannot return a view of `mk(v)`, which belongs to this function", errors: 1, whole: true
+fail "header temporary escape c for ret q", "73:12: cannot return a view of `mk(v)`, which belongs to this function", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -4266,7 +4267,7 @@ fail "header temporary escape c for ret q", "73:13: cannot return a view of `mk(
     t
 
   called fun probe(v: Int, z: ?Pair) -> ?Pair
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       if x.n == v + 1
         return ?x
     z
@@ -4278,7 +4279,7 @@ fail "header temporary escape c for ret q", "73:13: cannot return a view of `mk(
     _ = c
     print(k.l.a, k.l.h)
 
-fail "header temporary escape c for retf q", "73:13: cannot return a view of `mk(v)`, which belongs to this function", errors: 1, whole: true
+fail "header temporary escape c for retf q", "73:12: cannot return a view of `mk(v)`, which belongs to this function", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -4351,7 +4352,7 @@ fail "header temporary escape c for retf q", "73:13: cannot return a view of `mk
     t
 
   called fun probe(v: Int, z: ?Pair) -> ?Large
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       if x.n == v + 1
         return ?x.l
     ?z.l
@@ -4436,7 +4437,7 @@ fail "header temporary escape c for store q", "75:7: cannot store a view of `mk(
     t
 
   called sub probe(v: Int, h: !Holder)
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       if x.n == v + 1
         h.held = ?x
 
@@ -4538,7 +4539,7 @@ fail "header temporary escape g for brk b", "75:14: a view of the temporary `mkb
     k = probe(?p5, ?zz)
     print(k.l.a, k.l.h)
 
-fail "header temporary escape g for brk q", "75:15: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end", errors: 1, whole: true
+fail "header temporary escape g for brk q", "75:14: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -4613,7 +4614,7 @@ fail "header temporary escape g for brk q", "75:15: a view of the temporary `mkb
   called fun probe[T: Copy](v: ?T, z: ?T) -> T
     r = $o: loop
       i = 0
-      for x in ?mkb(v).arr
+      for x in mkb(v).arr
         if i == 1
           break $o ?x
         i += 1
@@ -4790,7 +4791,7 @@ fail "header temporary escape g for keep q", "76:13: cannot let this call store 
 
   called sub probe[T: Copy](v: ?T, h: !GH[T]) keeps v
     i = 0
-    for x in ?mkb(v).arr
+    for x in mkb(v).arr
       if i == 1
         keepg(!h, ?x)
       i += 1
@@ -4893,7 +4894,7 @@ fail "header temporary escape g for kept b", "75:12: a view of the temporary `mk
     k = probe(?p5, ?zz)
     print(k.l.a, k.l.h)
 
-fail "header temporary escape g for kept q", "75:13: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t1 = mkb(v)`, then `for x in ?t1.arr`", errors: 1, whole: true
+fail "header temporary escape g for kept q", "75:12: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t1 = mkb(v)`, then `for x in ?t1.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -4968,7 +4969,7 @@ fail "header temporary escape g for kept q", "75:13: a view of the temporary `mk
   called fun probe[T: Copy](v: ?T, z: ?T) -> T
     r = z
     i = 0
-    for x in ?mkb(v).arr
+    for x in mkb(v).arr
       if i == 1
         r = ?x
       i += 1
@@ -5143,7 +5144,7 @@ fail "header temporary escape g for push q", "76:7: cannot let this call store a
 
   called sub probe[T: Copy](v: ?T, out: !List[?T]) keeps v
     i = 0
-    for x in ?mkb(v).arr
+    for x in mkb(v).arr
       if i == 1
         !out.push(?x)
       i += 1
@@ -5244,7 +5245,7 @@ fail "header temporary escape g for ret b", "74:12: cannot return a view of `mkb
     _ = c
     print(k.l.a, k.l.h)
 
-fail "header temporary escape g for ret q", "74:13: cannot return a view of `mkb(v)`, which belongs to this function", errors: 1, whole: true
+fail "header temporary escape g for ret q", "74:12: cannot return a view of `mkb(v)`, which belongs to this function", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -5318,7 +5319,7 @@ fail "header temporary escape g for ret q", "74:13: cannot return a view of `mkb
 
   called fun probe[T: Copy](v: ?T, z: ?T) -> ?T
     i = 0
-    for x in ?mkb(v).arr
+    for x in mkb(v).arr
       if i == 1
         return ?x
       i += 1
@@ -5494,7 +5495,7 @@ fail "header temporary escape g for store q", "76:7: cannot store a view of `mkb
 
   called sub probe[T: Copy](v: ?T, h: !GH[T]) keeps v
     i = 0
-    for x in ?mkb(v).arr
+    for x in mkb(v).arr
       if i == 1
         h.held = ?x
       i += 1

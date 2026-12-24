@@ -42,7 +42,7 @@ pub fn misplacedArgs(ctx: *SemContext, args: []const TypeId, report: ?u32) Error
         const shown = try sema.formatType(ctx, arg);
         switch (why) {
             .cell => try ctx.err(site, sema.cell_misplaced, .{ shown, shown }),
-            .write_view => try ctx.err(site, sema.write_view_misplaced, .{shown}),
+            .write_view => try sema.reportWriteView(ctx, .{ .start = site, .end = site }, arg),
             .unsized => try ctx.err(site, sema.object_unsized_arg, .{shown}),
             .frozen => try ctx.err(site, sema.frozen_misplaced_arg, .{ shown, shown }),
             .actor => try ctx.err(site, sema.actor_misplaced, .{shown}),
@@ -147,6 +147,8 @@ fn checkTypeInstance(ctx: *SemContext, reqs: *Requirements, ty: TypeId, params: 
     if (try misplacedArgs(ctx, pn.args, site)) return;
     const of: sema.InstanceRoot = .{ .type = ty };
     if (!try sema.checkBounds(ctx, params, pn.args, site, of)) return;
+    // Nor does it store a write view through an associated type in its fields.
+    if (!sema.containsPoison(ctx, ty) and sema.nestsWriteView(ctx, ty)) return sema.reportWriteView(ctx, .{ .start = site, .end = site }, ty);
     if (!try checkRequirements(ctx, reqs, params, pn.args, null, site, of)) return;
     if (!try checkMethodCalls(ctx, .{ .params = params, .args = pn.args }, params, site, of)) return;
     try checkInstanceSizes(ctx, params, pn.args, site, of);
@@ -427,6 +429,7 @@ pub fn checkInstanceSizes(ctx: *SemContext, params: []const SymbolRef, args: []c
     try ctx.genericEntries(.arrays, params, &entries);
     for (entries.items) |e| {
         const g = e.home.generic_arrays.items[e.index];
+        if (!try sema.meetsBounds(ctx, g.bounds, args)) continue;
         const ty = try sema.substituteType(ctx, g.ty, subst);
         if (sema.containsTypeVar(ctx, ty) or sema.containsPoison(ctx, ty)) continue;
         const bytes = (try sema.arrayOversized(ctx, ty)) orelse continue;
@@ -470,6 +473,7 @@ pub fn checkInstanceFrames(ctx: *SemContext, params: []const SymbolRef, args: []
     try ctx.genericEntries(.frames, own, &entries);
     frames: for (entries.items) |e| {
         const fr = e.home.generic_frames.items[e.index];
+        if (!try sema.meetsBounds(ctx, fr.bounds, args)) continue;
         const fr_module = e.module(ctx, fr.module_id);
         buf.clearRetainingCapacity();
         for (fr.tys) |ty| {
@@ -719,6 +723,7 @@ pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []
                 .not_error => try ctx.err(at, "`{s}` cannot use `{s} = {s}`: a return type `{s}!` would make a failure and a success both `{s}` values", .{ inst, pname, aname, pname, aname }),
                 .error_set => try ctx.err(at, "`{s}` cannot use `{s} = {s}`: `{s}` names an error set, and `{s}` is not one", .{ inst, pname, aname, pname, aname }),
                 .not_function => try ctx.err(at, cannot ++ "makes a handle `{s}{s}` of a `{s}`, and `{s}` is a function type: `*{s}` is an owned closure, not a handle of a function. Hold the owned closure itself in a `{s}`: `{s} = *{s}`", .{ inst, pname, aname, req.op[1..2], pname, pname, aname, aname, pname, pname, aname }),
+                .no_write_view => try ctx.err(at, cannot ++ "makes a handle `{s}` of a value that holds a `{s}`, and a write view is never stored inside a value; hold the `{s}` itself, and take the `{s}` from it where it is used", .{ inst, pname, aname, req.op[1..2], pname, pname[0 .. std.mem.findScalarLast(u8, pname, '.') orelse pname.len], pname }),
                 .named => {
                     const held = sema.unnameable(ctx, arg).?;
                     const what = if (held == arg) "is one" else try ctx.arena.allocator().print("holds `{s}`", .{try sema.formatType(ctx, held)});
@@ -748,6 +753,7 @@ pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []
                 .bytes, .fits, .float, .wide_float, .shift, .whole_division => try ctx.noteIn(req.module_id, req.pos, "`{s}` used here", .{req.op}),
                 .not_error => try ctx.noteIn(req.module_id, req.pos, "`{s}!` returned here", .{pname}),
                 .error_set => try ctx.noteIn(req.module_id, req.pos, "`!{s}` here", .{pname}),
+                .no_write_view => try ctx.noteIn(req.module_id, req.pos, "the handle is made here", .{}),
                 .not_function => try ctx.noteIn(req.module_id, req.pos, "`{s}{s}` here", .{ req.op[1..2], pname }),
                 .named => try ctx.noteIn(req.module_id, req.pos, "`$name` here", .{}),
                 .printable => try ctx.noteIn(req.module_id, req.pos, "written here", .{}),
@@ -1015,7 +1021,7 @@ pub fn apiOf(req: Requirement) ?sema.Api {
         .clones => .Clone,
         .printable => .Print,
         .meets => |api| api,
-        .float, .fits, .wide_float, .shift, .array_len, .matched_len, .lane_count, .slot_count, .sized, .not_error, .error_set, .not_function, .named, .frozen, .no_task, .task, .extreme => null,
+        .float, .fits, .wide_float, .shift, .array_len, .matched_len, .lane_count, .slot_count, .sized, .not_error, .error_set, .not_function, .no_write_view, .named, .frozen, .no_task, .task, .extreme => null,
     };
 }
 
@@ -1097,7 +1103,7 @@ pub fn checkStatedForwards(ctx: *SemContext) Error!void {
         };
         if (sema.boundApis(ctx, sym).contains(api)) continue;
         if ((try reported.getOrPut(ctx.allocator, .{ g.param, api })).found_existing) continue;
-        try reportUnbounded(ctx, g.pos, g.param, api, what);
+        try reportUnbounded(ctx, g.pos, g.param, api, what, false);
     }
 }
 
@@ -1138,7 +1144,7 @@ pub fn checkBoundedBodies(ctx: *SemContext) Error!void {
         // Where `$plain(T)` has held, a `T` copies and holds no loan.
         if (sema.plainApis().contains(api) and sema.narrowedAt(ctx, 0, r.pos, r.param)) continue;
         if (try sema.reportStated(ctx, r.pos, r.param, api, r.op)) continue;
-        try reportUnbounded(ctx, r.pos, r.param, api, try a.print("{s}", .{r.req.describe()}));
+        try reportUnbounded(ctx, r.pos, r.param, api, try a.print("{s}", .{r.req.describe()}), r.req == .copies or r.req == .clones);
     }
 }
 
@@ -1243,12 +1249,12 @@ fn orderArg(ctx: *SemContext, param: SymbolId, arg: TypeId, seen: *std.AutoHashM
 
 /// A body at `pos` does with a `T` (`param`, which every generic
 /// declaration's is checked by its bounds) what `api` gives (`what`), and its bounds do
-/// not name it.
-pub fn reportUnbounded(ctx: *SemContext, pos: u32, param: SymbolId, api: sema.Api, what: []const u8) Error!void {
+/// not name it. `moves`: it copies or clones the value there, which a move
+/// may do instead.
+pub fn reportUnbounded(ctx: *SemContext, pos: u32, param: SymbolId, api: sema.Api, what: []const u8, moves: bool) Error!void {
     if (try sema.reportStated(ctx, pos, param, api, "")) return;
     const a = ctx.arena.allocator();
-    const sym = ctx.symbols.items[param];
-    try ctx.err(pos, "{s}", .{try sema.unboundedMessage(ctx, a, sym, api, what)});
+    try ctx.err(pos, "{s}", .{try sema.unboundedMessage(ctx, a, param, api, what, if (moves) pos else null)});
 }
 
 /// The APIs this module's types name on their headers. A type that
@@ -1321,7 +1327,9 @@ pub fn checkApiMethod(ctx: *SemContext, sym: sema.Symbol, api: sema.Api, m: Fiel
 /// `fun eq(?@, other: ?Self) -> Bool` and the others, on a type whose
 /// header does not name that API: `==`, hashing, ordering, or printing
 /// would quietly pass it by. A method under the name with another
-/// signature is an ordinary method.
+/// signature is an ordinary method. One declared under a bound is no
+/// different: the header then takes the bound too, since the API is the
+/// type's for every argument.
 pub fn checkLookAlikes(ctx: *SemContext, sym: sema.Symbol) Error!void {
     if (sym.flags.error_set) return;
     for ([_]sema.Api{ .Eq, .Hash, .Ord, .Print }) |api| {
@@ -1329,12 +1337,14 @@ pub fn checkLookAlikes(ctx: *SemContext, sym: sema.Symbol) Error!void {
         const name = sema.apiMethodName(api).?;
         for (sym.fields orelse &.{}) |m| {
             if (!m.is_method or m.is_drop_method or !std.mem.eql(u8, m.name, name)) continue;
-            if ((try apiMethodMismatch(ctx, api, m)) != null) continue;
+            if ((try signatureMismatch(ctx, api, m)) != null) continue;
             const a = ctx.arena.allocator();
             const is_enum = for (sym.fields orelse &.{}) |f| {
                 if (f.is_variant) break true;
             } else false;
-            const params: []const u8 = if (sym.kind == .generic_type) try a.print("[{s}]", .{ApiCheck.tparamNames(ctx, sym)}) else "";
+            const names = ApiCheck.tparamNames(ctx, sym);
+            const params: []const u8 = if (sym.kind != .generic_type) "" else try a.print("[{s}]", .{if (m.owner_bounds.len > 0) try headerParams(ctx, sym, m.owner_bounds) else names});
+            const bounded: [2][]const u8 = if (m.owner_bounds.len > 0) .{ ", with the method's bounds", try a.print(", and declare it as `{s}[{s}].{s}`", .{ sym.name, names, m.name }) } else .{ "", "" };
             const uses: []const u8 = switch (api) {
                 .Eq => "`==`",
                 .Hash => "hashing",
@@ -1342,14 +1352,43 @@ pub fn checkLookAlikes(ctx: *SemContext, sym: sema.Symbol) Error!void {
                 .Print => "`print`",
                 else => unreachable,
             };
-            try ctx.err(m.decl_pos, "`{s}.{s}` has the signature `{s}` fixes, but `{s}` does not name `{s}`, so {s} does not use it: name it on the header, `{s} {s}{s}: {s}`, or rename the method", .{ sym.name, m.name, @tagName(api), sym.name, @tagName(api), uses, if (is_enum) "enum" else "obj", sym.name, params, try sema.formatBounds(ctx, a, sym, api) });
+            try ctx.err(m.decl_pos, "`{s}.{s}` has the signature `{s}` fixes, but `{s}` does not name `{s}`, so {s} does not use it: name it on the header{s}, `{s} {s}{s}: {s}`{s}, or rename the method", .{ sym.name, m.name, @tagName(api), sym.name, @tagName(api), uses, bounded[0], if (is_enum) "enum" else "obj", sym.name, params, try sema.formatBounds(ctx, a, sym, api), bounded[1] });
         }
     }
 }
 
-/// How method `m` differs from the signature `api` fixes for it, as an
-/// error says it; empty for no function, null for the very signature.
+/// The parameters of generic type `sym` as its header writes them with
+/// `bounds`, a method's, added to its own: `T: Eq + Print, n: Int`.
+fn headerParams(ctx: *SemContext, sym: sema.Symbol, bounds: []const sema.OwnerBound) Error![]const u8 {
+    const a = ctx.arena.allocator();
+    var out: std.ArrayList(u8) = .empty;
+    for (sym.type_params orelse &.{}, 0..) |p, i| {
+        var param = ctx.symbols.items[p];
+        if (param.kind != .generic_param) {
+            try out.print(a, "{s}{s}: {s}", .{ if (i > 0) ", " else "", param.name, try sema.formatType(ctx, param.ty) });
+            continue;
+        }
+        for (bounds) |b| if (b.param == i) {
+            param.user_apis = try std.mem.concat(a, sema.ApiRef, &.{ param.user_apis, b.user_apis });
+            param.apis.setUnion(b.apis);
+        };
+        const written = try sema.formatBounds(ctx, a, param, null);
+        try out.print(a, "{s}{s}{s}{s}", .{ if (i > 0) ", " else "", param.name, if (written.len > 0) ": " else "", written });
+    }
+    return out.items;
+}
+
+/// How method `m` differs from the method by which a header that names
+/// `api` gives it a meaning, as an error says it: its signature, or
+/// bounds of its own; empty for no function, null when it is that method.
 pub fn apiMethodMismatch(ctx: *SemContext, api: sema.Api, m: Field) Error!?[]const u8 {
+    if (try signatureMismatch(ctx, api, m)) |why| return why;
+    return if (m.owner_bounds.len > 0) "is declared under a bound on its type's parameters, which the header does not state" else null;
+}
+
+/// How method `m`'s signature differs from the one `api` fixes for it, as
+/// an error says it; empty for no function, null for the very signature.
+fn signatureMismatch(ctx: *SemContext, api: sema.Api, m: Field) Error!?[]const u8 {
     const a = ctx.arena.allocator();
     const f = switch (ctx.types.get(m.ty)) {
         .function => |f| f,
@@ -1366,7 +1405,6 @@ pub fn apiMethodMismatch(ctx: *SemContext, api: sema.Api, m: Field) Error!?[]con
             .read => "?@",
         }});
         if (f.ct_params.len > 0) break :blk "takes compile-time parameters";
-        if (m.owner_bounds.len > 0) break :blk "is declared under a bound on its type's parameters, which the header does not state";
         if (f.params.len != 2) break :blk try a.print("takes {d} parameter{s}", .{ f.params.len - 1, if (f.params.len == 2) "" else "s" });
         const p = f.params[1];
         const ok = switch (api) {

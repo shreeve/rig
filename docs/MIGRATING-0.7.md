@@ -160,6 +160,66 @@ C's answers, and an integer literal is a Float there:
 find it: search for `pow(` with literal arguments where an `Int` was
 meant.
 
+## From 0.7.9 to 0.7.10
+
+Run `rig check`: every form in the first table is an error there, and
+the error says what to write. Two changes of the second table give no
+error. "Exact" is a fix `rig check --fixes=json` gives, ready to apply;
+"by hand" is one the error describes.
+
+### What 0.7.10 rejects
+
+| 0.7.9 | 0.7.10 | The error says | Fix |
+|---|---|---|---|
+| `for xs` | `for _ in xs` | `` a `for` names its variable: write `for _ in xs`, or `for x in xs` to use each element `` | exact, `loop.unnamed`; a project: `tools/migrate-bare-for.py --write PATH...` |
+| `for ?xs`, `for <xs`, `for !it` | `for _ in ?xs`, `for _ in <xs`, `for _ in !it` | the same | the same |
+| `for nums()`, `for (0..2).reverse()` | `for _ in nums()`, `for _ in (0..2).reverse()` | `` a `for` names its variable: write `for _ in nums()` `` | the same |
+| `for x in ?two().xs`, where a `?` views a part of a value the header makes and its elements copy | `for x in two().xs` | `` this `?` views a part of `two()`, which the loop's header makes and no name holds: remove the `?` `` | exact, `loop.made_part` |
+| `xs.sum()`, where `add List[T]: Tk` gives `sum` | `List.sum(xs)` for the List's own, which 0.7.9 ran; `Tk.sum(xs)` for the API's | `` `xs.sum()` could be a List's own `sum` or `Tk.sum`, which `Tk` adds; write `List.sum(xs)` or `Tk.sum(xs)` `` | by hand: only you know which was meant |
+| `m.len()` or `!m.take(1)`, where `add Map[K, V]: Tk` gives `len` or `take`; the same for a `Set`, `HashMap` or `HashSet` | `Tk.len(m)`, `Tk.take(!m, 1)`, as 0.7.9; or the Map's own length, `m.len` | `` `m.len()` could be a Map's own `len` or `Tk.len`, which `Tk` adds; write `m.len` or `Tk.len(m)` `` | by hand |
+| `n.abs()`, where `add Int: Tk` gives `abs` | `Int.abs(n)`, as 0.7.9; or `Tk.abs(n)` | `` `n.abs()` could be an Int's own `abs` or `Tk.abs`, which `Tk` adds; write ... `` | by hand |
+| `!it.sum()`, `p.hash()`, where the type's API gives `sum` or `hash` a default | `It.sum(!it)`, `P.hash(p)`, as 0.7.9; or `Tk.sum(it)`, `Tk.hash(p)` | `` `!it.sum()` could be an It's own `sum` or `Tk.sum`, which `Tk` gives; write ... `` | by hand |
+| `p.size()`, where `size` is a field and the API's default gives a method `size` | `Tk.size(p)`, as 0.7.9; or the field, `p.size` | `` `p.size()` could be a P's own `size` or `Tk.size`, which `Tk` gives; write `p.size` or `Tk.size(p)` `` | by hand |
+| `(!it).count()`, where `count` is a field that holds a function | `it.count()` calls the field. 0.7.9 ran the chain: for that, write the loop | `` `(!it).count`: put the sigil on the whole path, not its base `` | by hand |
+| `(!it).filter(\|x\| x > 1)`, where the type has a `next` and its own `filter(!@, n: Int)`: any stage whose arguments the type's own method does not take | rename the type's method, or write the loop. 0.7.9 ran the chain's `filter` | about the argument: `` closure parameter `x` needs a type `` | by hand |
+| an addition's `eq`, `order`, `hash_into`, or `print` with the signature `Eq`, `Ord`, `Hash`, or `Print` fixes | another name: `same` | `` `add List[T]: Tk` declares `eq` with the signature `Eq` fixes, and `==` would pass it by: rename it `` | by hand |
+| the same as an API's default, which a type takes | the type names `Eq` on its header and writes `eq`. `==` then calls it, so what it answers can change | `` `P` takes `Named`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `P`, and name `Eq` on its header `` | by hand |
+| `sub Stack[T: Print].print(?@, out: !Printer)` on an `obj Stack[T]` | `obj Stack[T: Print]: Print` and `sub Stack[T].print(...)`. `print(s)` then calls it, so what it prints changes; or rename the method | `` name it on the header, with the method's bounds, `obj Stack[T: Print]: Print`, and declare it as `Stack[T].print`, or rename the method `` | by hand |
+| `sub drop(!@)` in an object | `drop(!@)`, which then runs when the value is dropped; or another name | `` a method named `drop` that takes only self never runs by itself: a `drop` body is written `drop(!@)`, with no `sub` or `fun` `` | by hand |
+| `sub drop(!@)` in a generic object, an enum, or an API | another name: `close`, and `!r.close()` at its calls | `` ... and a generic object has no `drop` body: name the method something else, such as `close` `` | by hand |
+| `$plain(Tag[V])` in a generic body, where `Tag` holds no `V` in a field and `V` is not plain | `$plain(V)`, which gives the same `false`; or ask where the type is known, `$plain(Tag[String])`, and pass the `Bool` on, which gives the right answer, `true` | `` `$plain(Tag[V])` depends on more than whether `V` is plain, so the generic body that asks it has no answer for `Tag[String]`: ask it where the type is known `` | by hand |
+| `$plain(Q[M])` in a generic body, where the field of `Q` is `x: M.Item`, `M` is not plain, and its `Item` is | `$plain(M.Item)`, which gives the right answer, `true` | the same, about `$plain(Q[M])` | by hand |
+| `first = ?names.head()`, then `!names.clear()`, then `print(first)`, where `add List[T]: First` gives `head` with `from @`; the same for an addition to `Cell`, and for one to a number, `Slot`, `Symbol` or `Static` that gives a write view | use `first` before the change; or change the List after its last use | `` cannot change `names` while a read view of it is still in use `` | by hand: 0.7.9 read freed memory there |
+| `!c.edge()` given back by a function, where `c` is its own and `add Int: Edge` gives `edge` | make the view where the value lives: `c = 7`, then `r = !c.edge()` | `` cannot return a view of `c`, which belongs to this function `` | by hand: the same |
+| `r = ?mm().get(1)` of a Map made there, and any `?` of a call that gives an optional view of a value made there | `t = mm()`, then `r = ?t.get(1)` | `` a view of the temporary `mm()` outlives its statement, which drops it; bind the value to a name first: `t = mm()`, then `r = ?t.get(1)` `` | by hand: the same |
+| `first(?y.s, num(!z))` with `y = ?z`; the same in a comparison, a slice, a method's self, and `print` | the text first, `s = +y.s`, then `first(?s, num(!z))`; or `num(!z)` on a line before, where it may read the change | `` cannot change `z` while a read view of it is still in use `` | by hand |
+| `f(?y.i.s, num(!d.j))` with `y = ?d`, a view of the whole of `d`, though `d.j` is another part | `y = ?d.i`, then `f(?y.s, num(!d.j))`; or `n = num(!d.j)` on a line before `y = ?d` | `` cannot change `d.j` while a read view of `d` is still in use `` | by hand |
+| `two[T](v, set(!z, y))` or `Mi.into(v, set(!z, y))` with `v = ?z`, in a generic body with `T: Copy + Owned`; the same in `v == set(!z, y)` on an array or object of `T`. With `T: Copy` alone 0.7.9 refused them too | a copy in place of the view, `v = +z`; or `c = +v`, then `two(c, set(!z, y))` | `` cannot change `z` while an earlier argument's read of it is still in use ``; in a comparison, `the left operand's read` | by hand |
+| `e` used twice, `take(m, e)`, in `[M: Reads + Writes]`, where both declare an `Item` and `e` has a field `x: M.Item`; the same in `fun Bg[M: Mk].d(?@)` on an `obj Bg[M]` | `<e`, and a value of its own for the first call. No bound on `M.Item` can be written in these two places: with one API it stands on the type's header, `obj Bg[M: Mk, M.Item: Copy]`, or `M.Item: Clone` and `+e` | `` `M.Item` has no bound, so it does not give a copy; where the body owns `e` and is done with it, `<e` moves it ``, and what else can be written there | by hand |
+| `H[X](x: !a.make())`, where `x: M.Item` is a `!String` | the section "A write view an associated type gives is not stored", below | `` `H[X]` would store a write view: its field `x` holds `M.Item`, which is `!String` here `` | by hand |
+| `k: W? = none`, then `s = String("a")`, then `k = W(g: lib.G(t: 1, d: lib.D(v: ?s)))`, where `D` has a `drop` body | `s` before `k` | `` `s` is dropped before `k`, whose `drop` body could still read it through this view `` | by hand |
+
+Only `for` over a range written there keeps its short form: `for 0..8`.
+
+`List.sum(xs)` takes self first, with the sigil the dotted call has:
+`!xs.push(4)` is `List.push(!xs, 4)`.
+
+### What means something else, with no error
+
+| Program | 0.7.9 | 0.7.10 | To keep what it did |
+|---|---|---|---|
+| `(!deck).take(2).sum()`, where `Deck` has a `next` and its own `take` | the chain's `take` | `Deck`'s own `take` | rename `Deck.take`, or write the loop |
+| `x.hash()` in `fun f[X: Tk + Hash]`, where `Tk` declares `hash` | the compiler's `hash` | `Tk.hash` | rename `Tk`'s method |
+
+The first needs a type with a `next` and a method, or a field that holds
+a function, named as a chain's stage or its last word. "An iterator's own
+method is called wherever it stands", below, has the search that lists
+them. The second needs an API that declares a `hash` of its own:
+
+```sh
+grep -rnE --include='*.rig' '^ +fun hash\(' .
+```
+
 ## `x =! e` is `x = e`
 
 0.6's fixed binding is gone; a binding has one spelling, `x = e`, and a
@@ -640,7 +700,7 @@ fun mk() -> Path
 sub main()
   z = Pt(x: 0, y: 0)
   last = ?z
-  for p in ?mk().pts
+  for p in mk().pts
     last = ?p
   print(last.x)
 ```
@@ -655,6 +715,57 @@ name first, `path = mk()`, then `for p in ?path.pts`, or keep a copy,
 `last = +p` of a `last: Pt`. 0.7.5 (and, in a generic body, 0.7.2 on)
 accepted these and kept a pointer into the header's temporary. Nothing in
 std, the docs, examples, bench, or Trig changes.
+
+## A `for` names its variable, or writes `_` (0.7.10)
+
+A `for` with no variable is a loop over a range written there, which
+repeats its body: `for 0..8`, `for a..=b`, `for (0..8)`. Over anything
+else it is an error now, since `for xs` read as a loop whose variable
+was forgotten. Write `_`; the loop means the same:
+
+| 0.7.9 | 0.7.10 | Fix |
+|---|---|---|
+| `for 0..8` | `for 0..8` | no change |
+| `for xs`, `for ?xs`, `for <xs` | `for _ in xs`, `for _ in ?xs`, `for _ in <xs` | exact (`loop.unnamed`) |
+| `for !it` | `for _ in !it` | exact (`loop.unnamed`) |
+| `for (0..8).reverse()` | `for _ in (0..8).reverse()` | exact (`loop.unnamed`) |
+
+`tools/migrate-bare-for.py PATH...` lists the loops to change in `.rig`,
+`.rig.test`, and `.rig.tmpl` files and the `rig` blocks of `.md` files,
+and `--write` changes them; a second run finds nothing. Nothing in std,
+the docs, examples, or bench wrote the form.
+
+## A `?` on a part of a value a loop's header makes (0.7.10)
+
+A loop takes a value its header makes, so a `?` on a part of one did
+nothing where the value copies. It is rejected now, as it was where the
+value owns something. Remove the `?`; the loop means the same:
+
+| 0.7.9 | 0.7.10 | Fix |
+|---|---|---|
+| `for x in ?mk().xs` | `for x in mk().xs` | exact (`loop.made_part`) |
+| `for x in ?[a, b][0]` | `for x in [a, b][0]` | exact (`loop.made_part`) |
+
+To keep a view of an element past the loop, bind the value to a name
+first: `t = mk()`, then `for x in ?t.xs`. A `?` on a place, on a view a
+call returns (`?first(?ls)`), on a method's self (`?t.rows().xs`), or on
+a whole value made there that copies (`?[1, 2]`) needs no change. Nothing
+in std, examples, or bench wrote the form.
+
+## A write view an associated type gives is not stored (0.7.10)
+
+A write view (`!T`) is a parameter, a result, or a local, and never part of a
+value. That now holds for a field whose type is an associated type too, at a
+type that gives write views:
+`` `H[X]` would store a write view: its field `x` holds `M.Item`, which is
+`!String` here ``. Every read of such a field gave one more write view of the
+same value.
+
+| 0.7.9 | 0.7.10 |
+|---|---|
+| `obj H[M: Mk]` with `x: M.Item`, and `h = H[X](x: !a.make())` | hold what gives the item, `m: M`, and call `!h.m.make()` where the item is used; or use it as a local, `y = !a.make()` |
+| `*(!m.make())` in a generic body | the item itself |
+| `[M: Mk, M.Item: Clone]`, used where the `Item` is a `!T` | pass the item on with `<`; a generic that clones is for owners and read views |
 
 ## A generic that names or makes a `Signal[T]` states `T: Copy` (0.7.8)
 
@@ -676,6 +787,33 @@ type used at an owner, `Bag[String]`, where only a method names
 The bound goes on the type, so `Bag[String]` is now rejected. Make that
 method a function beside the type, `fun sig[T: Copy](b: ?Bag[T]) ->
 (*Signal[T])?`, and the type needs no bound.
+
+## A `print`, `eq`, `order`, or `hash_into` under a bound needs its API on the header (0.7.10)
+
+`print(s)`, `==`, `<`, and hashing call a type's own method only where
+its header names the API. A method with the very signature the API fixes,
+declared under a bound on a type whose header does not name it, was
+passed by without a word, and is now an error:
+
+```rig reject
+obj Stack[T]
+  x: T
+
+sub Stack[T: Print].print(?@, out: !Printer)
+  !out.value(@x)
+
+sub main()
+  print(Stack(x: 1))
+```
+
+```error
+name it on the header, with the method's bounds, `obj Stack[T: Print]: Print`, and declare it as `Stack[T].print`, or rename the method
+```
+
+Write what the error gives, and `print(s)` runs the method, so what the
+program prints changes to what the method says. The bound is then the
+whole type's: a `Stack` of a type that cannot be printed is rejected.
+Where the program needs one, rename the method and call it by its name.
 
 ## A view is tracked in generic code, calls, and closures (0.7.9)
 
@@ -719,7 +857,7 @@ The last is refused only at a `T` that can hold a view; with its types
 written out it always was.
 
 **Some safe generic methods are refused,** in `add List[T]: Go` and in an API's
-default. The check is too strict there, and we plan to fix it in 0.7.10. The
+default. The check was too strict there. 0.7.10 accepts them; in 0.7.9 the
 same method on the object itself is accepted.
 
 | Refused in 0.7.9 | Write |
@@ -926,3 +1064,114 @@ takes no optional, and `e == M` also tests that `e` holds an error.
 What a program prints for a std error now shows its field,
 `file.Error.not_found(path: "/etc/x")`; a test's expected output that
 says the bare member is the writer's to change.
+
+## A call that could mean an API's method or its type's own name (0.7.10)
+
+Where `add`, or an API's default, gives a type a method under a name the
+type has already, a chain's word (`sum`, `count`) and a method the
+compiler gives (`abs`, `hash`) included, a call by that name alone ran
+the type's without a word. It is now an error that names both:
+
+```rig reject
+api Tk
+  fun sum(?@) -> Int
+
+add List[T]: Tk
+  fun sum(?@) -> Int
+    1000
+
+sub main()
+  xs = List([1, 2, 3])
+  print(xs.sum())
+```
+
+```error
+`xs.sum()` could be a List's own `sum` or `Tk.sum`, which `Tk` adds; write `List.sum(xs)` or `Tk.sum(xs)`
+```
+
+Such a call mostly ran the type's own before: `List.sum(xs)` still does,
+and `Tk.sum(xs)` calls the API's. In two places it ran the API's: `len`
+and `take` that an addition gives a `Map`, `Set`, `HashMap`, or
+`HashSet`, and an API's default beside a field of its name. To keep
+that, name the API: `Tk.take(!m, 1)`. Self comes first, with the sigil the
+dotted call has: `!xs.push(4)` is `List.push(!xs, 4)`. Where the module
+declares a `Map`, `Set`, or `Table` of its own, which hides Rig's, write
+the call in another module, or rename the type. An addition's `eq`,
+`order`, `hash_into`, or `print` with the signature `Eq`, `Ord`, `Hash`,
+or `Print` fixes is an error too: rename the API's method.
+
+So is a type that takes such a method as an API's default: `==` and
+`print` never called it. Name the built-in API on the type's header and
+write the method there, and `==` calls it:
+
+```rig reject
+api Named
+  fun name(?@) -> Int
+
+  fun eq(?@, other: ?Self) -> Bool
+    @name() == other.name()
+
+obj P: Named
+  id: Int
+  seen: Int
+
+  fun name(?@) -> Int
+    @id
+
+sub main()
+  print(P(id: 1, seen: 0) == P(id: 1, seen: 5))
+```
+
+```error
+`P` takes `Named`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `P`, and name `Eq` on its header
+```
+
+## An iterator's own method is called wherever it stands (0.7.10)
+
+A type with a `next` may declare a method under a chain's word. A call of
+it alone was the type's own, and the same call with more of a chain after
+it was the chain's. Both are the type's own now:
+
+```rig
+obj Deck
+  at: Int
+
+  fun next(!@) -> Int?
+    return none if @at == 5
+    @at += 1
+    @at
+
+  fun take(!@, n: Int) -> List[Int]
+    @at += n
+    List([100, 100])
+
+sub main()
+  deck = Deck(at: 0)
+  print((!deck).take(2).sum())
+```
+
+```output
+200
+```
+
+It printed 3, the sum of the first two items `next` gives. A field that
+holds a function (`map: *fun(Int) -> List[Int]`) is called the same way.
+
+**Where the type's own method takes the same arguments, no error marks
+this change: such a program compiles as before and gives another
+result.** Where it does not, the call is an error about its arguments:
+with an own `filter(!@, n: Int)`, `(!deck).filter(|x| x > 1)` says that
+`x` needs a type. Only a type that has a `next` and a stage's name of its
+own is concerned. These two searches list every declaration of such a
+name, a method and then a field:
+
+```sh
+grep -rnE --include='*.rig' '(fun|sub) ([A-Za-z.]+(\[[^]]*\])?\.)?(map|filter|take|skip|zip|reverse)[[(]' .
+grep -rnE --include='*.rig' '^ +(pub )?(map|filter|take|skip|zip|reverse): .*(fun|sub)\(' .
+```
+
+Of those, take the ones in a type with a `next`, and look at each call of
+the name on a value of that type with more of a chain after it. To walk
+the items by the chain's word there, rename the method, or write the
+loop. In a function over `[I: Iter]` nothing changes: the name is the
+chain's word, as before.

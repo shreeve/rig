@@ -222,6 +222,7 @@ pub fn runDefers(self: *Checker, scope_idx: usize, fails: bool, result: []const 
     defer self.hidden = saved;
     const outer = self.dropped_before;
     defer self.dropped_before = outer;
+    var ended: std.ArrayList(state.Entry) = .empty;
     var i = self.scopes.items[scope_idx].defers.items.len;
     while (i > 0) {
         i -= 1;
@@ -229,10 +230,38 @@ pub fn runDefers(self: *Checker, scope_idx: usize, fails: bool, result: []const 
         if (d.err_only and !fails) continue;
         const dropped: state.DroppedBefore = .{ .from = d.vars, .to = @intCast(self.vars.items.len), .outer = outer };
         self.dropped_before = &dropped;
+        try endYoungerTemps(self, d, &ended);
         const held = self.temps.items.len;
         if (!d.err_only) for (result) |l| if (!l.ext) try live.addTemp(self, l);
         try checkDeferBody(self, d.body, d.r, false);
         self.temps.shrinkRetainingCapacity(@min(held, self.temps.items.len));
+    }
+    for (ended.items) |e| try self.setFlow(e.id, e.flow);
+}
+
+/// The statement temporaries made since `defer` `d` was reached, from var
+/// `d.vars` on, are dropped before it runs (CORE §3), whatever statement
+/// the exit leaves: their slots are declared after it. So they hold
+/// nothing while it is checked. An older one, of a statement the `defer`
+/// is in, is still held. What still views one of them may not be read by
+/// the deferred code (`rules.checkDeferredReach`). Each is added to
+/// `ended` as it was, for `checkDropOrder`, which asks what it views.
+fn endYoungerTemps(self: *Checker, d: state.Deferred, ended: *std.ArrayList(state.Entry)) Error!void {
+    for (self.vars.items[d.vars..], d.vars..) |v, i| {
+        const id: VarId = @intCast(i);
+        if (!v.temp_value or !self.flowLive(id)) continue;
+        // The order of the vars says it is younger; so must the code that
+        // declares its slot, which the `defer` is then no part of.
+        if (self_check) if (lowered.slotScope(self, id)) |code| {
+            const in = notes.span(self, code);
+            const at = notes.startOf(self, d.body);
+            if (at >= in.start and at < in.end) {
+                const lc = diag.lineCol(self.source, v.decl);
+                std.debug.panic("{s}:{d}:{d}: internal error: the temporary `{s}` is ended for deferred code that runs before it is dropped", .{ self.sema.name, lc.line, lc.col, v.name });
+            }
+        };
+        try ended.append(self.arena(), .{ .id = id, .flow = self.flows.items[id] });
+        try self.setFlow(id, .{ .status = .dropped, .at = v.decl });
     }
 }
 
@@ -279,7 +308,12 @@ pub fn checkDropOrder(self: *Checker, start: u32) Error!void {
                 const same = !x.temp_value and scopeOf(self, l.root) == scopeOf(self, @intCast(i));
                 // A local with nothing to drop keeps its storage to its
                 // scope's end; a temporary's slot ends with its drop.
-                if (!glue and same and !try generic.dropFrees(self, x.ty.?)) continue;
+                if (!glue and same and !try generic.dropFrees(self, x.ty.?)) {
+                    // Emit declares both in one Zig block, which
+                    // `Emitter.checkOlderViews` holds it to.
+                    if (h.sym) |older| if (x.sym) |younger| try self.interner.noteOlderView(older, younger);
+                    continue;
+                }
                 if (x.temp_value and h.temp_value) {
                     try notes.reportTempOutlived(self, l, @intCast(i));
                     continue;

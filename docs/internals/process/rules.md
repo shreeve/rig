@@ -324,6 +324,26 @@ answer routine questions as he would; the language's own maxims are in
   offer state-machine tasks or `async` to save memory (2026-11-09);
   compare task memory with Go's, not Tokio's.
 
+**Correctness**
+
+- **"The absence of evidence that an operation is unsafe is never
+  evidence that it is safe"** (2026-12-23).
+- **"A compiler must distinguish what it knows, what it knows to be
+  false, and what it has yet to establish"** (2026-12-23).
+- **"An identifier should carry everything necessary to establish its
+  identity"** (2026-12-23).
+- **"The correctness of a program must never depend on the numbering or
+  declaration order of unrelated types"** (2026-12-23).
+- **"Preserve the distinction between passing existing tests and
+  demonstrating that these specific defects have been corrected"**
+  (2026-12-23).
+- **"Never guess when correctness depends on knowing"** (2026-12-23).
+- **"The compiler may become smarter without requiring the programmer to
+  learn new rules"** (2026-12-23).
+- **"A shared name does not establish a shared identity"** (2026-12-23).
+- **"Combining abstractions should preserve their individual contracts"**
+  (2026-12-23).
+
 **Speed**
 
 - **"Relentless about performance without becoming prisoners of

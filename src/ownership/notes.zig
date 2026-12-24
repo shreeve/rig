@@ -378,8 +378,6 @@ pub fn noteHolderUse(self: *Checker, h: VarId, l: Loan, at: u32, depth: u8) Erro
     // dropped only through a `drop` body; a task's waits for its call.
     const owns = !v.payload_view and !v.loop_view and v.ref == .none;
     if (owns and v.name.len > 0) if (v.ty) |ty| if (generic.dropReads(self, h, ty, true) catch true) {
-        // An exit's defers are checked with its statement's temporaries held.
-        if (v.temp_value and self.in_defer and !inDeferred(self, v.decl)) return note(self, v.decl, "`{s}` is a temporary of the statement that leaves the scope, and its `drop` body could still read the view; bind the value made with it to a name in a statement before, so that it is dropped before the deferred code runs", .{v.name});
         if (v.temp_value) return note(self, v.decl, "`{s}` is a temporary, dropped where its statement ends, and its `drop` body could still read the view", .{v.name});
         if (scopeEnd(self, h)) |e| {
             if (sema.isTaskSet(ctx, ty))
@@ -770,10 +768,37 @@ pub fn bindTailAt(self: *Checker, l: Loan, holder: ?VarId, at: u32, len: u32, te
         const sym = ownName(self, self.vars.items[id]) orelse continue;
         const d = self.sema.symbols.items[sym].decl_pos;
         if (d < blk.start or d >= blk.end) return "";
+        // One declared before the statement whose drop reads the view is
+        // dropped after the name would be, unless the block moves it.
+        if (d < span(self, found.stmt).start and !movedAfter(self, sym, found)) if (self.vars.items[id].ty) |ty| if (try generic.dropReads(self, @intCast(id), ty, true)) return "";
     };
     const made = try boundFirst(self, site.at, l.kind, temp, root.ty);
     const fix = if (made.len > 0) made else try boundFirst(self, l.pos, l.kind, temp, root.ty);
     return std.fmt.allocPrint(self.arena(), "{s}{s}", .{ clause, fix });
+}
+
+/// Whether the statements after `found`'s in its block, up to one that
+/// holds a block, move the name `sym`: `>t`, `eat(<t)`.
+fn movedAfter(self: *const Checker, sym: SymbolId, found: hoist.Found) bool {
+    var after = false;
+    for (found.block.items()) |s| {
+        if (s != .list) continue;
+        if (after) switch (s.kind() orelse return false) {
+            .@"if", .@"while", .@"for", .match, .loop, .labeled, .block => return false,
+            else => if (movesName(self, s, sym)) return true,
+        };
+        if (s.list.id == found.stmt.list.id) after = true;
+    }
+    return false;
+}
+
+/// Whether `node` moves the name `sym` (`<t`).
+fn movesName(self: *const Checker, node: Sexp, sym: SymbolId) bool {
+    if (node != .list) return false;
+    if (node.isKind(.move) and ir.Move.operand(node) == .src and self.sema.symbolOf(ir.Move.operand(node)) == sym) return true;
+    return for (node.items()) |c| {
+        if (movesName(self, c, sym)) break true;
+    } else false;
 }
 
 /// After an error that ends with `tail` (`bindTail`): its binding
@@ -1493,6 +1518,13 @@ pub fn reportMoveLeaf(self: *Checker, leaf: sema.MoveLeaf, top: Sexp, each: ?Mov
     }
 }
 
+/// Whether what ends at `end` is passed on there: `v?`, `v!`.
+fn passedOn(self: *const Checker, end: usize) bool {
+    const rest = self.source[@min(end, self.source.len)..];
+    return (std.mem.startsWith(u8, rest, "?") and !std.mem.startsWith(u8, rest, "??")) or
+        (std.mem.startsWith(u8, rest, "!") and !std.mem.startsWith(u8, rest, "!="));
+}
+
 /// What a bare use that would copy a moving value names: a binding,
 /// or a field or element, which stays where it is.
 pub const Aliased = enum { name, field, element };
@@ -1510,6 +1542,7 @@ pub fn reportAlias(self: *Checker, pos: u32, what: []const u8, aliased: Aliased,
     const t = ty orelse return;
     const shown = try sema.formatTypeIn(ctx, a, t);
     const is_name = aliased == .name;
+    const unwrapped = is_name and (self.inner_name == .propagated or passedOn(self, pos + @as(u32, @intCast(what.len))));
     var fixes: std.ArrayList([]const u8) = .empty;
     // A name moves; a part moves out only from an optional, which
     // `<` leaves `none`, unless nothing can assign its binding
@@ -1522,7 +1555,7 @@ pub fn reportAlias(self: *Checker, pos: u32, what: []const u8, aliased: Aliased,
     }
     if (is_name) {
         // `<v?` would move what `v?` gives, not `v`.
-        try fixes.append(a, if (self.inner_name == .propagated) try a.print("`(<{s})` to move it", .{what}) else try a.print("`<{s}` to move it", .{what}));
+        try fixes.append(a, if (unwrapped) try a.print("`(<{s})` to move it", .{what}) else try a.print("`<{s}` to move it", .{what}));
     } else if (types.typeData(self, t) == .optional) if (part) |p| {
         // `<b.o?`, as `<v?`, would move what `b.o?` gives.
         const end = span(self, p).end;
@@ -1621,7 +1654,7 @@ pub fn ownerCallee(self: *Checker, pos: u32) Error!?struct { name: []const u8, p
     if (!callee.isKind(.member) or rules.namesType(self, callee) or generic.callsFunctionField(self, call, callee)) return null;
     var obj = ir.Member.object(callee);
     if (obj.isKind(.write) or obj.isKind(.read) or obj.isKind(.move)) obj = ir.get(obj, .operand);
-    if (types.builtinName(self, types.exprType(self, obj)) != null) return null;
+    if (ctx.methodOf(call) != .declared and types.builtinName(self, types.exprType(self, obj)) != null) return null;
     return .{ .name = types.text(self, ir.Member.name(callee)) };
 }
 

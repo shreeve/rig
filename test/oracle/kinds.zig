@@ -53,18 +53,15 @@ pub const Info = struct {
 };
 
 pub const Kinds = struct {
-    /// Whether `ty` holds, by value, a type parameter whose bounds do not
-    /// name `Copy`: a copy of it is no instance's question, but rejected.
-    fn holdsUncopied(self: *Kinds, ty: TypeId) !bool {
-        if (!self.generic) return false;
-        var held: std.ArrayList(sema.SymbolId) = .empty;
-        defer held.deinit(self.a);
-        try sema.heldTypeVars(self.ctx, ty, &held, self.a);
-        for (held.items) |sym| {
-            const bounds = sema.implied(self.ctx.symbols.items[sym].apis);
+    /// Whether what `held` found is, or has in it, a type parameter whose
+    /// bounds do not name `Copy`: a copy of it is no instance's question,
+    /// but rejected. Null where what it holds could not be read.
+    fn holdsUncopied(self: *Kinds, held: Held) ?bool {
+        for (held.out.items) |v| {
+            const bounds = v.bounds(self.ctx);
             if (bounds.count() > 0 and !bounds.contains(.Copy)) return true;
         }
-        return false;
+        return if (held.unread == null) false else null;
     }
 
     a: std.mem.Allocator,
@@ -207,6 +204,7 @@ pub const Kinds = struct {
         const ti = ctx.typeInfo(ty);
         var scan: Scan = .{ .a = self.a };
         defer scan.seen.deinit(self.a);
+        defer scan.owning.deinit(self.a);
         try scan.walk(ctx, ty, 0, self.generic);
         // An optional of a bounded type parameter moves or copies as the
         // parameter's bounds say (an `E?` of an `E: Copy` copies): it
@@ -216,6 +214,11 @@ pub const Kinds = struct {
             .optional => |inner| if (boundedVar(ctx, inner)) (try self.of(inner)).kind else null,
             else => null,
         } else null;
+        // Read from the declared fields too: a value the compiler takes
+        // for plain data, but which holds a `T` or an `M.Item`, moves.
+        var held: Held = .{ .a = self.a };
+        if (self.generic and !narrowed and ti.has_type_var) try held.walk(ctx, ty, null);
+        const holds_var = ti.holds_type_var or held.out.items.len > 0;
         const kind: Kind = if (by_bounds) |k| k else switch (ctx.types.get(ty)) {
             .write_view => .write_view,
             .read_view, .slice, .string_view => .read_view,
@@ -223,7 +226,7 @@ pub const Kinds = struct {
             // (Core §1): a declared one, and under the planned rule one
             // holding a Cell. So does an `error`, and a value holding
             // one (Core §2, "A failure moves its error").
-            else => if (ti.glue or ti.unique or ti.any_error or (self.planned and ti.cell) or (self.generic and !narrowed and (ti.holds_type_var or ctx.types.get(ty) == .type_var)))
+            else => if (ti.glue or ti.unique or ti.any_error or (self.planned and ti.cell) or (self.generic and !narrowed and (holds_var or ctx.types.get(ty) == .type_var)))
                 .owning
             else if (ti.views.write)
                 .write_view
@@ -237,14 +240,15 @@ pub const Kinds = struct {
         // read through any view of it carries that view's loans (Core
         // s7; docs/history/records/2026-12/g25-generic-view-param.md).
         const typed_views = self.generic and !narrowed and kind != .plain and try self.reachesViewVar(ty);
+        const uncopied: ?bool = if (kind != .owning or ti.glue or ti.unique or ti.any_error or (self.planned and ti.cell)) true else self.holdsUncopied(held);
         const info: Info = .{
             .kind = kind,
             .holds_views = ti.views.marked or ti.views.string_view or typed_views,
             .holds_pointers = ti.views.marked or typed_views,
             .holds_writes = ti.views.write,
             .drop_reads = scan.drop_body and kind == .owning,
-            .unsupported = if (ti.poison) "a type with an error" else scan.unsupported,
-            .generic_copy = kind == .owning and !(ti.glue or ti.unique or ti.any_error or (self.planned and ti.cell)) and !try self.holdsUncopied(ty),
+            .unsupported = if (ti.poison) "a type with an error" else if (uncopied == null) "a generic type whose fields the oracle does not read" else scan.unsupported,
+            .generic_copy = uncopied == false,
             .holds_task = scan.task,
         };
         return info;
@@ -411,7 +415,7 @@ fn objectFieldsBlock(ctx: *const SemContext, ty: TypeId, sym: sema.SymbolId, sha
 /// in whichever module declares them.
 const Scan = struct {
     a: std.mem.Allocator,
-    seen: std.AutoHashMapUnmanaged(struct { usize, TypeId, bool, bool }, void) = .empty,
+    seen: std.AutoHashMapUnmanaged(struct { usize, TypeId, bool, bool, bool }, void) = .empty,
     unsupported: ?[]const u8 = null,
     drop_body: bool = false,
     /// A task or a set of tasks it holds, not through a view or handle.
@@ -422,15 +426,21 @@ const Scan = struct {
     under_weak: bool = false,
     /// Walking what a read view or a handle reaches, which is only read.
     read_only: bool = false,
+    /// Walking what a view reaches, which dropping the view never drops
+    /// (Core s6): only a drop body its holder's own drop runs uses views.
+    under_view: bool = false,
+    /// The questions `ownsVar` is in the middle of.
+    owning: std.ArrayList(struct { of: sema.SymbolRef, v: sema.SymbolRef }) = .empty,
 
     fn walk(self: *Scan, ctx: *const SemContext, ty: TypeId, depth: u32, in_generic: bool) std.mem.Allocator.Error!void {
-        const gop = try self.seen.getOrPut(self.a, .{ @intFromPtr(ctx), ty, self.under_weak, self.read_only });
+        const gop = try self.seen.getOrPut(self.a, .{ @intFromPtr(ctx), ty, self.under_weak, self.read_only, self.under_view });
         if (gop.found_existing) return;
         switch (ctx.types.get(ty)) {
             .invalid, .unknown => self.mark("a type with an error"),
-            // An API object's hidden value may have a `drop` body; one a
-            // view reaches is only read.
-            .api_object => if (!self.read_only and !self.under_weak) {
+            // An API object's hidden value may have a `drop` body, which
+            // dropping the last handle on it runs too; one a view or a
+            // weak handle reaches is not dropped.
+            .api_object => if (!self.under_weak and !self.under_view) {
                 self.drop_body = true;
             },
             // A handle carries its contents' loans (Core s9), and
@@ -466,20 +476,32 @@ const Scan = struct {
             // or a handle reaches could only be read, which the oracle
             // does not model.
             .write_view => |inner| {
+                const saved = self.under_view;
+                self.under_view = true;
+                defer self.under_view = saved;
                 if (self.read_only) self.mark("a write view seen through a read view or a handle");
                 try self.walk(ctx, inner, depth + 1, in_generic);
             },
             .read_view => |inner| {
                 const saved = self.read_only;
+                const saved_view = self.under_view;
                 self.read_only = true;
+                self.under_view = true;
                 defer self.read_only = saved;
+                defer self.under_view = saved_view;
                 try self.walk(ctx, inner, depth + 1, in_generic);
             },
             .optional, .range => |inner| try self.walk(ctx, inner, depth + 1, in_generic),
             .fallible => |inner| try self.walk(ctx, inner.ok, depth + 1, in_generic),
             // Several results are held together, as an object's fields.
             .results => |parts| for (parts) |part| try self.walk(ctx, part, depth + 1, in_generic),
-            .slice => |s| try self.walk(ctx, s.elem, depth + 1, in_generic),
+            .stand_in => |s| if (s == .unresolved) return self.mark("an associated type that was not found"),
+            .slice => |s| {
+                const saved = self.under_view;
+                self.under_view = true;
+                defer self.under_view = saved;
+                try self.walk(ctx, s.elem, depth + 1, in_generic);
+            },
             .array => |arr| try self.walk(ctx, arr.elem, depth + 1, in_generic),
             .nominal => |in| if (ctx.owns(in)) try self.fields(ctx, in.sym, depth, in_generic) else {
                 const foreign = ctx.foreign_semas.get(in.module_id) orelse return self.mark("an unknown module's type");
@@ -510,11 +532,18 @@ const Scan = struct {
                     self.reached_task = true;
                     if (!self.read_only) self.task = true;
                 }
-                for (pn.args) |arg| try self.walk(ctx, arg, depth + 1, in_generic);
+                // `Views[K]` whose fields hold only `?K`s drops no `K`.
+                const params = sema.paramRefs(ctx, pn.sym);
+                for (pn.args, 0..) |arg, i| {
+                    const saved = self.under_view;
+                    if (i < params.len and !try self.ownsVar(ctx, pn.sym, params[i])) self.under_view = true;
+                    defer self.under_view = saved;
+                    try self.walk(ctx, arg, depth + 1, in_generic);
+                }
                 // A field of an associated type (`it: J.Item`) holds what
                 // that type is at the instance.
-                if (sema.symbolAt(ctx, pn.sym).contents.assoc) for (sema.paramRefs(ctx, pn.sym), 0..) |p, i| {
-                    if (i < pn.args.len) try self.assocOf(ctx, p, pn.args[i], depth, in_generic);
+                if (sema.symbolAt(ctx, pn.sym).contents.assoc) for (params, 0..) |p, i| {
+                    if (i < pn.args.len) try self.assocOf(ctx, pn.sym, p, pn.args[i], depth, in_generic);
                 };
                 if (pn.sym != ctx.builtins.list and pn.sym != ctx.builtins.box) try self.fields(sema.homeOf(ctx, pn.sym), pn.sym.sym, depth, true);
             },
@@ -522,14 +551,65 @@ const Scan = struct {
         }
     }
 
-    /// The associated types of type parameter `p`, and of those, where `p`
-    /// is `base`.
-    fn assocOf(self: *Scan, ctx: *const SemContext, p: sema.SymbolRef, base: TypeId, depth: u32, in_generic: bool) std.mem.Allocator.Error!void {
+    /// Whether a value of generic type `of` may hold a value of its type
+    /// parameter, or associated type, `v` other than through a view or a
+    /// weak handle, so that dropping the one drops the other. Read from
+    /// the declared fields, apart from the compiler's own answer
+    /// (`Contents.dropped`); what this can't tell counts as held.
+    fn ownsVar(self: *Scan, ctx: *const SemContext, of: sema.SymbolRef, v: sema.SymbolRef) std.mem.Allocator.Error!bool {
+        if (of.module_id == sema.builtin_module) return true;
+        // A type inside itself adds nothing its first visit doesn't find.
+        for (self.owning.items) |x| if (x.of == of and x.v == v) return false;
+        try self.owning.append(self.a, .{ .of = of, .v = v });
+        defer _ = self.owning.pop();
+        const home = sema.homeOf(ctx, of);
+        const sym = home.symbols.items[of.sym];
+        if (sema.isAlias(sym)) return true;
+        for (sym.fields orelse return true) |*f| {
+            for (sema.dataFields(f)) |d| if (try self.holdsVar(home, d.ty, v)) return true;
+        }
+        return false;
+    }
+
+    /// Whether a value of type `ty`, written in `ctx`, may hold a `v` so.
+    fn holdsVar(self: *Scan, ctx: *const SemContext, ty: TypeId, v: sema.SymbolRef) std.mem.Allocator.Error!bool {
+        if (!ctx.typeInfo(ty).has_type_var) return false;
+        switch (ctx.types.get(ty)) {
+            .type_var => |sym| return sym == v,
+            .read_view, .write_view, .slice, .weak => return false,
+            .shared, .optional, .range => |inner| return self.holdsVar(ctx, inner, v),
+            .fallible => |inner| return self.holdsVar(ctx, inner.ok, v),
+            .array => |arr| return self.holdsVar(ctx, arr.elem, v),
+            .results => |parts| {
+                for (parts) |part| if (try self.holdsVar(ctx, part, v)) return true;
+                return false;
+            },
+            .parameterized_nominal => |pn| {
+                // `H[M]` may hold an `M.Item` that no argument names.
+                if (sema.symbolAt(ctx, pn.sym).contents.assoc and sema.symbolAt(ctx, v).assoc_of != null) return true;
+                const params = sema.paramRefs(ctx, pn.sym);
+                for (pn.args, 0..) |arg, i| {
+                    if (!try self.holdsVar(ctx, arg, v)) continue;
+                    if (i >= params.len or try self.ownsVar(ctx, pn.sym, params[i])) return true;
+                }
+                return false;
+            },
+            else => return true,
+        }
+    }
+
+    /// The associated types of `of`'s type parameter `p`, and of those,
+    /// where `p` is `base`.
+    fn assocOf(self: *Scan, ctx: *const SemContext, of: sema.SymbolRef, p: sema.SymbolRef, base: TypeId, depth: u32, in_generic: bool) std.mem.Allocator.Error!void {
         const home = sema.homeOf(ctx, p);
         for (home.symbols.items[p.sym].assoc) |x| {
-            const ty = ctx.program_types.assoc_at.get(.{ .assoc = home.ref(x), .base = base }) orelse continue;
+            const ty = ctx.program_types.assoc_at.get(.{ .assoc = home.ref(x), .base = base }) orelse return self.mark("an associated type that was not found");
+            const saved = self.under_view;
+            if (!try self.ownsVar(ctx, of, home.ref(x))) self.under_view = true;
+            defer self.under_view = saved;
             try self.walk(ctx, ty, depth + 1, in_generic);
-            try self.assocOf(ctx, home.ref(x), ty, depth, in_generic);
+            self.under_view = saved;
+            try self.assocOf(ctx, of, home.ref(x), ty, depth, in_generic);
         }
     }
 
@@ -542,13 +622,243 @@ const Scan = struct {
             return self.mark("an imported generic type");
         }
         for (sym.fields orelse &.{}) |*f| {
-            if (f.is_drop_method and !self.under_weak) self.drop_body = true;
+            if (f.is_drop_method and !self.under_weak and !self.under_view) self.drop_body = true;
             for (sema.dataFields(f)) |d| try self.walk(ctx, d.ty, depth + 1, in_generic);
         }
     }
 
     fn mark(self: *Scan, why: []const u8) void {
         if (self.unsupported == null) self.unsupported = why;
+    }
+};
+
+/// The type parameters and associated types a value of a type holds by
+/// value, read from the declared fields and what each instance gives
+/// their parameters, apart from the compiler's own answer
+/// (`heldTypeVars`), which a hole in the compiler would mislead: a
+/// `Q[M]` whose field is an `M.Item` holds the `Item` that API gives
+/// `M`, whatever other API of `M`'s declares an `Item` too.
+pub const Held = struct {
+    a: std.mem.Allocator,
+    out: std.ArrayList(Var) = .empty,
+    /// Why what a value holds could not be read.
+    unread: ?[]const u8 = null,
+    /// The instances being walked, innermost last.
+    open: std.ArrayList(Written) = .empty,
+    /// The associated types taken as write views (`storesWrite`).
+    writes: []const Var = &.{},
+    /// The types `storesWrite` has been in that no instance gives a
+    /// parameter of: as many as the program has, so no limit is on them.
+    seen: Seen = .empty,
+    /// Whether it met a type that grows as it nests.
+    endless: bool = false,
+
+    pub const Seen = std.AutoHashMapUnmanaged(struct { ctx: *const SemContext, ty: TypeId }, void);
+
+    /// `root`, a type parameter of the body, or the associated type
+    /// `path` leads to from it: `M.Item` is `Mk`'s `Item` of `M`.
+    pub const Var = struct {
+        root: sema.SymbolRef,
+        path: []const Step = &.{},
+
+        pub fn eql(x: Var, y: Var) bool {
+            if (x.root != y.root or x.path.len != y.path.len) return false;
+            for (x.path, y.path) |p, q| if (!p.api.sameApi(q.api) or !std.mem.eql(u8, p.name, q.name)) return false;
+            return true;
+        }
+
+        /// The bounds the body states of it: none where it names no such
+        /// associated type.
+        pub fn bounds(v: Var, ctx: *const SemContext) sema.Apis {
+            const home = sema.homeOf(ctx, v.root);
+            var at = v.root.sym;
+            for (v.path) |step| {
+                at = for (home.symbols.items[at].assoc) |x| {
+                    const of = home.symbols.items[x].assoc_of orelse continue;
+                    if (of.api.sameApi(step.api) and std.mem.eql(u8, of.name, step.name)) break x;
+                } else return .empty;
+            }
+            return sema.implied(home.symbols.items[at].apis);
+        }
+    };
+    pub const Step = struct { api: sema.AssocApi, name: []const u8 };
+
+    /// What a generic type's parameters stand for: `args`, written in
+    /// `ctx`, whose own parameters `outer` gives; null in the body.
+    const Env = struct { params: []const sema.SymbolRef, args: []const TypeId, ctx: *const SemContext, outer: ?*const Env };
+    const Given = union(enum) { variable: Var, ty: Written };
+    /// A type written in `ctx`, whose type parameters `env` gives.
+    const Written = struct { ctx: *const SemContext, ty: TypeId, env: ?*const Env };
+
+    pub fn walk(self: *Held, ctx: *const SemContext, ty: TypeId, env: ?*const Env) std.mem.Allocator.Error!void {
+        if (self.unread != null) return;
+        switch (ctx.types.get(ty)) {
+            .type_var => |v| switch (try self.given(ctx, v, env) orelse return) {
+                .variable => |x| {
+                    for (self.out.items) |y| if (x.eql(y)) return;
+                    try self.out.append(self.a, x);
+                },
+                .ty => |t| try self.walk(t.ctx, t.ty, t.env),
+            },
+            .optional, .range => |inner| try self.walk(ctx, inner, env),
+            .fallible => |inner| try self.walk(ctx, inner.ok, env),
+            .array => |arr| try self.walk(ctx, arr.elem, env),
+            .results => |parts| for (parts) |part| try self.walk(ctx, part, env),
+            .parameterized_nominal => |pn| {
+                const sym = sema.symbolAt(ctx, pn.sym);
+                if (pn.sym.module_id == sema.builtin_module) {
+                    for (pn.args) |arg| try self.walk(ctx, arg, env);
+                    return;
+                }
+                if (sema.isAlias(sym.*)) return self.mark("an imported generic type");
+                // A type inside itself adds nothing its first visit
+                // doesn't find: the same type once its parameters are
+                // given, not one written the same (`P[P[M]]`, whose
+                // field is an `R[T]`, holds an `R[P[M]]` and an `R[M]`).
+                const here: Written = .{ .ctx = ctx, .ty = ty, .env = env };
+                for (self.open.items) |x| if (try self.same(x, here)) return;
+                if (self.open.items.len > 32) return self.mark("a type nested too deep");
+                try self.open.append(self.a, here);
+                defer _ = self.open.pop();
+                const inside: Env = .{ .params = sema.paramRefs(ctx, pn.sym), .args = pn.args, .ctx = ctx, .outer = env };
+                const home = sema.homeOf(ctx, pn.sym);
+                for (sym.fields orelse return self.mark("a generic type of no known fields")) |*f| {
+                    for (sema.dataFields(f)) |d| try self.walk(home, d.ty, &inside);
+                }
+            },
+            // A view, a handle, or a function holds no value of the type
+            // it leads to.
+            else => {},
+        }
+    }
+
+    /// Whether a value of `ty` stores a write view (Core §5): `inside`
+    /// when it is itself a part of a stored value. A type parameter of
+    /// the body stores none here, but one of `writes`: each instance
+    /// answers for its own.
+    pub fn storesWrite(self: *Held, ctx: *const SemContext, ty: TypeId, given_env: ?*const Env, inside: bool) std.mem.Allocator.Error!bool {
+        if (self.endless) return false;
+        const env = if (ctx.typeInfo(ty).has_type_var) given_env else null;
+        switch (ctx.types.get(ty)) {
+            .write_view => |inner| return inside or try self.storesWrite(ctx, inner, env, false),
+            .read_view => |inner| return self.storesWrite(ctx, inner, env, false),
+            .optional => |inner| return self.storesWrite(ctx, inner, env, inside),
+            .fallible => |f| return self.storesWrite(ctx, f.ok, env, inside),
+            .results => |parts| {
+                for (parts) |part| if (try self.storesWrite(ctx, part, env, inside)) return true;
+                return false;
+            },
+            .shared, .weak, .range => |inner| return self.storesWrite(ctx, inner, env, true),
+            .slice => |x| return self.storesWrite(ctx, x.elem, env, true),
+            .array => |arr| return self.storesWrite(ctx, arr.elem, env, true),
+            .type_var => |v| switch (try self.given(ctx, v, env) orelse {
+                self.mark("an associated type that was not found");
+                return false;
+            }) {
+                .variable => |x| return inside and for (self.writes) |w| {
+                    if (x.eql(w)) break true;
+                } else false,
+                .ty => |t| return self.storesWrite(t.ctx, t.ty, t.env, inside),
+            },
+            inline .nominal, .parameterized_nominal => |n, tag| {
+                const generic = tag == .parameterized_nominal;
+                const r = if (generic) n.sym else n;
+                // Each type once: what it stores its first visit finds.
+                if (env == null) {
+                    if ((try self.seen.getOrPut(self.a, .{ .ctx = ctx, .ty = ty })).found_existing) return false;
+                } else {
+                    const here: Written = .{ .ctx = ctx, .ty = ty, .env = env };
+                    for (self.open.items) |x| if (try self.same(x, here)) return false;
+                    // `A[T]` with an `A[List[T]]` in it has no last type.
+                    var depth: u32 = 0;
+                    var e = env;
+                    while (e) |x| : (e = x.outer) depth += 1;
+                    if (depth > 32) {
+                        self.endless = true;
+                        self.mark("a type nested too deep");
+                        return false;
+                    }
+                    try self.open.append(self.a, here);
+                }
+                if (generic) for (n.args) |arg| if (try self.storesWrite(ctx, arg, env, true)) return true;
+                if (r.module_id == sema.builtin_module) return false;
+                const inner: ?*const Env = if (generic) blk: {
+                    const e = try self.a.create(Env);
+                    e.* = .{ .params = sema.paramRefs(ctx, r), .args = n.args, .ctx = ctx, .outer = env };
+                    break :blk e;
+                } else null;
+                const home = sema.homeOf(ctx, r);
+                for (sema.symbolAt(ctx, r).fields orelse return false) |*f| {
+                    for (sema.dataFields(f)) |d| if (try self.storesWrite(home, d.ty, inner, true)) return true;
+                }
+                return false;
+            },
+            // A function's parameters and result are not parts of it.
+            else => return false,
+        }
+    }
+
+    /// Whether `p` and `q` are one type in the body.
+    fn same(self: *Held, p: Written, q: Written) std.mem.Allocator.Error!bool {
+        const x = try self.resolved(p) orelse return false;
+        const y = try self.resolved(q) orelse return false;
+        if (x == .variable or y == .variable) return x == .variable and y == .variable and x.variable.eql(y.variable);
+        const s = x.ty;
+        const t = y.ty;
+        if (!s.ctx.typeInfo(s.ty).has_type_var or !t.ctx.typeInfo(t.ty).has_type_var) return s.ty == t.ty;
+        const a = s.ctx.types.get(s.ty);
+        const b = t.ctx.types.get(t.ty);
+        if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
+        if (a == .parameterized_nominal and a.parameterized_nominal.sym != b.parameterized_nominal.sym) return false;
+        var i = sema.typeChildren(s.ctx, s.ty);
+        var j = sema.typeChildren(t.ctx, t.ty);
+        while (i.next()) |c| {
+            const d = j.next() orelse return false;
+            if (!try self.same(.{ .ctx = s.ctx, .ty = c, .env = s.env }, .{ .ctx = t.ctx, .ty = d, .env = t.env })) return false;
+        }
+        return j.next() == null;
+    }
+
+    fn resolved(self: *Held, t: Written) std.mem.Allocator.Error!?Given {
+        return switch (t.ctx.types.get(t.ty)) {
+            .type_var => |v| try self.given(t.ctx, v, t.env),
+            else => .{ .ty = t },
+        };
+    }
+
+    /// What `v`, written in `ctx`, stands for in the body.
+    fn given(self: *Held, ctx: *const SemContext, v: sema.SymbolRef, env: ?*const Env) std.mem.Allocator.Error!?Given {
+        if (env) |e| for (e.params, 0..) |p, i| if (p == v and i < e.args.len) return switch (e.ctx.types.get(e.args[i])) {
+            .type_var => |w| try self.given(e.ctx, w, e.outer),
+            else => .{ .ty = .{ .ctx = e.ctx, .ty = e.args[i], .env = e.outer } },
+        };
+        const home = sema.homeOf(ctx, v);
+        const of = home.symbols.items[v.sym].assoc_of orelse {
+            if (env != null) self.mark("a type parameter no instance gives");
+            return if (env != null) null else .{ .variable = .{ .root = v } };
+        };
+        switch (try self.given(ctx, home.ref(of.base), env) orelse return null) {
+            .variable => |base| {
+                const path = try self.a.alloc(Step, base.path.len + 1);
+                @memcpy(path[0..base.path.len], base.path);
+                path[base.path.len] = .{ .api = of.api, .name = of.name };
+                return .{ .variable = .{ .root = base.root, .path = path } };
+            },
+            .ty => |t| {
+                // A type with no type parameter in it gives an item with
+                // none either.
+                if (t.ctx.typeInfo(t.ty).has_type_var) {
+                    self.mark("what a generic type gives an associated type");
+                    return null;
+                }
+                const item = t.ctx.program_types.assoc_at.get(.{ .assoc = v, .base = t.ty }) orelse return null;
+                return .{ .ty = .{ .ctx = t.ctx, .ty = item, .env = null } };
+            },
+        }
+    }
+
+    fn mark(self: *Held, why: []const u8) void {
+        if (self.unread == null) self.unread = why;
     }
 };
 
@@ -730,7 +1040,7 @@ pub const Reach = struct {
     fn anything(n: Node) bool {
         return switch (n.ctx.types.get(n.ty)) {
             .function => !n.held,
-            .callable, .api_object, .invalid, .unknown => true,
+            .callable, .api_object, .invalid, .unknown, .stand_in => true,
             .parameterized_nominal => |pn| pn.sym == n.ctx.builtins.task or pn.sym == n.ctx.builtins.tasks,
             .type_var => |sym| if (n.subst) |s| s.lookup(sym) == null else true,
             else => false,

@@ -591,8 +591,10 @@ pub const ReachKey = struct { holder: TypeId, view: TypeId };
 pub const Held = struct { base: Sexp, id: VarId };
 
 /// The steps of a path (`sema.decisionKeyOf`) that each start from a
-/// value, and the loans those values hold, read by `walkMember`.
-pub const PathReads = struct { steps: []const u64, loans: []const Loan = &.{} };
+/// value, or read through a view, and the loans those values hold, noted
+/// as they are walked (`noteReached`); `outer`, of the walk this one is
+/// part of.
+pub const PathReads = struct { steps: []const u64, loans: []const Loan = &.{}, outer: ?*PathReads = null };
 
 pub const Checker = struct {
     gpa: std.mem.Allocator,
@@ -610,8 +612,9 @@ pub const Checker = struct {
     /// The same context, through which the instance check of a function
     /// value's type (`PlainRequirement.callable`) makes the type at the
     /// instance's arguments, and the module's compile-time body's LIR is
-    /// freed once walked (`lowered.dropConstants`); nothing else is
-    /// written through it.
+    /// freed once walked (`lowered.dropConstants`); and emit is told each
+    /// view of a younger name (`noteOlderView`). Nothing else is written
+    /// through it.
     interner: *sema.SemContext,
     diagnostics: std.ArrayList(Diagnostic) = .empty,
 
@@ -829,6 +832,9 @@ pub const Checker = struct {
     /// The facts a generic body's second walk asks (`again.zig`); null in a
     /// first.
     asks: ?*again.Asks = null,
+    /// The key of an instance asked, or looked for (`again.assertAsked`), in
+    /// a self-checking build.
+    asked_key: sema.InstanceKey = .{},
     /// In a generic body's first walk: whether it met a question the second
     /// answers another way (`again.differs`).
     open: ?*bool = null,
@@ -902,6 +908,7 @@ pub const Checker = struct {
         for (self.scopes.items) |*s| s.defers.deinit(self.gpa);
         self.scopes.deinit(self.gpa);
         self.temps.deinit(self.gpa);
+        self.asked_key.deinit(self.sema.allocator);
         self.reaches.deinit(self.gpa);
         self.arm_binds.deinit(self.gpa);
         self.paths.deinit(self.gpa);
@@ -922,6 +929,7 @@ pub const Checker = struct {
         self.own_plain_reqs = self.plain_reqs.items.len;
         try generic.checkBoundedCopies(self);
         try generic.checkInstantiations(self);
+        if (@import("build_options").self_check) try again.assertAsked(self);
     }
 
     pub fn hasErrors(self: *const Checker) bool {
