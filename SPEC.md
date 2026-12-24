@@ -12033,8 +12033,9 @@ when `T` copies, nothing makes a view of an element, and a field of one is
 not written in place. The elements of a List of handles are taken out
 with `pop`, or by taking the whole List out with `swap`.
 
-**Across tasks.** A Cell of one word, an `Int`, `Bool`, `Float`, or
-plain enum, may go to other tasks ([§18](#18-tasks)), each through a
+**Across tasks.** A Cell of one word, an `Int`, `Bool`, `Float`, or a
+plain enum with no type parameters and no variant written with
+parentheses, may go to other tasks ([§18](#18-tasks)), each through a
 handle of its own (`+c`) or as a read view (`?c`). In a program that makes
 tasks, its handles are counted atomically, and each of its operations is
 one indivisible instruction, sequentially consistent, so a program sees
@@ -16941,7 +16942,7 @@ thread.
 | `?T`, `[]T` | when `T` syncs | when `T` syncs |
 | `!T`, `![]T` | when `T` sends | never |
 | `Task[T]` | when `T` sends | never |
-| `*Cell[T]` of one word: an `Int`, `Bool`, `Float`, or plain enum | yes | yes |
+| `*Cell[T]` of one word: an `Int`, `Bool`, `Float`, or a plain enum with no type parameters and no variant written with parentheses | yes | yes |
 | `*T` of a word-Cell object: it holds a Cell, and every field, as declared, is plain data, a Cell of one word, or another word-Cell object ([Cell](#cell)) | yes | yes |
 | `*Frozen[T]` ([Frozen values](#frozen-values)) | yes | yes |
 | a function value, `fun(A) -> R` or `sub(A)` | yes | yes |
