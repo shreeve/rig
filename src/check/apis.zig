@@ -350,10 +350,9 @@ fn laterDefault(ctx: *SemContext, index: usize, name: []const u8, api: sema.ApiR
     for (ctx.conformances.items, 0..) |o, i| {
         if (i == index or !try sameProvider(ctx, conf.ty, o.ty)) continue;
         const together = o.kind == conf.kind and (conf.kind == .header or o.pos == conf.pos);
-        // One that writes the method itself says nothing of its own, so
-        // it counts where it stands after this one.
-        const writes = findMethod(providerMethods(o, sema.nominalDecl(ctx, o.ty)), name) != null;
-        const order = if (together or writes) .eq else nameOrder(ctx, conf.api, o.api);
+        // One that writes the method itself takes no default for it.
+        if (findMethod(providerMethods(o, sema.nominalDecl(ctx, o.ty)), name) != null) continue;
+        const order = if (together) .eq else nameOrder(ctx, conf.api, o.api);
         if (order == .gt or (order == .eq and i < index)) continue;
         for (try sema.apiClosure(ctx, scratch.allocator(), o.api)) |c| {
             if (c.eql(api)) continue;

@@ -6065,6 +6065,104 @@ fail "apis three defaults given apart, turned", errors: 2, "18:1: `Int` provides
   sub main()
     print(1)
 
+test "apis a default beside an addition that writes its own, as named", "1 3 1 3 1 3"
+  # `Second`'s addition writes `f`, so `First`'s is the one default taken.
+  # Each API runs its own `f`, wherever the additions stand.
+
+  api First
+    fun f(?@) -> Int
+      1
+
+  api Second
+    fun f(?@) -> Int
+      2
+
+  add Int: First
+
+  add Int: Second
+    fun f(?@) -> Int
+      3
+
+  fun one[T: First](x: ?T) -> Int
+    x.f()
+
+  fun two[T: Second](x: ?T) -> Int
+    x.f()
+
+  sub main()
+    n = 0
+    a: ?{First} = ?n
+    b: ?{Second} = ?n
+    print(First.f(n), Second.f(n), one(n), two(n), a.f(), b.f())
+
+test "apis a default beside an addition that writes its own, turned", "1 3 1 3 1 3"
+
+  api First
+    fun f(?@) -> Int
+      1
+
+  api Second
+    fun f(?@) -> Int
+      2
+
+  add Int: Second
+    fun f(?@) -> Int
+      3
+
+  add Int: First
+
+  fun one[T: First](x: ?T) -> Int
+    x.f()
+
+  fun two[T: Second](x: ?T) -> Int
+    x.f()
+
+  sub main()
+    n = 0
+    a: ?{First} = ?n
+    b: ?{Second} = ?n
+    print(First.f(n), Second.f(n), one(n), two(n), a.f(), b.f())
+
+fail "apis a default beside an addition that writes its own, called by neither API, as named", errors: 1, "`n.f()` could call `First.f` or `Second.f`, which both apply to `Int`; name the API: `First.f(n)`"
+
+  api First
+    fun f(?@) -> Int
+      1
+
+  api Second
+    fun f(?@) -> Int
+      2
+
+  add Int: First
+
+  add Int: Second
+    fun f(?@) -> Int
+      3
+
+  sub main()
+    n = 0
+    print(n.f())
+
+fail "apis a default beside an addition that writes its own, called by neither API, turned", errors: 1, "`n.f()` could call `First.f` or `Second.f`, which both apply to `Int`; name the API: `First.f(n)`"
+
+  api First
+    fun f(?@) -> Int
+      1
+
+  api Second
+    fun f(?@) -> Int
+      2
+
+  add Int: Second
+    fun f(?@) -> Int
+      3
+
+  add Int: First
+
+  sub main()
+    n = 0
+    print(n.f())
+
 fail "apis two defaults, the header the other way", errors: 1, "`X` provides `First` and `Second`, which both give `f` a default: declare `f` in `X` to choose"
 
   api First
