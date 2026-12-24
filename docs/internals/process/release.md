@@ -22,6 +22,8 @@ that changes:
 - **`tools/release/proj/changed` and `gone`:** the lines written against the release
   before the last one go, and the head stays. `rule-off` is red for each line that no
   longer applies.
+- **`tools/release/proj/emitted`:** the same, and `emitted.sig` goes with them: `proj` is red
+  for an entry written against another release.
 
 Its body says where the notes are and whether any safe program needs a
 change.
@@ -102,7 +104,8 @@ host.
   judge diffs in `~/cpuq/worktrees/rg-proj-SHA10/out/` still need a reader.
   Any difference from the last release in the verdict or the emitted Zig
   of a program under `examples/` or `bench/` turns `proj` red, an intended
-  one too: there is no list of expected differences.
+  one too, unless the owner has approved that very difference
+  ([Other Zig](#other-zig)).
 - **`wrong`** (`tools/wrong-programs.py`) breaks each program of the
   commit three ways and holds `rig check` against the last release's (the
   tag `--base` names), with `rule-off`'s two self-check builds. A crash,
@@ -148,6 +151,44 @@ host.
   is new. No line can list a program that the last release accepts and
   this one refuses, nor a row now accepted that had an `OWN` error, alone
   or beside others.
+
+### Other Zig
+
+A release may write other Zig than the last one for a program of
+`examples/` or `bench/`, and rightly so. Then `tools/release/proj/emitted`
+names the program, with the reason and the exact lines that differ
+(approved by the owner, 2026-12-24). Five things keep that from hiding a fault:
+
+- **Exact differences.** The last release's Zig with the lines applied must
+  be this release's Zig, byte for byte. A program that is not named, one more changed
+  line, and an entry that no longer fits are red. A changed verdict or exit
+  status can't be named.
+- **An independent review.** `wrote WHO` and `read WHO` stand at the head of the list,
+  and are two. The gate sees only that; the owner's signature covers both lines.
+- **The owner's approval, which no one else can write.** The owner signs the
+  list with a key of their own that has a passphrase, typed by hand in their
+  own terminal:
+
+  ```sh
+  tools/release/proj/emitted.py show tools/release/proj/emitted              # what is signed
+  ssh-keygen -Y sign -n rig-release-emitted -f KEY tools/release/proj/emitted   # writes emitted.sig
+  ```
+
+  The gate checks it against `tools/release/owner.signers` **of the last
+  release** (one line, `owner ` and the public key), so nobody can bring a key along
+  with the list. Without a good signature each named program counts as a
+  difference, and the gate says `NOT APPROVED` and why. A list changed after it
+  was signed needs a new signature. No agent makes that key, uses it, or puts
+  it into an SSH agent. A release whose predecessor has no such file can have no approved
+  list.
+- **It expires by itself.** The list names the commit of the release it was
+  written against. Held against any other, it is red.
+- **It is told.** The gate prints each named program with its whole
+  difference, its row in `tools/release-gates status` names them all, and so does the
+  release page. A changed `owner.signers` is told too.
+
+What the gate can't see is a change of the gate itself: whoever reviews a release reads
+the diff of `tools/release/` since the last one.
 
 ## 3. Merge and tag
 
