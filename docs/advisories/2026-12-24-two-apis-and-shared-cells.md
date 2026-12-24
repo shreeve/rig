@@ -215,8 +215,9 @@ Every release from 0.3.0 through 0.7.10, 17 of them, accepts the programs of
 parts 1 and 2, and both then use freed memory: 0.3.0, 0.4.0, 0.4.1, 0.5.0,
 0.5.1, 0.6.0, and 0.7.0 through 0.7.10. So do the other forms of the first part:
 what the method keeps, whether it takes its value or reads it, whether it runs a
-function once, and a default of the first API that serves the second. The two
-forms where the type of the result differs were run with 0.7.10 only. Each
+function once, a default of the first API that serves the second, and a result of
+another type, which leaked or read freed memory. Before 0.7.4 some of the programs
+need the older spelling of a view, `?@s` for `@s`. Each
 release's compiler was built from its tag, and the program run with `rig run`
 and the sanitizer on Linux (x86-64); 0.7.10 on macOS too. The published binaries
 were not run. Before 0.3.0 Rig had no `api`.
