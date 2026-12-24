@@ -1165,6 +1165,9 @@ deterministically (`sched.deterministic`, SPEC §3 "Tests"):
   finds a method waiting for a slot in its own actor's mailbox. A wait
   on channels alone that nothing can end is reported in deterministic
   runs only: elsewhere an interrupt may still end it.
+  A deterministic run that ends proves nothing of the others: a program
+  whose scope is left with a producer in it passed 20 seeds and stood
+  still in 25 of 26 runs of its own (test/cli/drop_waits.sh).
 
 The same seed makes the same choices, so a run prints the same thing
 every time; the suite runs each concurrency case again under seeds 1 to
