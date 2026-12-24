@@ -182,8 +182,15 @@ though our programs of that form did not crash.
 0.7.11 takes such a Cell for what it is. The program above is accepted: its tasks
 stay on the thread that starts them, as tasks with a `*Cell[String]` do, so
 nothing comes between, and they run on one core. Of 350 generated programs that share
-a Cell, 56 crashed with 0.7.10 and none does now. What must go to another core is
-an error, such as a `*Chan[*Cell[K]]`: [[OPEN C: the messages]].
+a Cell, 56 crashed with 0.7.10 and none does now. Where such
+a Cell would have to go to another core, the program is an error: a channel of them
+given to a task, `take(+ch)&` with a `ch: *Chan[*Cell[K]]`, which crashed with
+0.7.10; a closure `par.map` calls that captures one; and an object that holds one,
+erased to `^{Flip + Sends + Syncs}`. The first of these says: "`+ch` is given to a
+task: `*Chan[*Cell[K]]` holds `*Cell[K]`, a `*` handle to a Cell of more than one
+word, which stays with one task; a Cell of an `Int`, `Bool`, `Float`, or plain enum
+goes to other tasks; `K` is no such enum, since its variant `b()` is written with
+parentheses: declare and make it without them".
 
 ## What to do
 
