@@ -8272,15 +8272,15 @@ pub const Emitter = struct {
     }
 
     /// A constant that wraps, as type parameter `ty`'s: the value its integer
-    /// type gives. No instance has a type that gives none
-    /// (`Requirement.constant`).
+    /// type gives. An instance whose type gives none was refused
+    /// (`Requirement.constant`); one that was not stops the build.
     fn emitEach(self: *Emitter, ty: TypeId, each: facts.IntEach) Error!void {
         try self.writeAsOpen(ty);
         try self.w.writeAll("switch (");
         try self.emitTypeTy(ty);
         try self.w.writeAll(") {");
         for (facts.int_each, each) |info, v| if (v) |x| try self.w.print(" {s}{d} => {d},", .{ if (info.signed) "i" else "u", info.width(), x });
-        try self.w.writeAll(" else => unreachable })");
+        try self.w.writeAll(" else => @compileError(\"internal error: a constant that this type does not hold; please report it\") })");
     }
 
     /// Constant arithmetic `e` computed in float type `ty`. (One with
