@@ -421,7 +421,7 @@ pub fn constructGeneric(self: *Checker, callee: Sexp, gref: SymbolRef, args: []c
         try CallCheck.positionalFieldsError(self, fields, name, pos);
         return CallCheck.skipCall(self, args);
     };
-    const subst = (try inferTypeArgs(self, gref, args, .{ .fields = fields }, pos, CallCheck.expectedResult(self, try sema.genericSelfType(self.ctx, gref)), null)) orelse return CallCheck.skipCall(self, args);
+    const subst = (try inferTypeArgs(self, gref, sema.paramRefs(self.ctx, gref), args, .{ .fields = fields }, pos, CallCheck.expectedResult(self, try sema.genericSelfType(self.ctx, gref)), null)) orelse return CallCheck.skipCall(self, args);
     _ = try ViewCheck.instantiate(self, gref, subst.args, pos);
     const foreign: ?Checker.ForeignFields = if (self.ctx.owns(gref)) null else .{ .ctx = self.ctx.foreign_semas.get(gref.module_id).?, .module_id = gref.module_id };
     return CallCheck.construct(self, gref.sym, args, pos, subst, foreign);
@@ -6258,8 +6258,7 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
             if (generic) {
                 // The type's arguments are given (`Pair[Int, ?String].make`)
                 // or come from the call's arguments.
-                if (nt.args == null and m.own_params.len > 0) f = self.ctx.types.get(try sema.substituteType(self.ctx, m.ty, try sema.methodSubst(self.ctx, m, from, try sema.selfSubst(self.ctx, nt.ref(self.ctx))))).function;
-                const subst = if (nt.args) |given| TypeSubst{ .params = CallCheck.namedParams(self, nt), .args = given } else (try inferTypeArgs(self, nt.ref(self.ctx), args, .{ .params = .{ .params = f.params, .names = m.param_names, .defaults = m.param_defaults } }, pos, CallCheck.expectedResult(self, f.returns), name)) orelse return CallCheck.skipCall(self, args);
+                const subst = if (nt.args) |given| TypeSubst{ .params = CallCheck.namedParams(self, nt), .args = given } else (try inferTypeArgs(self, nt.ref(self.ctx), (try sema.methodSubst(self.ctx, m, from, try sema.selfSubst(self.ctx, nt.ref(self.ctx)))).params, args, .{ .params = .{ .params = f.params, .names = m.param_names, .defaults = m.param_defaults } }, pos, CallCheck.expectedResult(self, f.returns), name)) orelse return CallCheck.skipCall(self, args);
                 if (nt.args == null) try self.ctx.recordType(obj, try ViewCheck.instantiate(self, nt.ref(self.ctx), subst.args, pos));
                 f = self.ctx.types.get(try sema.substituteType(self.ctx, m.ty, try sema.methodSubst(self.ctx, m, from, subst))).function;
                 recv = subst;
@@ -6325,7 +6324,7 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
                 return self.t().invalid_id;
             }
             const self_type = try sema.genericSelfType(self.ctx, nt.ref(self.ctx));
-            subst = (try inferTypeArgs(self, nt.ref(self.ctx), args, .{ .payload = payload }, pos, CallCheck.expectedResult(self, self_type), name)) orelse return CallCheck.skipCall(self, args);
+            subst = (try inferTypeArgs(self, nt.ref(self.ctx), sema.paramRefs(self.ctx, nt.ref(self.ctx)), args, .{ .payload = payload }, pos, CallCheck.expectedResult(self, self_type), name)) orelse return CallCheck.skipCall(self, args);
             ty = try ViewCheck.instantiate(self, nt.ref(self.ctx), subst.args, pos);
         }
         try CallCheck.checkFieldArgs(self, args, payload, .{ .owner = name, .decl_pos = m.decl_pos, .module_id = if (nt.foreign != null and generic) nt.foreign.?.module_id else 0, .pos = pos, .subst = subst, .foreign = nt.foreign, .kind = .variant, .instance = ty });
@@ -6346,13 +6345,15 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
 
 /// The type arguments of generic type `sym_id` that make `args` fit:
 /// each argument's type is matched against the field or parameter it
-/// fills (`inferBindings`). Null, after a diagnostic, when some
-/// parameter is left unbound or the arguments disagree on one.
-pub fn inferTypeArgs(self: *Checker, gref: SymbolRef, args: []const Sexp, from: Checker.InferFrom, pos: u32, result: ?Checker.ResultType, member: ?[]const u8) Error!?TypeSubst {
+/// fills (`inferBindings`), over `params`: the type's own, or those of a
+/// method under bounds that stand for them (`sema.OwnerMethod`), as the
+/// type's may lack what its signature asks of them (`Of[M]`). Null, after a
+/// diagnostic, when some parameter is left unbound or the arguments disagree
+/// on one.
+pub fn inferTypeArgs(self: *Checker, gref: SymbolRef, params: []const SymbolRef, args: []const Sexp, from: Checker.InferFrom, pos: u32, result: ?Checker.ResultType, member: ?[]const u8) Error!?TypeSubst {
     var sym = sema.symbolAt(self.ctx, gref).*;
     // Another module's generic type is named as this module spells it.
     if (!self.ctx.owns(gref)) sym.name = try sema.formatTypeValue(self.ctx, self.ctx.arena.allocator(), .{ .nominal = gref });
-    const params = sema.paramRefs(self.ctx, gref);
     const inf = try CallCheck.inferBindings(self, params, args, from, result);
     if (member) |name| try noteTypeArgsHint(self, gref, name, inf);
     for (params, inf.bound) |p, b| {
@@ -6373,7 +6374,7 @@ pub fn inferTypeArgs(self: *Checker, gref: SymbolRef, args: []const Sexp, from: 
     }
     const bound = try self.ctx.arena.allocator().alloc(TypeId, params.len);
     for (inf.bound, bound) |b, *out| out.* = b.ty;
-    return .{ .params = params, .args = bound };
+    return .{ .params = sema.paramRefs(self.ctx, gref), .args = bound };
 }
 
 /// Where an argument of `Type.member(...)` gives a type parameter

@@ -1260,6 +1260,34 @@ fail "method bounds, an item: the item of an item", "31:3: cannot reassign `s` w
     s = txt()
     _ = ?g
 
+test "method bounds, an item: a type whose fields hold one, of a call that infers its type's arguments", "a"
+  # `M` has no bound of its own, so `Of[M]` stands at the method's alone.
+  api Mk
+    type Item
+
+    fun mk(?@, s: ?String) -> Item from s
+
+  obj Of[N: Mk]
+    h: N.Item
+
+  obj Text: Mk
+    k: Int
+
+    fun mk(?@, s: ?String) -> ?String from s
+      s
+
+  obj Box[M]
+    m: M
+
+  fun Box[M: Mk].of(m: ?M, s: ?String) -> Of[M] from m, s
+    Of[M](h: m.mk(s))
+
+  sub main()
+    t = String("a")
+    m = Text(k: 1)
+    r = Box.of(?m, ?t)
+    print(r.h)
+
 test "method bounds, an item: `$plain` of it is each call's", "2 1 12 11 2 1\n2 1 32 21\n22 21 12 11\n1 2\n12 21\n2 1 42 51\n2 12 2 2 32 21 12\n2 12 42\n2"
   api Mk
     type Item
