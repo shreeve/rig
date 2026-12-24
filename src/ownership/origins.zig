@@ -146,7 +146,7 @@ fn markRunning(self: *Checker, ty: TypeId, part: Sexp, given: Value, loans: []Lo
 /// holds as read loans (`carryAs`). True where none was reported.
 pub fn checkRunning(self: *Checker, v: Value, pos: u32) Error!bool {
     for (v.loans) |l| if (l.running) {
-        try notes.err(self, pos, "this gives away a task that holds a write view of `{s}` while it runs, and such a task is only waited for or canceled where it is bound: `>t`", .{self.vars.items[l.root].name});
+        try notes.err(self, pos, "this gives away a task that holds a write view of `{s}` while it runs, and such a task is only waited for, canceled, or thrown away where it is bound: `>t`", .{self.vars.items[l.root].name});
         return false;
     };
     return true;

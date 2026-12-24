@@ -562,3 +562,216 @@ test "drop of a producer that cannot fail, its channel emptied", seeds: 20, '''
     >p
 
   f() catch |e| print("f gave", e)
+
+test "drop by hand stops a task that writes, in the middle", seeds: 20, '''
+  writer ends
+  true true
+  true
+'''
+  # `<t` cancels the writer and waits for its end, and the list is free then:
+  # the writer's strings are whole, and none comes after it.
+  use std.time
+
+  sub fill(xs: !List[String])!
+    defer print("writer ends")
+    for _ in 0..1000
+      !xs.push(String("a text that is on the heap"))
+      time.sleep(ms: 1)!
+
+  sub main()!
+    xs: List[String] = List()
+    t = fill(!xs)&
+    time.sleep(ms: 20)!
+    <t
+    n = xs.len
+    print(n > 1, n < 1000)
+    !xs.push(String("mine"))
+    time.sleep(ms: 20)!
+    print(xs.len == n + 1 and xs[0] == "a text that is on the heap" and xs[n] == "mine")
+
+test "drop by hand of a task that writes, not started yet", seeds: 20, '''
+  true
+  [7]
+'''
+  # It runs all the same, up to its first waiting point.
+  use std.time
+
+  sub fill(xs: !List[Int])!
+    for i in 0..1000
+      !xs.push(i)
+      time.sleep(ms: 1)!
+
+  xs: List[Int] = List()
+  t = fill(!xs)&
+  <t
+  print(xs.len <= 1)
+  !xs.clear()
+  !xs.push(7)
+  print(xs)
+
+test "drop by hand of a task that writes, done already", seeds: 20, "[0, 1, 2, 3]"
+  use std.time
+
+  sub fill(xs: !List[Int])!
+    for i in 0..3
+      !xs.push(i)
+      time.sleep(ms: 1)!
+
+  sub main()!
+    xs: List[Int] = List()
+    t = fill(!xs)&
+    time.sleep(ms: 500)!
+    <t
+    !xs.push(3)
+    print(xs)
+
+test "drop by hand of a task that writes and cannot fail", seeds: 20, '''
+  5000
+  12 2
+  3
+'''
+  # Nothing cancels its work: `<t` waits until it is done. A method that
+  # writes its self is such a task too, and one that gives a value.
+  obj Box
+    n: Int
+
+    sub bump(!@, by: Int)
+      @n += by
+
+  sub put(xs: !List[Int])
+    for i in 0..5000
+      !xs.push(i)
+
+  fun more(xs: !List[Int]) -> Int
+    !xs.push(2)
+    xs.len
+
+  xs: List[Int] = List()
+  t = put(!xs)&
+  <t
+  print(xs.len)
+  b = Box(n: 10)
+  u = !b.bump(2)&
+  <u
+  ys: List[Int] = List()
+  !ys.push(1)
+  !ys.push(1)
+  v = more(!ys)&
+  <v
+  print(b.n, ys[2])
+  !b.bump(1)
+  print(ys.len)
+
+test "drop by hand of a task that writes, on one branch and in a loop", seeds: 20, '''
+  stopped true
+  waited 30
+  0 true
+  1 true
+  2 true
+  again 30
+'''
+  # Each path ends the task in its own way, and after both the list is free.
+  use std.time
+
+  sub fill(xs: !List[Int])!
+    for i in 0..30
+      !xs.push(i)
+      time.sleep(ms: 1)!
+
+  fun f(stop: Bool) -> Int!
+    xs: List[Int] = List()
+    t = fill(!xs)&
+    time.sleep(ms: 5)!
+    if stop
+      <t
+      return xs.len
+    >t!
+    xs.len
+
+  sub main()!
+    print("stopped", f(true)! < 30)
+    print("waited", f(false)!)
+    xs: List[Int] = List()
+    for i in 0..3
+      t = fill(!xs)&
+      time.sleep(ms: 5)!
+      <t
+      print(i, xs.len < 30)
+      !xs.clear()
+    t = fill(!xs)&
+    <t
+    !xs.clear()
+    t = fill(!xs)&
+    >t!
+    print("again", xs.len)
+
+test "drop by hand of a task that writes, bound in a deferred block", seeds: 20, '''
+  body true
+  writer ends
+  deferred true
+  body false
+  writer ends
+  deferred true
+  writer ends
+  failed true
+  f gave Bad.no
+'''
+  # The block runs as the function leaves, starts a writer of its own, ends
+  # it, and has the list back: a `defer`, and an `errdefer` on a failure.
+  use std.time
+
+  error Bad
+    no
+
+  sub fill(xs: !List[String])!
+    defer print("writer ends")
+    for _ in 0..1000
+      !xs.push(String("a text that is on the heap"))
+      time.sleep(ms: 1)!
+
+  sub f(fails: Bool)!
+    xs: List[String] = List()
+    errdefer
+      u = fill(!xs)&
+      time.sleep(ms: 10) catch pass_by()
+      <u
+      !xs.push(String("mine"))
+      print("failed", xs[xs.len - 1] == "mine")
+    defer
+      t = fill(!xs)&
+      time.sleep(ms: 10) catch pass_by()
+      <t
+      !xs.push(String("mine"))
+      print("deferred", xs[0] == "a text that is on the heap" and xs[xs.len - 1] == "mine")
+    print("body", not fails)
+    if fails
+      return Bad.no
+
+  sub pass_by()
+    print("canceled")
+
+  f(false)!
+  f(true) catch |e| print("f gave", e)
+
+test "drop by hand of a task that writes, and what it wrote moves out", seeds: 20, "true"
+  # The value the task wrote leaves the function, and the caller frees it.
+  use std.time
+
+  sub fill(xs: !List[String])!
+    for _ in 0..1000
+      !xs.push(String("a text that is on the heap"))
+      time.sleep(ms: 1)!
+
+  fun some() -> List[String]
+    xs: List[String] = List()
+    t = fill(!xs)&
+    time.sleep(ms: 10) catch pass_by()
+    <t
+    xs
+
+  sub pass_by()
+    print("canceled")
+
+  ys = some()
+  !ys.push(String("mine"))
+  print(ys[ys.len - 1] == "mine")

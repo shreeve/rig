@@ -30,6 +30,7 @@ the `rig` to check with).
 
 ### Added
 
+- **A task that writes can be thrown away.** After `t = fill(!xs)&`, a statement `<t` was refused, "only waited for or canceled where it is bound", though it is what the message for a lost error says to write. Now `<t`, alone on its line where `t` is bound, ends the task as the end of its scope does: one that can fail is canceled, any is waited for, and `xs` is free again after it. The task still goes nowhere else: `u = <t`, `f(<t)`, and `return <t` stay errors, and a deferred body drops only a task it started itself.
 - **A method may bound its type's parameters by any API.** `fun Bag[T: Copy].out(?@) -> T`, declared outside the type's body, was an error for `Copy`, `Clone`, `Owned`, `Sends` and `Syncs`, which only the type could state, and then no `Bag` could hold what lacks them. Now `Bag[String]` is a type like any other, and only a use of `out` on it is refused, where it is made. An error that a type lacks a bound also offers the method's own. An array too large for the stack, or a frame too large, in a method under bounds is now told where the method is used, and no more at every instance of its type.
 
 ### Fixed
