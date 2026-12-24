@@ -1325,26 +1325,30 @@ test "a returned error is the failure where the result could hold it", '''
     else
       print("gave none")
 
-  sub main()
-    show(member(1)!) catch |e| print("failed", e)
-    show(member(2)!) catch |e| print("failed", e)
-    show(plain(1)!) catch |e| print("failed", e)
-    show(caught(0)!) catch |e| print("failed", e)
-    show(named()!) catch |e| print("failed", e)
-    show(member(3)!) catch |e| print("failed", e)
-    show(held()!) catch |e| print("failed", e)
-    show(plain(0)!) catch |e| print("failed", e)
-    show(given(Bad.at(9))!) catch |e| print("failed", e)
-    show(given(Two.a)!) catch |e| print("failed", e)
+  sub run(i: Int)!
+    match i
+      0 => show(member(1)!)
+      1 => show(member(2)!)
+      2 => show(plain(1)!)
+      3 => show(caught(0)!)
+      4 => show(named()!)
+      5 => show(member(3)!)
+      6 => show(held()!)
+      7 => show(plain(0)!)
+      8 => show(given(Bad.at(9))!)
+      _ => show(given(Two.a)!)
 
-fail "an error as a last value where the result could hold it", "10:3: an error value meets `Bad?!` only as the operand of `return`: write `return Bad.no`; to give it as the result, hold it first, `x: Bad? = Bad.no`", "14:3: write `return e`", "17:3: write `return mk()`", "21:5: write `return Two.a`", "26:3: write `return Two.a`", "30:10: write `return Two.a`", "34:5: write `return Two.a`", "38:3: type mismatch: expected `Two?!`, got `?Two`", "41:10: `.a` is an error, which meets `Two?!` only as the failure, named with its set: write `return Two.a`", "44:3: `.no` is an error, which meets `Bad?!` only as the failure, named with its set: write `return Bad.no`", errors: 10
+  sub main()
+    for i in 0..10
+      run(i) catch |e| print("failed", e)
+
+fail "an error as a last value where the result could hold it", "9:3: an error value meets `Bad?!` only as the operand of `return`: write `return Bad.no`; to give it as the result, hold it first, `x: Bad? = Bad.no`", "13:3: write `return e`", "16:3: write `return mk()`", "20:5: write `return Two.a`", "25:3: write `return Two.a`", "29:10: write `return Two.a`", "34:5: write `return Two.a`", "38:10: type mismatch: expected `Two?!`, got `?Two`", "41:10: `.a` is an error, which meets `Two?!` only as the failure, named with its set: write `return Two.a`", "44:3: `.no` is an error, which meets `Bad?!` only as the failure, named with its set: write `return Bad.no`", errors: 10
   error Bad
     no
     at(k: Int)
 
   error Two
     a
-
 
   fun member() -> (Bad?)!
     Bad.no
@@ -1370,8 +1374,10 @@ fail "an error as a last value where the result could hold it", "10:3: an error 
       0 => Two.a
       _ => none
 
-  fun closed() -> fun() -> (Two?)!
-    || Two.a
+  sub closed()
+    f: fun() -> (Two?)! = ||
+      Two.a
+    _ = f() catch none
 
   fun viewed(e: ?Two) -> (Two?)!
     return e
