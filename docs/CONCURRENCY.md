@@ -321,9 +321,9 @@ use std.task
 use std.time
 
 sub numbers(out: *Chan[Int], n: Int)!
+  defer !out.close()
   for i in 1..n + 1
     !out.send(i)!
-  !out.close()
 
 sub main()!
   ch = *Chan[Int](2)

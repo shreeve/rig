@@ -325,14 +325,14 @@ up to `n` values:
 
 ```rig
 sub numbers(out: *Chan[Int], n: Int)!
+  defer !out.close()
   for i in 1..n + 1
     !out.send(i)!
-  !out.close()
 
 sub squares(src: *Chan[Int], out: *Chan[Int])!
+  defer !out.close()
   while !src.recv()! as v
     !out.send(v * v)!
-  !out.close()
 
 sub main()!
   a = *Chan[Int](2)
@@ -341,8 +341,8 @@ sub main()!
   q = squares(+a, +b)&
   while !b.recv()! as v
     print(v)
+  >q!  # before `p`, which may wait for room forever if `q` failed
   >p!
-  >q!
 ```
 
 ```output
