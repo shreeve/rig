@@ -1667,6 +1667,51 @@ fn withArgs(arena: std.mem.Allocator, text: []const u8, names: []const []const u
     return out.items;
 }
 
+test "an associated type is kept only where the same question has the same answer" {
+    var graph = try checkedText(
+        \\api Mk
+        \\  type Item
+        \\
+        \\  fun make(?@) -> Item from @
+        \\
+        \\obj Z: Mk
+        \\  n: Int
+        \\
+        \\  fun make(?@) -> Int
+        \\    @n
+        \\
+        \\sub main()
+        \\  print(1)
+        \\
+    );
+    defer graph.deinit();
+    try std.testing.expect(!graph.hasErrors());
+    const ctx = graph.root().sema;
+    const z = try ctx.intern(.{ .nominal = ctx.ref(ctx.lookup(sema.module_scope, "Z").?) });
+    const api = ctx.ref(ctx.lookup(sema.module_scope, "Mk").?);
+    const asked: sema.AssocAsked = .{ .ty = z, .api = .{ .module_id = api.module_id, .sym = api.sym } };
+    const of: sema.AssocApi = .{ .user = .{ .api = asked.api, .via = asked.api } };
+    try std.testing.expectEqual(@as(?sema.TypeId, ctx.types.int_id), try sema.assocType(ctx, z, of, "Item"));
+    try std.testing.expect(ctx.assoc_found.contains(asked));
+    // As it is while `inferAssoc` works on it: no answer, and none kept.
+    const conf = for (ctx.conformances.items) |*c| {
+        if (c.assoc.len == 1 and std.mem.eql(u8, c.assoc[0].name, "Item")) break c;
+    } else return error.TestUnexpectedResult;
+    const right = conf.*;
+    ctx.assoc_found.clearRetainingCapacity();
+    conf.assoc_state = .computing;
+    conf.assoc = &.{};
+    try std.testing.expectEqual(@as(?sema.TypeId, null), try sema.assocType(ctx, z, of, "Item"));
+    try std.testing.expect(!ctx.assoc_found.contains(asked));
+    conf.* = right;
+    try std.testing.expectEqual(@as(?sema.TypeId, ctx.types.int_id), try sema.assocType(ctx, z, of, "Item"));
+    // One found before what types hold is known is not read once it is.
+    ctx.assoc_found.getPtr(asked).?.* = &.{.{ .name = "Item", .ty = ctx.types.bool_id, .api = of }};
+    try std.testing.expectEqual(@as(?sema.TypeId, ctx.types.bool_id), try sema.assocType(ctx, z, of, "Item"));
+    ctx.assoc_at.contents = false;
+    try std.testing.expectEqual(@as(?sema.TypeId, ctx.types.int_id), try sema.assocType(ctx, z, of, "Item"));
+}
+
 test "a built-in type's method is judged alike however its call is spelled, for every method there is" {
     // `!c.set(v)`, `Cell[E].set(!c, v)`, `A.set(!c, v)` of an alias, and
     // `!@set(v)` in an addition, the one way an API reaches the method,

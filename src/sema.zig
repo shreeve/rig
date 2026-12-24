@@ -2038,6 +2038,8 @@ fn reportStatedBound(ctx: *SemContext, at: u32, param: SymbolId, add: ?StatedBou
     var shown = if (add) |b| try withBound(a, sym, b) else sym;
     if (add) |b| if (b == .api) {
         (try ctx.symbolMut(param)).apis = shown.apis;
+        // A conditional conformance asks the bounds of its parameters.
+        ctx.assoc_found.clearRetainingCapacity();
     };
     const prior = ctx.stated_errors.get(param);
     // The APIs of its own asked for before, which the symbol does not keep.
@@ -14289,7 +14291,9 @@ pub fn assocType(ctx: *SemContext, ty: TypeId, api: AssocApi, name: []const u8) 
 
 /// What an answer of `assocType` depends on beside the type: whether what
 /// types hold is known, before which no bound of a conditional conformance is
-/// asked (`conditionsMet`), and which conformances this module has.
+/// asked (`conditionsMet`), and which conformances this module has. The bounds
+/// themselves change only where an error adds one it found missing
+/// (`reportStatedBound`), which forgets the answers.
 const AssocPhase = struct {
     contents: bool = false,
     conformances: usize = 0,
@@ -14300,8 +14304,8 @@ const AssocPhase = struct {
 };
 
 /// The type and API `assocType` was asked of; no API for `Iter`.
-const AssocAsked = struct { ty: TypeId, api: ApiRef };
-const AssocFound = struct { name: []const u8, ty: TypeId, api: AssocApi };
+pub const AssocAsked = struct { ty: TypeId, api: ApiRef };
+pub const AssocFound = struct { name: []const u8, ty: TypeId, api: AssocApi };
 
 /// `assocType` of a type that is no parameter, from what provides the API.
 fn findAssocType(ctx: *SemContext, ty: TypeId, api: AssocApi, name: []const u8) std.mem.Allocator.Error!?TypeId {
@@ -24225,46 +24229,6 @@ test "a type asked about while its facts are worked out is walked, not read" {
         t.stacked.toggle(ty);
         t.facts_done = done;
     }
-}
-
-test "an associated type is kept only where the same question has the same answer" {
-    var r = try factsRun(
-        \\api Mk
-        \\  type Item
-        \\
-        \\  fun make(?@) -> Item from @
-        \\
-        \\obj Z: Mk
-        \\  n: Int
-        \\
-        \\  fun make(?@) -> Int
-        \\    @n
-        \\
-    );
-    defer r.deinit();
-    const ctx = &r.ctx;
-    const z = try ctx.intern(.{ .nominal = ctx.ref(ctx.lookup(module_scope, "Z").?) });
-    const api: ApiRef = .{ .module_id = ctx.module_id, .sym = ctx.lookup(module_scope, "Mk").? };
-    const of: AssocApi = .{ .user = .{ .api = api, .via = api } };
-    const conf = &ctx.conformances.items[0];
-    try std.testing.expectEqual(@as(usize, 1), ctx.conformances.items.len);
-    try inferAssoc(ctx, 0);
-    const right = conf.*;
-    // As it is while `inferAssoc` works on it: no answer, and none kept.
-    ctx.assoc_found.clearRetainingCapacity();
-    conf.assoc_state = .computing;
-    conf.assoc = &.{};
-    try std.testing.expectEqual(@as(?TypeId, null), try assocType(ctx, z, of, "Item"));
-    try std.testing.expectEqual(@as(u32, 0), ctx.assoc_found.count());
-    conf.* = right;
-    try std.testing.expectEqual(@as(?TypeId, ctx.types.int_id), try assocType(ctx, z, of, "Item"));
-    try std.testing.expectEqual(@as(u32, 1), ctx.assoc_found.count());
-    // One found before what types hold is known is not read once it is.
-    const kept = ctx.assoc_found.getPtr(.{ .ty = z, .api = api }).?;
-    kept.* = &.{.{ .name = "Item", .ty = ctx.types.bool_id, .api = of }};
-    try std.testing.expectEqual(@as(?TypeId, ctx.types.bool_id), try assocType(ctx, z, of, "Item"));
-    ctx.assoc_at.contents = false;
-    try std.testing.expectEqual(@as(?TypeId, ctx.types.int_id), try assocType(ctx, z, of, "Item"));
 }
 
 test "view table: each row makes its view" {
