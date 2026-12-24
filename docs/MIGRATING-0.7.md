@@ -1205,6 +1205,7 @@ panic: integer overflow
 |---|---|---|---|
 | `a * (0.1 if c else 2.5)`, `a` is 3 | `F32` | `0.30000000000000004` | `0.3` |
 | `(1 if c else 2) * (1 if c else 2) - a`, `a` is 4 | `U8` | `-3` | stops: "integer overflow" |
+| `a * (255 +% 1)`, `a` is 300 | `U16` | `76800` | stops: "integer overflow" |
 | `a + (3 if c else 300)` | `U8` | a number, or a stop | refused: `U8` cannot hold `300` |
 | `a + (-1 if c else 2)`, `a + -(1 if c else 2)` | `U8` | a number, or a stop | refused: `U8` cannot hold `-1` |
 
