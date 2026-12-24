@@ -140,6 +140,57 @@ no_method='`Ga.go` asks `$plain(I)` and `Gb.go` does not, and `Gc` builds on bot
 ofs=Gc
 stops apart "16:7: $no_method" "$apart" "$(gives '')" "$only"
 stops apart_asked "16:7: $no_method" "$apart" "$(gives "$ask"$'\n')" "${only/Ga/Gb}"
+# Of two questions it names the first by name, wherever the APIs that
+# declare the types stand.
+mk='api Mk
+  type Key
+
+  fun make(?@) -> Key from @
+'
+mj='api Mj
+  type Item
+
+  fun give(?@) -> Item from @
+'
+two_asked='api Ga
+  fun go[M: Mk + Mj](?@, m: ?M) -> Int
+    _ = $plain(M.Key)
+    _ = $plain(M.Item)
+    1
+
+api Gb
+  fun go[M: Mk + Mj](?@, m: ?M) -> Int
+    2
+
+api Gc: Ga + Gb
+  fun other(?@) -> Int
+
+obj N: Mk + Mj
+  n: Int = 3
+
+  fun make(?@) -> Int
+    @n
+
+  fun give(?@) -> Int
+    @n
+
+obj P: Gc
+  n: Int = 0
+
+  fun go[M: Mk + Mj](?@, m: ?M) -> Int
+    9
+
+  fun other(?@) -> Int
+    1
+
+fun by[X: Ga](x: ?X) -> Int
+  x.go(?N())
+
+sub main()
+  print(by(?P()))'
+first_asked=${no_method/'(I)'/(M.Item)}
+stops two_asked "36:7: $first_asked" "$mk" "$mj" "$two_asked"
+stops two_asked_turned "36:7: $first_asked" "$mj" "$mk" "$two_asked"
 # What it says to write: the same question in both, or the two APIs, where
 # calls go through one.
 same=${apart/$'    2'/$ask$'\n    2'}
