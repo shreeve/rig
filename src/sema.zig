@@ -152,6 +152,24 @@ pub const SimdType = struct { elem: TypeId, len: TypeId };
 /// on them.
 pub const Wide = i256;
 
+/// The integer types, `Int` as an `I64`, and a value for each
+/// (`cteval.constAtEach`).
+pub const int_each = each: {
+    var out: [10]IntInfo = undefined;
+    for (0..5) |i| for ([_]bool{ true, false }, 0..) |signed, k| {
+        out[2 * i + k] = .{ .bits = 8 << i, .signed = signed };
+    };
+    break :each out;
+};
+pub const IntEach = [int_each.len]?Wide;
+
+/// The place of integer type `info` in `int_each`.
+pub fn eachIndex(info: IntInfo) usize {
+    return for (int_each, 0..) |x, i| {
+        if (x.width() == info.width() and x.signed == info.signed) break i;
+    } else unreachable;
+}
+
 pub const CtValue = union(enum) { int: Wide };
 
 /// The largest array length: lengths run from 0 to 2^32 - 1.
@@ -4190,6 +4208,11 @@ pub const Requirement = union(enum) {
     /// A float as wide as `Float`: the body combines the value with a
     /// float literal, or constant float arithmetic, past F32's range.
     wide_float,
+    /// Holds a constant that wraps or stops at the type's limits, whose value
+    /// each integer type gives (`cteval.constAtEach`); null where it is none.
+    constant: *const IntEach,
+    /// Such a constant divides, and is not 0 in the type.
+    divisor: *const IntEach,
     /// An integer wider than this many bits: the body shifts the value
     /// by a constant amount.
     shift: Wide,
@@ -4291,6 +4314,8 @@ pub const Requirement = union(enum) {
             .float => "a float literal",
             .fits => "an integer literal",
             .wide_float => "a float literal past F32's range",
+            .constant => "a constant that wraps",
+            .divisor => "a constant that wraps to 0",
             .shift => "a constant shift",
             .copies => "a value that copies",
             .clones => "a value that clones",
@@ -5241,9 +5266,13 @@ pub const BodyFailure = struct {
     message: []const u8,
     notes: []const Note = &.{},
     /// A task that can fail is dropped without being waited for.
-    lost: bool = false,
+    lost: ?Lost = null,
 
     pub const Note = struct { pos: u32, message: []const u8 };
+
+    /// The name that holds the task, and whether `<name` at the end of its
+    /// scope would throw it away.
+    pub const Lost = struct { name: []const u8, discard: bool };
 };
 
 /// A generic body some instance may break a rule of (`BodyAgain`), by its
@@ -9370,15 +9399,20 @@ fn expand(ctx: *SemContext, work: *std.ArrayList(ExpandItem), reached: ?*Reached
 /// names, which Zig's glue calls. Its body is made at every instance of
 /// its type, not only where a call reaches it.
 pub fn methodCalledUnwritten(ctx: *const SemContext, nominal_sym: SymbolId, pos: u32) bool {
-    if (nominal_sym == symbol_invalid) return false;
+    return unwrittenMethod(ctx, nominal_sym, pos) != null;
+}
+
+/// That method's name (`methodCalledUnwritten`); null for one a call names.
+pub fn unwrittenMethod(ctx: *const SemContext, nominal_sym: SymbolId, pos: u32) ?[]const u8 {
+    if (nominal_sym == symbol_invalid) return null;
     const sym = ctx.symbols.items[nominal_sym];
     for (sym.fields orelse &.{}) |f| {
         if (!f.is_method or f.decl_pos != pos) continue;
-        if (f.is_drop_method) return true;
+        if (f.is_drop_method) return f.name;
         var it = sym.apis.iterator();
-        while (it.next()) |api| if (apiMethodName(api)) |n| if (std.mem.eql(u8, n, f.name)) return true;
+        while (it.next()) |api| if (apiMethodName(api)) |n| if (std.mem.eql(u8, n, f.name)) return f.name;
     }
-    return false;
+    return null;
 }
 
 /// The instances `item` makes of the generic functions its body calls
