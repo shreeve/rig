@@ -5038,9 +5038,13 @@ pub const BodyFailure = struct {
     message: []const u8,
     notes: []const Note = &.{},
     /// A task that can fail is dropped without being waited for.
-    lost: bool = false,
+    lost: ?Lost = null,
 
     pub const Note = struct { pos: u32, message: []const u8 };
+
+    /// The name that holds the task, and whether `<name` at the end of its
+    /// scope would throw it away.
+    pub const Lost = struct { name: []const u8, discard: bool };
 };
 
 /// A generic body some instance may break a rule of (`BodyAgain`), by its
@@ -9161,15 +9165,20 @@ fn expand(ctx: *SemContext, work: *std.ArrayList(ExpandItem), reached: ?*Reached
 /// names, which Zig's glue calls. Its body is made at every instance of
 /// its type, not only where a call reaches it.
 pub fn methodCalledUnwritten(ctx: *const SemContext, nominal_sym: SymbolId, pos: u32) bool {
-    if (nominal_sym == symbol_invalid) return false;
+    return unwrittenMethod(ctx, nominal_sym, pos) != null;
+}
+
+/// That method's name (`methodCalledUnwritten`); null for one a call names.
+pub fn unwrittenMethod(ctx: *const SemContext, nominal_sym: SymbolId, pos: u32) ?[]const u8 {
+    if (nominal_sym == symbol_invalid) return null;
     const sym = ctx.symbols.items[nominal_sym];
     for (sym.fields orelse &.{}) |f| {
         if (!f.is_method or f.decl_pos != pos) continue;
-        if (f.is_drop_method) return true;
+        if (f.is_drop_method) return f.name;
         var it = sym.apis.iterator();
-        while (it.next()) |api| if (apiMethodName(api)) |n| if (std.mem.eql(u8, n, f.name)) return true;
+        while (it.next()) |api| if (apiMethodName(api)) |n| if (std.mem.eql(u8, n, f.name)) return f.name;
     }
-    return false;
+    return null;
 }
 
 /// The instances `item` makes of the generic functions its body calls
