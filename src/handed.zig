@@ -25,9 +25,9 @@
 //! nothing. A method has the types that its API's method has, once the
 //! API's `Self` is the type, a compile-time parameter is the method's own in
 //! its place, and an associated type, at any depth, is what its base gives
-//! it. Where the declarations it needs are not at hand it says so (`doubt`):
-//! a self-checking build stops there, and any other goes on, since Zig's own
-//! check is still to come.
+//! it. Where the declarations it needs are not at hand it says so (`doubt`),
+//! and nothing is built either: Zig's own check, still to come, sees neither
+//! `Sends`, `keeps`, `from`, and `once`, nor two types that are one in Zig.
 //!
 //! It shares no code with the list: `sema.handedFor`, `reachedApis`,
 //! `apiClosure`, `argWitnesses`, `sameBounds`, and `methodLack` are what it
@@ -46,7 +46,7 @@ const Error = std.mem.Allocator.Error;
 
 /// What `wrong` finds, as the text of an internal error. Where it is not
 /// `sure`, the pass could not tell (`Pass.doubt`), which is a fault of the
-/// pass and none of the program's.
+/// compiler and none of the program's. Either stops the build.
 pub const Found = struct { text: []const u8, sure: bool };
 
 /// What is wrong in module `ctx`, checked and accepted; null where every
@@ -79,7 +79,7 @@ const Pass = struct {
     }
 
     fn doubt(p: *Pass, comptime fmt: []const u8, args: anytype) Error!void {
-        if (p.doubted.len == 0) p.doubted = try std.fmt.allocPrint(p.a, "cannot tell " ++ fmt, args);
+        if (p.doubted.len == 0) p.doubted = try std.fmt.allocPrint(p.a, "the compiler cannot tell " ++ fmt, args);
     }
 
     fn module(p: *Pass) Fault!void {
@@ -542,7 +542,7 @@ const Pass = struct {
 
     fn moduleOf(p: *Pass, id: u32) Error!?*const SemContext {
         if (id == p.ctx.module_id) return p.ctx;
-        if (p.ctx.foreign_semas.get(id)) |m| return m;
+        if (!sema.handedFault(.untold)) if (p.ctx.foreign_semas.get(id)) |m| return m;
         try p.doubt("what module {d} declares", .{id});
         return null;
     }

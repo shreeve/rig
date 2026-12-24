@@ -3072,14 +3072,17 @@ is for: what is given against what is taken, and each API's method
 against each method in its place, with the types, the modes, the bounds
 (for a built-in one, `Sends`, nothing is handed on that Zig could miss),
 and the clauses (`from`, `keeps`, `once`) the caller counts on. Where a
-declaration it needs is not at hand it cannot tell, which is a fault of
-its own and stops only a self-checking build (`Found.sure`). And Zig
+declaration it needs is not at hand it cannot tell. That is a fault of
+the compiler's own, and it stops every build too, since Zig sees neither
+the clauses nor two types that are one in Zig; the error says that the
+program is not at fault (`Found.sure`). And Zig
 checks the text: a witness says whose table it is and of which APIs, which the
 generic that takes it compares (`rig.isTable`), and the answer for an
 associated type is of a type of its question's own,
 `rig.PlainOf(.@"Mk.Item")`. None of it costs the running program.
 `RIG_SELF_CHECK_HANDED` makes the list wrong on purpose, to show that the
-second line and the third each stop the build (test/cli/hands_on.sh).
+second line and the third each stop the build, or hides other modules from
+the second, which then cannot tell (test/cli/hands_on.sh).
 
 A call through an API of a program's own (`t.look(?k)` on a bounded
 `T`, `c.look(?k)` on a type that provides it, `Keyed.look(?c, ?k)`)
