@@ -45,8 +45,9 @@ change, so that a program migrates once for each:
   error, a type's name reaches every method Rig gives the type, a `for` names
   its variable, and a `$plain` that a generic body cannot answer is an error
   ([release notes](releases/v0.7.10.md)).
-- **0.7.11, a small safety release: done** (owner, 2026-12-23). Five
-  memory-safety holes closed: a type's method is held against every API that
+- **0.7.11, a small safety release: done** (owner, 2026-12-23). Six
+  memory-safety holes closed: a type parameter never becomes a value or an error
+  ([advisory](advisories/2026-12-24-task-that-can-fail-as-t.md)), a type's method is held against every API that
   declares it, a method with two bounds is called with each bound's own methods
   and answers, and tasks that share a Cell of an error set or of some enums
   run on one core

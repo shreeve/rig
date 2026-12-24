@@ -13578,25 +13578,27 @@ pub fn addedToValues(ctx: *SemContext, ty: TypeId, asked: union(enum) { api: Api
     }
     const a = ctx.arena.allocator();
     const key = (try typeKey(ctx, a, ty)) orelse return null;
-    var homes: std.ArrayList(*const SemContext) = .empty;
-    try homes.append(a, ctx);
-    var it = ctx.foreign_semas.valueIterator();
-    while (it.next()) |home| try homes.append(a, home.*);
-    for (homes.items) |home| for (home.conformances.items) |conf| {
-        const ckey = (try typeKey(home, a, conf.ty)) orelse continue;
-        if (conf.params.len == 0 or !ckey.eql(key)) continue;
-        const gives = all: for (try apiClosure(home, a, conf.api)) |c| switch (asked) {
-            .api => |api| if (c.eql(api)) break :all true,
-            .method => |method| {
-                const sym = apiSymbol(home, c) orelse continue;
-                for (sym.fields orelse &.{}) |f| if (std.mem.eql(u8, f.name, method)) break :all true;
-            },
-        } else false;
-        if (!gives) continue;
-        const added = try formatTypeIn(home, a, conf.ty);
-        const param = home.symbols.items[conf.params[0]].name;
-        return try a.print("`{s}` provides `{s}` only where `{s}` is a value, never a value or an error; for one that can fail, write a function that takes a `{s}[{s}!]`", .{ added, try apiName(home, conf.api), param, symbolAt(ctx, ctx.types.get(ty).parameterized_nominal.sym).name, param });
-    };
+    // This module first, then each other by its id. The table's entry for this
+    // one is its context from before this check, which is freed.
+    for (0..@as(usize, ctx.foreign_semas.count()) + 1) |m| {
+        if (m != 0 and m == ctx.module_id) continue;
+        const home: *const SemContext = if (m == 0) ctx else ctx.foreign_semas.get(@intCast(m)) orelse continue;
+        for (home.conformances.items) |conf| {
+            const ckey = (try typeKey(home, a, conf.ty)) orelse continue;
+            if (conf.params.len == 0 or !ckey.eql(key)) continue;
+            const gives = all: for (try apiClosure(home, a, conf.api)) |c| switch (asked) {
+                .api => |api| if (c.eql(api)) break :all true,
+                .method => |method| {
+                    const sym = apiSymbol(home, c) orelse continue;
+                    for (sym.fields orelse &.{}) |f| if (std.mem.eql(u8, f.name, method)) break :all true;
+                },
+            } else false;
+            if (!gives) continue;
+            const added = try formatTypeIn(home, a, conf.ty);
+            const param = home.symbols.items[conf.params[0]].name;
+            return try a.print("`{s}` provides `{s}` only where `{s}` is a value, never a value or an error; for one that can fail, write a function that takes a `{s}[{s}!]`", .{ added, try apiName(home, conf.api), param, symbolAt(ctx, ctx.types.get(ty).parameterized_nominal.sym).name, param });
+        }
+    }
     return null;
 }
 

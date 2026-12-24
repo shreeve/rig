@@ -1,7 +1,9 @@
 # Safety advisory: calls through an API, and a Cell shared between tasks, in 0.7.10 and earlier
 
 **Who should upgrade:** anyone whose program does one of these four things. We
-know of no other program that is affected.
+know of no other program that these holes affect. 0.7.11 fixes a sixth one, in programs that
+give a task that can fail to a generic function: it has [its own
+advisory](2026-12-24-task-that-can-fail-as-t.md).
 
 - Tasks share a `*Cell` of an enum with a variant written `b()`, of a generic enum
   (`enum G[T]`), or of an error set (`error Bad`), where no variant holds a value:

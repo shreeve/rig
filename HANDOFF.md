@@ -37,7 +37,9 @@ previous agents' private notes: what was decided is in this repository.
   merge of its release commit, on which every release gate ran
   (`tools/release-gates`). `v0.7.10` to `v0.7.5` are the merges of their
   release commits, `v0.7.4` is 9624b1b38, `v0.7.3` is 7a571aa52.
-- **0.7.11 holds** ([CHANGELOG](CHANGELOG.md)): five memory-safety holes closed: two
+- **0.7.11 holds** ([CHANGELOG](CHANGELOG.md)): six memory-safety holes closed: a
+  type parameter that a task that can fail made a `String!`, taken for plain data, in
+  every release ([advisory](docs/advisories/2026-12-24-task-that-can-fail-as-t.md)); two
   where a type's method was held against one of two APIs that declare it, in every
   release since 0.3.0, and a Cell of an error set, a
   generic enum, or an enum with a variant `b()`, shared between tasks; two
@@ -156,7 +158,7 @@ before every item below, with an advisory.
 9. **Check cost:** 0.7.8 checks Trig with 0.32% more instructions, which the
    owner accepted, 0.7.9 with 0.57% more again, 0.7.10 with
    0.39% more and about 0.5% more time, whose cause is open, and 0.7.11 with
-   0.083% more (instructions, at d521db998); find it, and bring the sum back under 0.15% ([slow-rows.md](docs/internals/slow-rows.md), rows 11 to 13).
+   0.087% more (instructions, at 0713b3b72); find it, and bring the sum back under 0.15% ([slow-rows.md](docs/internals/slow-rows.md), rows 11 to 13).
 10. **The release gates and the tag,** then Trig's pin.
 
 The owner's open decisions and their defaults are in his notes
