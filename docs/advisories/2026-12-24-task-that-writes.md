@@ -1,17 +1,15 @@
 # Safety advisory: a task that may write to a value its caller still reads, in 0.7.11 and earlier
 
-**Who should upgrade:** anyone whose program starts a task that can write through a view, `!X`,
-of a value the caller owns, where that task leaves the function that started it: it is returned, alone or as one of several results,
-or put in a field, an enum, a `List`, a `Tasks` set, or an optional. It has to reach the task in one of
-these four ways. We know of no other program that this affects.
+**Who should upgrade:** anyone whose program gives a task something that may hold a write view of a value. Only a plain `!x`, given to a task that the same function binds to a name, was held right. We found four ways:
 
 - The task takes the write view inside an optional, `(!X)?`, or a slice that writes, `(![]T)?`: part 1.
 - A generic function gives a task a value whose type an API leaves open, `M.Item`, and that type is a
   write view: part 2.
-- A function takes a task to fill in, `!Task[T]`, and `keeps` a write view in it: part 3.
-- A call to an actor is given a `(!X)?`, and its task leaves: part 4. A call that is waited for in place ran right.
+- A function takes a task to fill in, `!Task[T]`, and `keeps` a write view in it: part 3. Here the task may be given a plain `!x`.
+- A call to an actor is given a `(!X)?`: part 4.
 
-A task that takes a plain `!X` is right, as is one that is waited for where it was started.
+**What the program does with the task afterwards is no reason to stay.** It does harm where the task is returned, put into a field or an enum, or given to a function that gives it back, also where all
+of that is in one function. If you are in doubt, upgrade.
 
 **Published:** 2026-12-24. **Affects:** every release from 0.3.0 through 0.7.11.
 0.1.0 through 0.2.9 had no tasks.
@@ -21,10 +19,10 @@ that reads memory which a task has freed, or reads a value while a task changes 
 
 ## What is wrong
 
-A task that writes to a value has to stay in the function that owns the value, so that nobody reads
+A task that writes to a value has to stay with the name it is bound to, in the function that owns the value, so that nobody reads
 the value before the task is done. The compiler holds a task to that when it is given a `!X`. It asked
 only whether the argument **is** a write view, not whether it **holds** one. A task that got past the
-question could leave, and the compiler then took it for one that only reads.
+question could go anywhere, and the compiler then took it for one that only reads.
 
 ### 1. The write view is in an optional
 
@@ -63,8 +61,44 @@ memory is freed. The second `print(r)` reads what was freed: with the sanitizer 
 freed memory". **Without the sanitizer nothing is said, in a debug build or with `--release`:** in 0.7.11 both print zero bytes where the
 text began, and end with 0. So do the programs of parts 2 to 4.
 
-The same happens where the task is kept in a field, `H(t: opt(some(!a))&)`, in a `List`, a `Tasks` set, an enum, or an optional, and where it goes
+The same happens where the task is returned in a field, `H(t: opt(some(!a))&)`, in a `List`, a `Tasks` set, an enum, or an optional, and where it goes
 through `task.all`, `task.select`, or another task that waits for it.
+
+**It needs no function that returns the task.** This `main` does the same harm:
+
+```
+use std.time
+
+obj X
+  s: String
+  n: Int
+
+obj H
+  t: Task[Int]
+
+fun some(a: !X) -> (!X)? from a
+  a
+
+fun opt(x: (!X)?) -> Int
+  time.sleep(ms: 5) catch return 0
+  if <x as w
+    !w.s.append("+more text, long enough to grow the buffer")
+    return w.n
+  0
+
+sub main()
+  a = X(s: String("text ", 1, ", long enough for the heap"), n: 1)
+  h = H(t: opt(some(!a))&)
+  r = ?a.s
+  print(r)
+  time.sleep(ms: 60) catch return
+  print(r)
+  t = <h.t
+  print(>t)
+```
+
+So it is with an enum that holds the task, with an object's optional field, and with `t = ident(opt(some(!a))&)`, where `fun ident(t: Task[Int]) -> Task[Int] from t`. In a list, in an optional,
+from an `if` that gives one of two tasks, or under another name in the same function, 0.7.11 refused the read.
 
 ### 2. The write view is an associated type
 
@@ -200,8 +234,15 @@ sub main()
 - the third: the first one's error, for `wr(!p)&`;
 - the fourth: ``a method an actor runs takes no write view: `some(!p)` is a `(!X)?`, which holds one``.
 
-**Also refused, though safe:** a task that only reads, through a write view that a function passed on, and that is put into what the caller gave: `l = rd(ident(!p))&`, with an `l: !Task[Int]` and
-`fun ident(a: !X) -> !X from a`. The compiler goes by what the task is given, not by what it does with it. Give it a read view, `rd(?p)&`. We know of no other safe form that is newly refused.
+**Also refused, though safe.** The compiler goes by what the task is given, not by when you wait for it or what it does. 0.7.11 accepted these, and they ran clean. They are the forms that we
+found by trying the ways to hold such a task one by one; there may be more.
+
+| Refused now | Write instead |
+|---|---|
+| a task that is given a `(!X)?` and is put in a field, a list, or an optional, taken from `x if c else y`, moved, `u = <t`, or given to a call, and is waited for before anyone reads the value | `t = opt(some(!a))&`, then `>t`, in each branch if there are two; where the task has to be held in something, give it the value itself, as below |
+| the same where the task only reads | a parameter `?X`, and `looks(?a)&`. Such a task may be held in anything |
+| any call to an actor that is given a `(!X)?`, also one that is no task or is waited for at once: `!c.grow(some(!a))`. `!c.grow(none)` is still accepted | a method that takes the value and gives it back, `a = !c.grown(<a)`; or, where it only reads, one that takes a `?X`, `!c.size(?a)` |
+| a task that only reads, through a write view that a function passed on, and that is put into what the caller gave: `l = rd(ident(!p))&`, with an `l: !Task[Int]` and `fun ident(a: !X) -> !X from a` | `l = rd(?p)&` |
 
 ## What to do
 
@@ -210,7 +251,7 @@ Upgrade to 0.7.12 and build again. In a program it rejects, write what follows b
 
 If you can't upgrade yet, do one of two things.
 
-**Start the task where the value lives, and wait for it there:** no function that returns the task. The compiler then holds
+**Start the task where the value lives, give it a name, and wait for it by that name:** no function that returns the task, no field or list that holds it, and no call that takes it. The compiler then holds
 `a` until `>t`, and refuses `a.s` before it:
 
 ```

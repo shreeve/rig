@@ -2,7 +2,7 @@
 
 The compiler mistook which ways out of a function fail. This has two results, and they are not equally grave.
 
-**Freed memory (parts 1 to 4).** Upgrade if you have a function that does all three of these. We know of no other program that this affects.
+**Freed memory (parts 1 to 4).** The harm that we found takes a function that does all three of these. If you are in doubt, upgrade.
 - It has an `errdefer` whose body assigns to a name as a whole, on its line, in its block, or under an `if` there: `errdefer v = "failed"`.
 - A `defer` written before it uses that name when the function ends, `defer print(v)`, or, in part 4, uses a view of what the name held.
 - On some way out, what the `defer` uses is no longer good by then: it views what was freed (parts 1, 2, and 4), or its value was
@@ -214,7 +214,8 @@ a `w: Bad?`, for which write `e = w ?? Bad.no`, then `return e`; and `return e` 
 121,562 programs of ours against the compiler before this mend: each has the same answer, and the same emitted Zig.
 
 **Also refused, though safe,** in parts 1 to 3: a value that is moved only where the `return` fails, `return 1 if ok else gone(<a)`, with an `errdefer v = "failed"` as above. Both ways out are held to that move.
-Write the two apart, `if ok` with `return 1`, and then `return gone(<a)`. Of 482,328 generated programs, 76 are refused so, all of this one form.
+Write the two apart, `if ok` with `return 1`, and then `return gone(<a)`. Of 482,328 generated programs, 76 are newly refused though safe, all of this form.
+There may be others.
 
 ## What to do
 
@@ -290,8 +291,8 @@ that a release accepts does harm. The ways for parts 4 and 5 were not run there.
 We found it on 2026-12-24, while planning `errdefer <u` for 0.7.13, by asking what the compiler takes an `errdefer` to have done on
 each way out. It now keeps three answers for a `return`: it fails, it does not, or it may do either. Where it may do either, both ways
 are checked, each on its own. An error value is never the result of a `(E?)!`: returned, it is the failure. The reference checker, which we test the compiler against, had this
-right: it refuses the programs of parts 1 to 3. No test had asked. Of the 482,328 programs, 7,998 did harm with
-the compiler before the mend, all of them where the function succeeds. Four new tests ask now, one of them with 63 functions that must be refused; all four fail with the compiler
+right: it refuses the programs of parts 1 to 3. No test had asked. Of the 482,328 programs, the compiler before the mend
+wrongly took 7,998 for right, each for a way out that succeeds. We ran 63 of them, and all 63 did harm. Four new tests ask now, one of them with 63 functions that must be refused; all four fail with the compiler
 before the mend. That is evidence, not proof.
 
 ## Which releases

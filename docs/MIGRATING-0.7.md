@@ -293,11 +293,11 @@ List, a Map, an optional, a field, or an enum.
 
 | 0.7.11 | 0.7.12 | The error says |
 |---|---|---|
-| a task that is given a write view inside something, `opt(some(!a))&` with a `(!X)?`, and leaves the function that starts it: it is returned, or put in a field, a `List`, or a `l: !Task[Int]` ([advisory](advisories/2026-12-24-task-that-writes.md)) | start the task where the value lives, and wait for it there; or give it the value itself, and take that back. [Below](#a-task-that-writes-stays-where-it-is-bound-0712) | ``this task holds a write view while it runs, so it stays where it is bound: `t = opt(some(!a))&`, then `>t` `` |
+| a task that is given a write view inside something, `opt(some(!a))&` with a `(!X)?`, and is not bound to a name at once and waited for by it: it is returned, put in a field, a list, an optional, or a `l: !Task[Int]`, taken from `x if c else y`, moved, or given to a call. Some of these did harm, others were safe and are refused too ([advisory](advisories/2026-12-24-task-that-writes.md)) | `t = opt(some(!a))&` where the value lives, then `>t`; or give the task the value itself, and take that back, and it may be held in anything; or, where it only reads, a `?a`. [Below](#a-task-that-writes-stays-where-it-is-bound-0712) | ``this task holds a write view while it runs, so it stays where it is bound: `t = opt(some(!a))&`, then `>t` `` |
 | `l = rd(ident(!p))&`, with an `l: !Task[Int]` and `fun ident(a: !X) -> !X from a`, where the task only reads: safe, but refused | a read view, `l = rd(?p)&` | ``this task holds a write view while it runs, so it stays where it is bound: `t = rd(ident(!p))&`, then `>t` `` |
 | the same where a generic function gives the task a value of an associated type, `M.Item`, and that type is a `!X` | the same | `` `start[Z]` breaks a rule in the generic body, where `M.Item = !X` is a write view, or holds one: this gives away a task that holds a write view of `p` while it runs, and such a task is only waited for, canceled, or thrown away where it is bound: `>t` `` |
-| `!c.grow(some(!p))&` on an actor, with a `(!X)?` | a method that takes the value and gives it back, `fun grow(!@, x: X) -> X` | ``a method an actor runs takes no write view: `some(!p)` is a `(!X)?`, which holds one`` |
-| a generic body that views `m` while it holds an item that came from `m`, called where that item is a `!X` ([advisory](advisories/2026-12-24-item-that-is-a-write-view.md)) | use the item up first, or copy what you need before. [Below](#an-associated-type-that-is-a-write-view-0712) | `` `go[Z]` breaks a rule in the generic body, where `M.Item = !X` is a write view, or holds one: cannot use `m` while a write view of it is still in use`` |
+| `!c.grow(some(!p))` on an actor, with a `(!X)?`, as a task or not. Waited for in place it was safe, and is refused too | a method that takes the value and gives it back, `fun grown(!@, x: X) -> X`, and `a = !c.grown(<a)`; where it only reads, a `?X` | ``a method an actor runs takes no write view: `some(!p)` is a `(!X)?`, which holds one`` |
+| a generic body, or an API's default body, that views `m` or `@` while it holds an item that came from it, used where that item is a `!X`. Where it is done looking before it uses the item, it was safe, and is refused too ([advisory](advisories/2026-12-24-item-that-is-a-write-view.md)) | use the item up first, look before you make it, or copy what you need before. [Below](#an-associated-type-that-is-a-write-view-0712) | `` `go[Z]` breaks a rule in the generic body, where `M.Item = !X` is a write view, or holds one: cannot use `m` while a write view of it is still in use`` |
 | `errdefer v = "failed"`, where what `v` viewed is gone on a way out that succeeds ([advisory](advisories/2026-12-24-which-ways-out-fail.md)) | let `v` own its text, or let the `errdefer` set a flag. [Below](#an-errdefer-counts-only-where-the-function-fails-0712) | ``cannot reassign `a` while a read view of it is still in use``, ``cannot drop `a` while a read view of it is still in use``, or ``use of `a` after move`` |
 | `return 1 if ok else gone(<a)` beside such an `errdefer`, safe but refused: the move counts on both ways out | `if ok` with `return 1`, then `return gone(<a)` | ``cannot move `a` while a read view of it is still in use`` |
 | `Bad.no` as the last value of a function that gives `(Bad?)!` | `return Bad.no` to fail, as it did; `x: Bad? = Bad.no`, then `x`, to give the error as the result. [Below](#a-last-value-that-is-an-error-in-a-function-that-gives-an-optional-error-0712) | ``an error value meets `Bad?!` only as the operand of `return`: write `return Bad.no`; to give it as the result, hold it first, `x: Bad? = Bad.no` `` |
@@ -1554,7 +1554,7 @@ An error passed on, `other(a)!`, still drops a task that is held there, as in ev
 
 ## A task that writes stays where it is bound (0.7.12)
 
-A task that may write to a value stays in the function that has the value, so that nobody reads it before the task is done. 0.7.11 held a task to
+A task that may write to a value stays with the name it is bound to, in the function that has the value, so that nobody reads it before the task is done. 0.7.11 held a task to
 that when it was given a `!X`, and missed a `(!X)?`.
 
 ```rig reject
@@ -1583,7 +1583,8 @@ sub main()
 this task holds a write view while it runs, so it stays where it is bound: `t = opt(some(!a))&`, then `>t`
 ```
 
-Start it where `a` lives, or give the task the value and take it back. The second may go anywhere:
+The same goes for a field, a list, an optional, a move, and a call that takes the task, and for `x if c else y`. Start it where `a` lives and wait for it by its name, or give the task the value and take
+it back. The second may go anywhere:
 
 ```rig
 obj X

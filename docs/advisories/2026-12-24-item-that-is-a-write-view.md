@@ -1,13 +1,13 @@
 # Safety advisory: a generic function that holds an associated type which is a write view, in 0.7.11 and earlier
 
-**Who should upgrade:** anyone whose program does all three of these. We know of no other program that this affects.
+**Who should upgrade:** anyone whose program has a type that makes an API's associated type a write view, and generic code that uses it. The harm that we found takes all three of these; if you are in doubt, upgrade.
 
 - An API has an associated type, `type Item`, and a type that meets the API makes it a write view,
   `!X` or `(!X)?`: here `fun make(!@) -> !X from @`.
-- A generic function, `[M: Mk]`, gets such an item from an `M` and keeps it in a name.
-- While it holds the item, it views the same `M` in another way, as with `?m.name()`, and uses both.
+- A generic function, `[M: Mk]`, gets such an item from an `M` and keeps it in a name. **A method with a default body in the API** does the same with its own `@`, though it has no type parameter.
+- While it holds the item, it views the same `M`, or `@`, in another way, as with `?m.name()`, and uses both.
 
-An associated type that is a plain value, or a view that only reads, `?X`, is right. So is code with no type parameter:
+An associated type that is a plain value, or a view that only reads, `?X`, is right. So is a function that names the type itself, `m: !Z`:
 there the compiler sees the `!X` and refuses.
 
 **Published:** 2026-12-24. **Affects:** every release from 0.3.0 through 0.7.11.
@@ -64,13 +64,50 @@ bytes where the text began, and end with 0.
 The same is accepted where the item is a `(!X)?`, where `m.name()` is given to the function beside the item, `f(<x, m.name())`, where a closure or
 a task takes the item, where it comes through another generic function or an `if`, and in a method of a generic type.
 
+A default body in the API does the same harm, with no `[M: Mk]` anywhere:
+
+```
+obj X
+  s: String
+
+api Mk
+  type Item
+
+  fun make(!@) -> Item from @
+  fun name(?@) -> ?String from @
+
+  sub both(!@, f: sub(Item))
+    x = !@make()
+    r = ?@name()
+    f(<x)
+    print(r)
+
+obj Z: Mk
+  x: X
+
+  fun make(!@) -> !X from @
+    !@x
+
+  fun name(?@) -> ?String from @
+    ?@x.s
+
+sub grow(x: !X)
+  !x.s.append("+more text, long enough to grow the buffer, and more of it")
+
+sub main()
+  z = Z(x: X(s: String("text z, long enough for the heap ", 1)))
+  !z.both(grow)
+```
+
 These were refused already: a view of `m` that is older than the item, two items at once, a change of `m` while the item lives, and an item put in a
 list or a field.
 
 0.7.12 refuses all of them. The error for the program above, at `go(!z, grow)`: ``cannot use `m` while a write view of it is still in use``, with notes at `?m.name()` and
 at `!m.make()`.
 
-We know of no safe program that 0.7.12 newly refuses here: 374 safe programs, made beside those that must be refused, are all still accepted.
+**Also refused, though it did no harm:** a body that looks at `m` while it holds the item, and is done with that look before it uses the item: `x = !m.make()`, `print(m.name())`, `f(<x)`. That is the rule for
+every write view: with a plain `!X` it was always refused. Look first, `print(m.name())`, and then `x = !m.make()`. We made 374 safe programs beside those that must be refused, and 0.7.12 accepts them
+all; none of them has this form, and there may be others that it refuses.
 
 ## What to do
 
