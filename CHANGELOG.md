@@ -29,8 +29,8 @@ the `rig` to check with).
 > Where a type writes a method that an API declares with two bounds,
 > `go[M: Mk + Mj]`, a call through the API could run the other bound's method, and give
 > a wrong result or read freed memory, or take one `$plain` answer for the
-> other and free a value twice. That last one is new in 0.7.10; the others are
-> in 0.7.10 and in releases back to 0.3.0
+> other and free a value twice. That last one is new in 0.7.10; the others
+> are in every release, 0.3.0 through 0.7.10
 > ([advisory](docs/advisories/2026-12-24-two-apis-and-shared-cells.md)).
 
 The summary is in [docs/releases/v0.7.11.md](docs/releases/v0.7.11.md).

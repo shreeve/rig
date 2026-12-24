@@ -335,7 +335,8 @@ in its place, `obj X: First + Second`: 0.7.10 then checks the method against bot
 and gives the error 0.7.11 gives.
 
 Where a type writes a method that an API declares with two bounds on one type
-parameter, write the bounds in the API's order, and ask `$plain` in the order the API's
+parameter, write the bounds in the API's order, and where several APIs declare the method, in one
+order in all of them. Ask `$plain` in the order the API's
 own body asks, also in what the method calls.
 
 ## How it was found, and what we did
@@ -367,6 +368,8 @@ three runs in every one of them, for each of the three kinds, and ran clean with
 plain enum.
 
 Part 4 is in 0.7.10 alone: 0.7.9 and the releases before it run its program right.
-Part 5 gives the wrong result in 0.7.9 and 0.7.10, and reads freed memory in 0.3.0,
-0.7.9, and 0.7.10.
-[[OPEN D: parts 4 and 5 on all 17 releases]]
+[[OPEN D: part 4 on the releases before 0.7.9]]
+
+Part 5 is in the same 17 releases as the first three: its program that reads freed
+memory does so in every one, and is right in every one with the bounds in the API's
+order. The program with the wrong result was run with 0.7.9 and 0.7.10.
