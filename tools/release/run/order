@@ -4,4 +4,4 @@
 w=$HOME/Data/Ripsaw/work/release-${SHA:0:10}
 cd "$w/rig" || exit 2
 mkdir -p .zig-cache/order-diff
-exec ripsaw run -l rig:order -t 60m --memory-max 8G -- python3 tools/order-diff.py --grid --seeds 3 --split 1/4 --cuts 3 --run 1/60 -j 8 --floor 14000 --split-floor 2500 --tmp .zig-cache/order-diff --out "$D/order.jsonl"
+exec ripsaw run -l rig:order -t 60m --memory-max 8G -- python3 tools/order-diff.py --grid --seeds 3 --split 1/4 --cuts 3 --run 1/60 -j 8 --floor 14000 --moved-floor 11000 --split-floor 2500 --tmp .zig-cache/order-diff --out "$D/order.jsonl"

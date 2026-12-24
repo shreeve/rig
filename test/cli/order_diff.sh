@@ -6,12 +6,14 @@
 # with unused functions, an API, and an import added, and fails where a
 # verdict or a message changes, unless test/order-known lists it, and on
 # a listed one that no longer differs. A release's gates run it over every
-# case (tools/release/run/order). The run fails, too, when fewer programs
-# than `floor` are judged, or a compiler that numbers types wrongly passes
-# (--self-test).
+# case (tools/release/run/order). The run fails, too, when `rig check`
+# ends as no verdict does, when fewer programs than `floor` are judged or
+# fewer than `moved` of them have a declaration to move, or when a compiler
+# with a fault of one of these kinds passes (--self-test).
 source "$ROOT/test/cli/_lib.sh"
 
 floor=500
-python3 "$ROOT/tools/order-diff.py" --self-test || fail $? "order-diff misses a compiler that numbers types wrongly, or blames a sound one (above)"
+moved=200
+python3 "$ROOT/tools/order-diff.py" --self-test || fail $? "order-diff misses a compiler with a fault it is for, or blames a sound one (above)"
 [[ -d ${RIG_TESTS:-} ]] || fail $? "no \$RIG_TESTS"
-python3 "$ROOT/tools/order-diff.py" --rig "$RIG" --tree "$RIG_TESTS" -j 1 --tmp "$RIG_OUT_DIR" --sample 1/40 --modules 1/6 --grid 1/5 --most 4 --seeds 1 --floor "$floor" || fail $? "a program's meaning hangs on what must not matter (above)"
+python3 "$ROOT/tools/order-diff.py" --rig "$RIG" --tree "$RIG_TESTS" -j 1 --tmp "$RIG_OUT_DIR" --sample 1/40 --modules 1/6 --grid 1/5 --most 4 --seeds 1 --floor "$floor" --moved-floor "$moved" || fail $? "a program's meaning hangs on what must not matter (above)"

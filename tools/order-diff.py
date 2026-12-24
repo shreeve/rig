@@ -4,7 +4,7 @@
     tools/order-diff.py [--rig BIN] [--tree DIR] [-j N] [--sample M/N]
                         [--modules M/N] [--only REGEX] [--kinds T,R,U] [--most N] [--seeds S]
                         [--seed N] [--grid [M/N]] [--split M/N] [--cuts N] [--run M/N] [--known FILE]
-                        [--floor N] [--split-floor N]
+                        [--floor N] [--moved-floor N] [--split-floor N]
                         [--out FILE]
     tools/order-diff.py --self-test
 
@@ -32,7 +32,10 @@ its own, all of it `pub`, and the rest names it there. A cut that does
 not get the program's verdict is left out.
 
 `rig check` must give each copy the program's verdict and its messages,
-positions mapped back. With --run, a sample of the accepted programs is
+positions mapped back. Any end but accepted or refused (a crash, a time
+limit) is reported whatever the copies do. A message that names one of the
+types added (`Zq...`) is left out, so an error the compiler wrongly gives
+about one is seen where it changes the verdict, and only there. With --run, a sample of the accepted programs is
 run too, as T, R, and U change them, and prints the same.
 
 The programs are the cases of test/rig as `swarm test/rig.rip tree`
@@ -44,8 +47,10 @@ move. In R, a message that names the first of two declarations (ORDERED)
 may name the other, and may stand at another of its places.
 --known (test/order-known) lists the differences known, a line each,
 `PROGRAM<TAB>KINDS<TAB>WHY`; one no longer seen fails too, where the run
-covers it. It prints each difference, then the tally, and exits 1 on a
-difference, a stale line, or fewer programs than --floor."""
+covers it. A line excuses other messages, never another verdict. It prints
+each difference, then the tally, and exits 1 on a difference, a stale line,
+fewer programs than --floor, or fewer than --moved-floor of which a copy
+has a declaration moved."""
 import sys, os, re, json, random, subprocess, shutil, tempfile, collections, multiprocessing as mp, argparse, zlib
 
 DECL = re.compile(r'^(pub |extern |@\w+ )*(obj|enum|error|api|type)\b')
@@ -180,6 +185,10 @@ def cut(ch, named, move, head):
     top = lambda ls: ls + [''] if ls else []
     return {'main.rig': '\n'.join(['use other'] + top(needs(near)) + near) + '\n', 'other.rig': '\n'.join(top(needs(far)) + far) + '\n'}
 
+def moved(maps):
+    """Whether a copy has a line of the program after one that stood below it."""
+    return any(x > y for m in maps for x, y in zip([n for n in m if n], [n for n in m if n][1:]))
+
 def variants(files, main, a, rnd, kinds):
     ch = {f: chunks(t) for f, t in files.items()}
     if any(c is None for c in ch.values()): return
@@ -231,7 +240,7 @@ def one(job):
         files = {f: t.decode('utf-8', 'surrogateescape') for f, t in files.items() if f.endswith('.rig')}
     else:
         main = os.path.basename(path); rest = {}; files = {main: open(path, 'rb').read().decode('utf-8', 'surrogateescape')}
-    if any(t.startswith('\ufeff') for t in files.values()): return name, 'syntax', 0, 0, [], 0
+    if any(t.startswith('\ufeff') for t in files.values()): return name, 'syntax', 0, 0, [], 0, 0
     tmp = tempfile.mkdtemp(prefix='order-', dir=a.tmp); d = os.path.join(tmp, 'p')
     def lay(fs):
         shutil.rmtree(d, ignore_errors=True)
@@ -240,14 +249,15 @@ def one(job):
             open(p, 'wb').write(t if isinstance(t, bytes) else t.encode('utf-8', 'surrogateescape'))
     try:
         lay(files); rc, base = check(a.rig, d, main, {}, a.timeout)
-        if any(SYNTAX.search(m) for m in base): return name, 'syntax', 0, 0, [], 0
+        if any(SYNTAX.search(m) for m in base): return name, 'syntax', 0, 0, [], 0, 0
         ran = rc == 0 and pick('run ' + name, a.run); said = run(a.rig, d, main, 120) if ran else None
         if ran and run(a.rig, d, main, 120) != said: ran = False
-        rnd = random.Random(zlib.crc32(name.encode()) ^ a.seed); diffs = []; n = 0; seen = set(); halves = 0
+        rnd = random.Random(zlib.crc32(name.encode()) ^ a.seed); diffs = []; n = 0; seen = set(); halves = 0; shuffled = set()
         def judge(files, main, rc, base, said, note, kinds):
             n = 0
             for v, changed in variants(files, main, a, rnd, kinds):
                 lay({f: t for f, (t, _) in changed.items()}); n += 1
+                if v[0] == 'R' and moved(m for _, m in changed.values()): shuffled.add(1)
                 rc2, got = check(a.rig, d, main, {f: m for f, (_, m) in changed.items()}, a.timeout)
                 x, y = (ordered(base), ordered(got)) if v[0] == 'R' else (base, got)
                 diff = None
@@ -262,7 +272,7 @@ def one(job):
             for k, two in enumerate(splits(files[main], rnd, a.cuts)):
                 lay(two); rc2, base2 = check(a.rig, d, 'main.rig', {}, a.timeout)
                 if rc2 == rc and not any(SYNTAX.search(m) for m in base2): halves += 1; n += judge(two, 'main.rig', rc, base2, None, f', cut {k}', ['T'])
-        return name, 'accepted' if rc == 0 else 'refused' if rc == 1 else f'ended {rc}', n, int(ran), diffs, halves
+        return name, 'accepted' if rc == 0 else 'refused' if rc == 1 else f'ended {rc}', n, int(ran), diffs, halves, len(shuffled)
     finally: shutil.rmtree(tmp, ignore_errors=True)
 
 # The grid (--grid): programs of two modules, by a property a leaf type of
@@ -327,31 +337,49 @@ def programs(tree):
                 if f.endswith('.rig'): yield os.path.relpath(os.path.join(r, f), tree), os.path.join(r, f)
 
 def self_test():
-    """A compiler that counts types, one whose message moves with its line, and a fair one."""
+    """Compilers with one fault each, which the one kind of copy named must show, and fair ones, which none may."""
     tmp = tempfile.mkdtemp(prefix='order-self-')
     try:
-        tree = os.path.join(tmp, 'tree'); os.makedirs(tree + '/two')
+        tree = os.path.join(tmp, 'tree'); os.makedirs(tree + '/two'); rig = os.path.join(tmp, 'rig'); known = os.path.join(tmp, 'known')
         open(tree + '/one.rig', 'w').write('obj A\n  n: Int\n\n# of b\nfun b() -> Int\n  1\n\nsub main()\n  print(b())\n')
         open(tree + '/two/lib.rig', 'w').write('pub obj G\n  pub n: Int\n'); open(tree + '/two/main.rig', 'w').write('use lib\n\nobj W\n  g: lib.G\n\nsub main()\n  print(1)\n')
-        where = 'n=$(grep -n "^sub main" $2 | cut -d: -f1); echo "$2:$n:1: error: at main, line $n" >&2; exit 1'
-        for script, want in [('[ -f lib.rig ] && [ $(grep -c "^obj" main.rig) = $(grep -c "obj" lib.rig) ] && exit 0; [ -f lib.rig ] && exit 1; exit 0', True), (where, False), (where.replace('1: error', '1: error').replace('line $n', 'number $n'), True), ('exit 0', False)]:
-            rig = os.path.join(tmp, 'rig'); open(rig, 'w').write('#!/bin/bash\n' + script + '\n'); os.chmod(rig, 0o755)
-            a = argparse.Namespace(rig=rig, kinds=['T', 'R', 'U'], most=12, seeds=2, seed=0, split='0/1', run='0/1', timeout=30, tmp=tmp)
-            found = any(one((n, p, a))[4] for n, p in programs(tree))
-            if script.startswith('[ -f lib'):  # the same compiler, by the grid's own files
-                open(rig, 'w').write('#!/bin/bash\n' + script.replace('lib.rig', 'other.rig') + '\n')
-                for n, fs in grid():
-                    if n.startswith('grid/drop_reads.') and not one((n, fs, a))[4]: sys.exit(f'order-diff: self-test: {n} should be flagged')
-            if found != want: sys.exit(f'order-diff: self-test: {script!r} should {"" if want else "not "}be flagged')
+        def tool(script, kinds, listed='', only='', grid=False):
+            """How the whole tool ends on `script` as the compiler."""
+            open(rig, 'w').write('#!/bin/bash\n' + script + '\n'); os.chmod(rig, 0o755); open(known, 'w').write(listed)
+            if grid:
+                a = argparse.Namespace(rig=rig, kinds=['T'], most=12, seeds=2, seed=0, split='0/1', run='0/1', timeout=30, tmp=tmp)
+                return [n for n, fs in grid_reads() if not one((n, fs, a))[4]]
+            p = subprocess.run([sys.executable, os.path.abspath(__file__), '--rig', rig, '--tree', tree, '-j', '1', '--kinds', kinds, '--known', known, '--tmp', tmp, '--only', only], capture_output=True, text=True)
+            if p.returncode not in (0, 1) or 'order-diff: ' not in p.stdout: sys.exit(f'order-diff: self-test: {script!r}: {p.stdout}{p.stderr}')
+            return p.returncode == 1
+        at = lambda what: f'$(grep -n "{what}" "$2" | head -1 | cut -d: -f1)'
+        where = f'n={at("^sub main")}; echo "$2:$n:1: error: at main, line $n" >&2; exit 1'
+        counts = '[ -f lib.rig ] && [ $(grep -c "^obj" main.rig) = $(grep -c "obj" lib.rig) ] && exit 0; [ -f lib.rig ] && exit 1; exit 0'
+        order = f'grep -q "^fun b" "$2" && [ {at("^sub main")} -lt {at("^fun b")} ] && exit 1; exit 0'
+        says = f'grep -q "^fun b" "$2" && [ {at("^sub main")} -lt {at("^fun b")} ] && echo "error: b stands late" >&2; exit 1'
+        adds = 'grep -q "^api " "$2" && exit 1; exit 0'
+        cases = [('counts types', counts, 'T', '', True), ('hangs on the order', order, 'R', '', True), ('refuses beside an API', adds, 'U', '', True),
+                 ('names a line of the copy', where.replace('line $n', 'number $n'), 'T', '', True),
+                 ('says more in one order', says, 'R', '', True), ('says more in one order, listed', says, 'R', 'one.rig\tR\tlisted\n', False),
+                 ('hangs on the order, listed', order, 'R', 'one.rig\tR\tlisted\n', True),
+                 ('crashes', 'kill -SEGV $$', 'T,R,U', '', True), ('ends as no compiler does', 'exit 7', 'T,R,U', '', True),
+                 ('refuses, fair', where, 'T,R,U', '', False), ('accepts, fair', 'exit 0', 'T,R,U', '', False)]
+        for what, script, kinds, listed, want in cases:
+            if tool(script, kinds, listed) != want: sys.exit(f'order-diff: self-test: a compiler that {what} should {"" if want else "not "}be flagged by {kinds}')
+        # The compiler that counts types, by the grid's own files.
+        for n in tool(counts.replace('lib.rig', 'other.rig'), 'T', grid=True): sys.exit(f'order-diff: self-test: {n} should be flagged')
         print('order-diff: self-test ok')
     finally: shutil.rmtree(tmp, ignore_errors=True)
+
+def grid_reads():
+    return [(n, fs) for n, fs in grid() if n.startswith('grid/drop_reads.')]
 
 def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     ap = argparse.ArgumentParser(); add = ap.add_argument
     add('--rig', default=os.path.join(root, 'bin/rig')); add('--tree', default=os.environ.get('RIG_TESTS') or os.path.join(root, '.zig-cache/rig-tests/tree'))
     add('-j', type=int, default=4); add('--sample', default='1/1'); add('--modules', default='1/1'); add('--only', default=''); add('--kinds', default='T,R,U'); add('--most', type=int, default=12)
-    add('--seeds', type=int, default=2); add('--seed', type=int, default=0); add('--split', default='0/1'); add('--grid', nargs='?', const='1/1'); add('--cuts', type=int, default=6); add('--split-floor', type=int, default=0); add('--run', default='0/1'); add('--known', default=os.path.join(root, 'test/order-known'))
+    add('--seeds', type=int, default=2); add('--seed', type=int, default=0); add('--split', default='0/1'); add('--grid', nargs='?', const='1/1'); add('--cuts', type=int, default=6); add('--moved-floor', type=int, default=0); add('--split-floor', type=int, default=0); add('--run', default='0/1'); add('--known', default=os.path.join(root, 'test/order-known'))
     add('--floor', type=int, default=0); add('--out'); add('--timeout', type=int, default=60); add('--tmp'); add('--self-test', action='store_true')
     a = ap.parse_args()
     if a.self_test: return self_test()
@@ -362,15 +390,16 @@ def main():
                 p, k, why = l.rstrip('\n').split('\t'); known[p] = set(k.split(','))
     jobs = [(n, p, a) for n, p in programs(os.path.abspath(a.tree)) if re.search(a.only, n) and (pick(n, a.modules if os.path.isdir(p) else a.sample) or n in known)]
     if a.grid: jobs += [(n, fs, a) for n, fs in grid() if re.search(a.only, n) and (pick(n, a.grid) or n.startswith('grid/drop_reads.'))]
-    kinds = collections.Counter(); copies = ran = bad = halves = 0; seen = collections.defaultdict(set); out = open(a.out, 'w') if a.out else None
+    kinds = collections.Counter(); copies = ran = bad = halves = shuffled = 0; seen = collections.defaultdict(set); out = open(a.out, 'w') if a.out else None
     verdicts = {}
     with mp.Pool(a.j) as pool:
-        for name, kind, n, r, diffs, h in pool.imap_unordered(one, jobs, chunksize=4):
-            kinds[kind] += 1; verdicts.update({name: kind} if name.startswith('grid/') else {}); copies += n; ran += r; halves += h
+        for name, kind, n, r, diffs, h, s in pool.imap_unordered(one, jobs, chunksize=4):
+            kinds[kind] += 1; verdicts.update({name: kind} if name.startswith('grid/') else {}); copies += n; ran += r; halves += h; shuffled += s
+            if kind.startswith('ended '): bad += 1; print(f'{name}: `rig check` {kind}, which is no verdict')
             for x in diffs:
                 if out: out.write(json.dumps(x, ensure_ascii=False) + '\n')
                 k = x['variant'][0]; seen[name].add(k)
-                if k in known.get(name, ()): continue
+                if k in known.get(name, ()) and x['rc'][0] == x['rc'][1]: continue
                 bad += 1
                 if bad <= 40:
                     print(f"{name}: {x['variant']}: `rig check` ended {x['rc'][0]}, now {x['rc'][1]}")
@@ -383,8 +412,9 @@ def main():
         for k in sorted(ks & set(a.kinds)):
             if p in names and k not in seen[p]: bad += 1; print(f'{p}: listed in {os.path.relpath(a.known, root)} for {k}, and no longer differs: delete it')
     judged = kinds['accepted'] + kinds['refused']
-    print(f"order-diff: {judged} programs ({', '.join(f'{v} {k}' for k, v in sorted(kinds.items()))}), {halves} cuts in two, {copies} changed copies checked, {ran} programs run; {bad} not listed or stale")
+    print(f"order-diff: {judged} programs ({', '.join(f'{v} {k}' for k, v in sorted(kinds.items()))}), {shuffled} with declarations moved, {halves} cuts in two, {copies} changed copies checked, {ran} programs run; {bad} not listed or stale")
     if judged < a.floor: bad += 1; print(f'order-diff: fewer than {a.floor} programs judged')
+    if shuffled < a.moved_floor: bad += 1; print(f'order-diff: fewer than {a.moved_floor} programs with declarations moved')
     if halves < a.split_floor: bad += 1; print(f'order-diff: fewer than {a.split_floor} cuts')
     sys.exit(1 if bad else 0)
 
