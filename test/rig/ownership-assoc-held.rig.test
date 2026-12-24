@@ -988,6 +988,12 @@ fail "assoc held under a method's own bound, an item past a change of its base, 
     x = Bg(g: new(a))
     (!x).again(new(b))
 
+  obj V: Mk
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
   sub main()
     direct()
     by_type()

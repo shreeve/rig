@@ -1727,6 +1727,12 @@ fail "method bounds, an item: `$plain` of an item says nothing of what stands be
       _ = ?z
     1
 
+  obj Vw: Mk
+    s: ?String
+
+    fun mk(?@) -> ?String from @
+      @s
+
   sub main()
     print(both(Both[In](h: 3, m: In(k: 1))), pair(Pr[In, Os](h: 3, k: Os(k: 1).mk())))
     print(after(Of[Os](h: Os(k: 1).mk())), of_base(Of[Os](h: Os(k: 1).mk())))
