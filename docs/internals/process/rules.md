@@ -334,6 +334,8 @@ answer routine questions as he would; the language's own maxims are in
   identity"** (2026-12-23).
 - **"The correctness of a program must never depend on the numbering or
   declaration order of unrelated types"** (2026-12-23).
+- **"Identity follows the declaration, regardless of how many paths lead
+  to it"** (2026-12-23).
 - **"Preserve the distinction between passing existing tests and
   demonstrating that these specific defects have been corrected"**
   (2026-12-23).

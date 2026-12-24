@@ -348,7 +348,7 @@ fail "assoc held bounds", "57:3: `sends[Hold[M]]` cannot use `T = Hold[M]`: `Hol
 # the same of each thing a body can do). `Views` is there for
 # tools/generic-diff.py, which needs an object whose items are views.
 
-fail "assoc held two APIs, a copy", "43:7: `M.Item` has no bound, so it does not give a copy; where the body owns `q` and is done with it, `<q` moves it; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk, M.Item: Copy]`", "44:7: `M.Item` has no bound, so it does not give a copy; where the body owns `q` and is done with it, `<q` moves it; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk, M.Item: Copy]`", "48:7: `M.Item` has no bound, so it does not give a copy; where the body owns `q` and is done with it, `<q` moves it; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk, M.Item: Copy]`", "49:7: `M.Item` has no bound, so it does not give a copy; where the body owns `q` and is done with it, `<q` moves it; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk, M.Item: Copy]`", errors: 4
+fail "assoc held two APIs, a copy", "43:7: `M.Item of Mk` has no bound, so it does not give a copy; where the body owns `q` and is done with it, `<q` moves it; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk, M.Item: Copy]`", "44:7: `M.Item of Mk` has no bound, so it does not give a copy; where the body owns `q` and is done with it, `<q` moves it; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk, M.Item: Copy]`", "48:7: `M.Item of Mk` has no bound, so it does not give a copy; where the body owns `q` and is done with it, `<q` moves it; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk, M.Item: Copy]`", "49:7: `M.Item of Mk` has no bound, so it does not give a copy; where the body owns `q` and is done with it, `<q` moves it; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk, M.Item: Copy]`", errors: 4
   api Mk
     type Item
 
@@ -886,7 +886,7 @@ fail "assoc held under a method's own bound, an item past a change of its base",
 # body that needs one says what it can do: each edit it names is made in the
 # tests after it.
 
-fail "assoc bound where two APIs name one, a copy", "37:7: `M.Item` has no bound, so it does not give a copy; where the body owns `q` and is done with it, `<q` moves it; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk, M.Item: Copy]`", "38:7: `M.Item` has no bound, so it does not give a copy; where the body owns `q` and is done with it, `<q` moves it; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk, M.Item: Copy]`", errors: 2
+fail "assoc bound where two APIs name one, a copy", "37:7: `M.Item of Mk` has no bound, so it does not give a copy; where the body owns `q` and is done with it, `<q` moves it; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk, M.Item: Copy]`", "38:7: `M.Item of Mk` has no bound, so it does not give a copy; where the body owns `q` and is done with it, `<q` moves it; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk, M.Item: Copy]`", errors: 2
   api Mk
     type Item
 
@@ -931,7 +931,7 @@ fail "assoc bound where two APIs name one, a copy", "37:7: `M.Item` has no bound
     copies(?m, Q(x: ?m.make()))
     print("end")
 
-fail "assoc bound where two APIs name one, a clone and a kept value", "45:3: `keep[Q[M]]` cannot use `T = Q[M]`: `Q[M]` may hold a view; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk + Owned, M.Item: Owned]`", "40:8: `M.Item` has no bound, so it does not give a value that clones; where the body owns `q` and is done with it, `<q` moves it; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk, M.Item: Clone]`", errors: 2
+fail "assoc bound where two APIs name one, a clone and a kept value", "45:3: `keep[Q[M]]` cannot use `T = Q[M]`: `Q[M]` may hold a view; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk + Owned, M.Item: Owned]`", "40:8: `M.Item of Mk` has no bound, so it does not give a value that clones; where the body owns `q` and is done with it, `<q` moves it; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk, M.Item: Clone]`", errors: 2
   api Mk
     type Item
 

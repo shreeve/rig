@@ -1625,7 +1625,7 @@ pub const Emitter = struct {
         try self.w.print("pub const __rig_table_{s} = struct {{\n", .{sym.name});
         for (entries) |e| {
             if (!tableHolds(e)) continue;
-            try self.w.print("    {f}: *const fn (", .{ident(e.name)});
+            try self.w.print("    {f}: *const fn (", .{ident(e.member)});
             try self.writeEntrySignature(e, false);
             try self.w.writeAll(",\n");
         }
@@ -1648,7 +1648,7 @@ pub const Emitter = struct {
         var n: usize = 0;
         for (entries) |e| {
             if (!tableHolds(e)) continue;
-            try self.w.print(" .{f} = __rig_entry_{s},", .{ ident(e.name), e.name });
+            try self.w.print(" .{f} = {f},", .{ ident(e.member), exactIdent(try self.fmt("__rig_entry_{s}", .{e.member})) });
             n += 1;
         }
         try self.w.writeAll(" .__rig_print = " ++ rt(.printErased) ++ "(__rig_T), .__rig_drop = " ++ rt(.dropErased) ++ "(__rig_T, __rig_H), .__rig_clone = " ++ rt(.cloneErased) ++ "(__rig_T, __rig_H), .__rig_weak = " ++ rt(.weakErased) ++ "(__rig_T, __rig_H), .__rig_weak_drop = " ++ rt(.weakDropErased) ++ "(__rig_T, __rig_H), .__rig_upgrade = " ++ rt(.upgradeErased) ++ "(__rig_T, __rig_H) };\n");
@@ -1657,7 +1657,7 @@ pub const Emitter = struct {
             if (!tableHolds(e)) continue;
             const f = self.facts.types.get(e.fn_ty).function;
             const args = f.params[@min(1, f.params.len)..];
-            try self.w.print("        fn __rig_entry_{s}(", .{e.name});
+            try self.w.print("        fn {f}(", .{exactIdent(try self.fmt("__rig_entry_{s}", .{e.member}))});
             try self.writeEntrySignature(e, true);
             try self.w.writeAll(" {\n");
             // A method that consumes self takes the value out of the box,
@@ -1738,7 +1738,7 @@ pub const Emitter = struct {
         for (self.facts.symbols.items[sym].user_apis) |api| try self.w.print(", comptime {s}: type", .{try self.witnessParamName(sym, api)});
         for (try self.plainBitParams(sym)) |b| {
             try self.w.writeAll(", comptime ");
-            try self.writePlainBitName(b);
+            try self.w.writeAll(try self.plainBitName(b));
             try self.w.writeAll(": bool");
         }
     }
@@ -1755,22 +1755,19 @@ pub const Emitter = struct {
         return out.items;
     }
 
-    /// `__rig_plain_T`, or `__rig_plain_I_Item` for an associated type:
-    /// the bit a generic takes of its parameter's `$plain`. Two APIs among
-    /// the bounds may each give `I` an `Item`: those after the first are
-    /// told apart by their place, `__rig_plain_I_Item_1`.
-    fn writePlainBitName(self: *Emitter, sym: SymbolId) Error!void {
+    /// `__rig_plain_T`, or `@"__rig_plain_I.Source.Item"` for an
+    /// associated type: the bit a generic takes of its parameter's
+    /// `$plain`. Two APIs among the bounds may each give `I` an `Item`, so
+    /// the name says which declares it.
+    fn plainBitName(self: *Emitter, sym: SymbolId) Error![]const u8 {
         const s = self.facts.symbols.items[sym];
-        if (s.assoc_of) |of| {
-            const base = self.facts.symbols.items[of.base];
-            try self.w.print("__rig_plain_{s}_{s}", .{ base.name, of.name });
-            for (base.assoc, 0..) |other, i| {
-                if (other == sym) return;
-                if (std.mem.eql(u8, self.facts.symbols.items[other].assoc_of.?.name, of.name)) return self.w.print("_{d}", .{std.mem.findScalarPos(SymbolId, base.assoc, i, sym).?});
-            }
-            return;
-        }
-        try self.w.print("__rig_plain_{s}", .{s.name});
+        const of = s.assoc_of orelse return self.fmt("__rig_plain_{s}", .{s.name});
+        const base = self.facts.symbols.items[of.base].name;
+        const name = switch (of.api) {
+            .user => |u| try self.facts.layout(.apiMember, .{ self.arena.allocator(), u.api, of.name }),
+            .iter => try self.fmt("Iter.{s}", .{of.name}),
+        };
+        return self.fmt("{f}", .{exactIdent(try self.fmt("__rig_plain_{s}.{s}", .{ base, name }))});
     }
 
     /// What `$plain` gives where the bits come from the generic's own:
@@ -1785,7 +1782,7 @@ pub const Emitter = struct {
                 try self.w.writeAll(if (ls.len > 1) "(" else "@as(bool, ");
                 for (ls, 0..) |l, i| {
                     if (i > 0) try self.w.writeAll(" and ");
-                    try self.writePlainBitName(l);
+                    try self.w.writeAll(try self.plainBitName(l));
                 }
                 try self.w.writeAll(")");
             },
@@ -1812,7 +1809,7 @@ pub const Emitter = struct {
         for (bits) |b| {
             try self.writeIndent(depth);
             try self.w.writeAll("_ = @TypeOf(");
-            try self.writePlainBitName(b);
+            try self.w.writeAll(try self.plainBitName(b));
             try self.w.writeAll(");\n");
         }
         // A body may read only the bit of a parameter it tests.
@@ -1938,11 +1935,13 @@ pub const Emitter = struct {
         } else try self.w.print("pub const {s} = struct {{\n", .{name});
         const depth: u32 = if (params.len > 0) 2 else 1;
         // What it gives each associated type, which a body bounded by the
-        // API names through the witness (`W_S_Source.Item`).
+        // API names through the witness (`W_S_Source.@"Source.Item"`), by
+        // the API that declares it: two it builds on may each declare one
+        // of a name, and a body bounded by either takes this witness.
         for (conf.assoc) |b| {
             if (b.ty == facts.type_invalid) return self.unsupported(.nil, "an associated type no method gives");
             try self.writeIndent(depth);
-            try self.w.print("pub const {f} = ", .{ident(b.name)});
+            try self.w.print("pub const {f} = ", .{ident(try self.facts.layout(.apiMember, .{ a, b.api, b.name }))});
             try self.emitTypeTy(b.ty);
             try self.w.writeAll(";\n");
         }
@@ -1987,7 +1986,7 @@ pub const Emitter = struct {
                         for (self.facts.symbols.items[p].user_apis) |api| try self.w.print(", {s}", .{try self.witnessParamName(p, api)});
                         for (try self.plainBitParams(p)) |b| {
                             try self.w.writeAll(", ");
-                            try self.writePlainBitName(b);
+                            try self.w.writeAll(try self.plainBitName(b));
                         }
                     }
                     try self.w.writeAll(")");
@@ -2118,7 +2117,7 @@ pub const Emitter = struct {
             try self.emitTypeTy(result);
             try self.w.writeAll(", ");
         } else if (!direct) try self.w.print("break :__rig_call_{d} ", .{id});
-        try self.w.print("{s}.vt.{f}({s}.ptr", .{ name, ident(d.method), name });
+        try self.w.print("{s}.vt.{f}({s}.ptr", .{ name, ident(self.facts.tableMember(d)), name });
         try self.emitArgsAfter(call, true);
         if (out) try self.w.print(", &{s}), &{s}", .{ res, res });
         try self.w.writeAll(")");
@@ -13134,10 +13133,10 @@ pub const Emitter = struct {
     /// function's `comptime` parameter, or a generic type's function's.
     fn writeTypeParam(self: *Emitter, sym: SymbolId) Error!void {
         // An associated type is named through its base: by the witness of
-        // the bound that declares it (`W_S_Source.Item`), or, for an
+        // the bound that declares it (`W_S_Source.@"Source.Item"`), or, for an
         // iterator's item, by what its `next` gives (`rig.IterItem(I)`).
         if (self.facts.symbols.items[sym].assoc_of) |of| switch (of.api) {
-            .user => |u| return self.w.print("{s}.{f}", .{ try self.witnessParamName(of.base, u.via), ident(of.name) }),
+            .user => |u| return self.w.print("{s}.{f}", .{ try self.witnessParamName(of.base, u.via), ident(try self.facts.layout(.apiMember, .{ self.arena.allocator(), u.api, of.name })) }),
             .iter => {
                 try self.w.writeAll(rt(.IterItem) ++ "(");
                 try self.writeTypeParam(of.base);
@@ -13732,8 +13731,9 @@ fn ident(name: []const u8) Ident {
     return .{ .name = name };
 }
 
-/// A name another file declares exactly so: a function of a standard
-/// library Zig file (`rig.ZigSpelling.exact`).
+/// A name another file declares exactly so, a function of a standard
+/// library Zig file, or one of the compiler's own, whose `__rig_` no name
+/// of the program has (`rig.ZigSpelling.exact`).
 fn exactIdent(name: []const u8) Ident {
     return .{ .name = name, .spelling = .exact };
 }

@@ -1767,7 +1767,7 @@ fn resolveAssocBounds(ctx: *SemContext) Error!void {
         const api = switch (try sema.assocApiOf(ctx, d.param, name)) {
             .one => |api| api,
             .ambiguous => {
-                try ctx.errAt(d.node, "`{s}.{s}` could name the associated type of two APIs among the bounds of `{s}`", .{ owner, name, owner });
+                try sema.reportTwoAssoc(ctx, d.node, owner, d.param, name);
                 continue;
             },
             .none => {
@@ -4637,6 +4637,20 @@ pub const TypeResolver = struct {
         return self.ctx.intern(.{ .read_view = elem });
     }
 
+    /// `Item` alone, at `node` in an API built on one that declares `type
+    /// Item`: reported, with the name it has there. An API writes only its
+    /// own associated types alone.
+    fn bareAssoc(self: *TypeResolver, node: Sexp, name: []const u8) Error!bool {
+        if (self.nominal.isEmpty()) return false;
+        const base = switch (self.ctx.types.get(self.nominal.self_type)) {
+            .type_var => |p| self.ctx.localSym(p),
+            else => return false,
+        };
+        if (try sema.assocApiOf(self.ctx, base, name) == .none) return false;
+        try self.ctx.errAt(node, "`{s}` alone is an associated type this API declares, and it takes this one from an API it builds on, whose name here is `Self.{s}`", .{ name, name });
+        return true;
+    }
+
     pub fn resolveType(self: *TypeResolver, sexp: Sexp) Error!TypeId {
         const t = self.ctx.types;
         switch (sexp) {
@@ -4676,6 +4690,7 @@ pub const TypeResolver = struct {
                             return self.resolveAlias(id);
                         },
                         .generic_type => {
+                            if (try self.bareAssoc(sexp, name)) return t.invalid_id;
                             const arity = if (sym.type_params) |tps| tps.len else 0;
                             try self.ctx.err(s.pos, "generic type `{s}` requires type arguments; write `{s}[{s}]`", .{ name, name, if (arity > 1) "T, ..." else "T" });
                             return t.invalid_id;
@@ -4695,6 +4710,7 @@ pub const TypeResolver = struct {
                         },
                     }
                 }
+                if (try self.bareAssoc(sexp, name)) return t.invalid_id;
                 const hint = try self.typeHint(name, s.pos);
                 try self.ctx.errFix(s.pos, hint.row, "use of unbound type `{s}`{s}", .{ name, hint.says });
                 return t.invalid_id;
@@ -5210,7 +5226,7 @@ pub const TypeResolver = struct {
         const bsym = self.ctx.symbols.items[base];
         switch (try sema.assocApiOf(self.ctx, base, name)) {
             .one => |api| return try self.ctx.intern(.{ .type_var = self.ctx.ref(try sema.assocParam(self.ctx, base, api, name)) }),
-            .ambiguous => try self.ctx.errAt(sexp, "`{s}.{s}` could name the associated type of two APIs among the bounds of `{s}`, `{s}`", .{ oname, name, oname, try sema.formatBounds(self.ctx, self.ctx.arena.allocator(), bsym, null) }),
+            .ambiguous => try sema.reportTwoAssoc(self.ctx, sexp, oname, base, name),
             .none => if (sema.hasBounds(bsym))
                 try self.ctx.errAt(sexp, "`{s}` has no associated type `{s}`: its bounds, `{s}`, declare none; `Iter` gives `Item`, and an API gives what it declares with `type {s}`", .{ oname, name, try sema.formatBounds(self.ctx, self.ctx.arena.allocator(), bsym, null), name })
             else

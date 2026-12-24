@@ -218,7 +218,7 @@ pub const Facts = struct {
         "viewHeldAsPointer", "viewByValue",      "viewsStringBytes",        "genericReadView",
         "namedNoneOf",       "wordBitsOfSym",    "optionalRouted",          "isCompoundSym",
         "cloneable",         "enumVariantCount", "typeHasDropGlue",         "cellObjectSym",
-        "slicePatternElem",  "isOpenErrorSet",   "olderViews",
+        "slicePatternElem",  "isOpenErrorSet",   "olderViews",              "apiMember",
     };
 
     fn listed(comptime list: []const []const u8, comptime name: []const u8) void {
@@ -494,6 +494,12 @@ pub const Facts = struct {
     pub fn resultOut(f: Facts, d: Dispatch.Dynamic) bool {
         const e = sema.tableEntry(f.c(), d) orelse return false;
         return e.result_out;
+    }
+    /// The field of an API object's table that a call through it reads
+    /// (`sema.TableEntry` `member`).
+    pub fn tableMember(f: Facts, d: Dispatch.Dynamic) []const u8 {
+        const e = sema.tableEntry(f.c(), d) orelse return d.method;
+        return e.member;
     }
     /// This module's id among the program's.
     pub fn moduleId(f: Facts) u32 {
