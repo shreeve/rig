@@ -5693,6 +5693,19 @@ test "apis one name two results that agree", '''
     fun size(?@) -> Int
       7
 
+  obj Vw: Both
+    v: ?String
+
+    fun give(?@, o: ?Vw) -> String
+      String(o.v)
+
+    fun look[T](?@, o: ?T) -> ?String from @
+      _ = o
+      @v
+
+    fun size(?@) -> Int
+      1
+
   sub one[M: First](x: ?M)
     print(x.give(x), x.look(?1))
 
@@ -9991,6 +10004,12 @@ test "apis an API and one built on it, whose default uses the associated type", 
     fun make(?@) -> Int
       @n
 
+  obj Vw: Mk
+    v: ?String
+
+    fun make(?@) -> ?String from @
+      @v
+
   sub main()
     x = X(n: 1)
     print(x.twice())
@@ -10015,11 +10034,23 @@ fail "apis two of one name by the bound a method has of its own, a copy", "19:7:
     g: M
 
   fun Bg[M: C].d(?@) -> Int
-    q = @g.make()
+    q = ?@g.make()
     a = q
     _ = ?a
     _ = ?q
     1
+
+  obj Vw: C
+    v: ?String
+
+    fun make(?@) -> ?String from @
+      @v
+
+    fun give(?@) -> Int
+      1
+
+    fun other(?@) -> Int
+      1
 
   sub main()
     print(1)
@@ -10042,11 +10073,23 @@ fail "apis two of one name, one by the type's bound and one by the method's, a c
     g: M
 
   fun Bg[M: Mk].d(?@) -> Int
-    q = @g.make()
+    q = ?@g.make()
     a = q
     _ = ?a
     _ = ?q
     1
+
+  obj Vw: C
+    v: ?String
+
+    fun make(?@) -> ?String from @
+      @v
+
+    fun give(?@) -> Int
+      1
+
+    fun other(?@) -> Int
+      1
 
   sub main()
     print(1)
