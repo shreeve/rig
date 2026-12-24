@@ -102,22 +102,72 @@ sub no_read_filled(a: !X)
   print(a.n)
   print(>ts)
 
-fun no_stored_out(p: !X) -> Task[Int] from p
+sub no_read_moved(a: !X)
+  t0 = num()&
+  put(!t0, !a)
+  t = <t0
+  print(a.n)
+  print(>t)
+
+# But no call stores a task that writes (`no_through`): the one there only
+# reads, and may leave.
+fun yes_stored_out(p: !X) -> Task[Int] from p
   t = num()&
   put(!t, !p)
   <t
 
-# A task taken out of a place that may hold one that writes.
+sub yes_stored_moved(p: !X)
+  t0 = num()&
+  put(!t0, !p)
+  t = <t0
+  print(>t)
+
+# A task taken out of a place a call may have stored one in.
 sub push(l: !List[Task[Int]], p: !X) keeps p
   !l.push(rd(?p)&)
 
-sub no_item(p: !X)
+sub yes_stored_item(p: !X)
   l: List[Task[Int]] = List()
   push(!l, !p)
   t = !l.pop() ?? return
   print(>t)
 
-sub no_item_through(p: !X)
+sub yes_stored_field(p: !X)
+  h = Held(t: num()&)
+  put(!h.t, !p)
+  t = <h.t
+  print(>t)
+
+sub no_read_item(a: !X)
+  l: List[Task[Int]] = List()
+  push(!l, !a)
+  t = !l.pop() ?? return
+  print(a.n)
+  print(>t)
+
+# Sound, and the compiler accepts them. Refused here, as before, for the write
+# view on the way to the list, or for what a call stored in a parameter's list.
+sub no_item_view()
+  l: List[Task[Int]] = List()
+  w = !l
+  t = !w.pop() ?? num()&
+  print(>t)
+
+sub no_item_view_moved()
+  l: List[Task[Int]] = List()
+  w = !l
+  t = !w.pop() ?? num()&
+  u = <t
+  print(>u)
+
+sub no_item_view_read(p: !X)
+  l: List[Task[Int]] = List()
+  !l.push(rd(?p)&)
+  w = !l
+  t = !w.pop() ?? return
+  print(>t)
+
+sub no_item_view_stored(p: !X)
   l: List[Task[Int]] = List()
   push(!l, !p)
   w = !l
@@ -133,12 +183,6 @@ sub no_item_param_moved(l: !List[Task[Int]], p: !X) keeps p
   push(!l, !p)
   w = <l
   t = !w.pop() ?? return
-  print(>t)
-
-sub no_field(p: !X)
-  h = Held(t: num()&)
-  put(!h.t, !p)
-  t = <h.t
   print(>t)
 
 # Waited for, canceled, or dropped where it is made.
@@ -205,13 +249,6 @@ sub yes_item_moved(l: !List[Task[Int]])
 fun yes_item_out(l: !List[Task[Int]]) -> Task[Int]? from l
   !l.pop()
 
-sub yes_item_read(p: !X)
-  l: List[Task[Int]] = List()
-  !l.push(rd(?p)&)
-  w = !l
-  t = !w.pop() ?? return
-  print(>t)
-
 # A task that only reads what its caller may write.
 fun yes_read(p: !X) -> Task[Int] from p
   rd(?p)&
@@ -249,5 +286,5 @@ while read -r fn; do
     *) expect_has "$line" 'ref=accept' "$fn"; yes=$((yes + 1)) ;;
     esac
 done < <(sed -nE 's/^(fun|sub) ([a-z_]+)\(.*/\2/p' tasks.rig)
-expect_eq "$no $yes" "15 32" "functions refused and accepted"
+expect_eq "$no $yes" "17 35" "functions refused and accepted"
 exit 0

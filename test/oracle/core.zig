@@ -164,9 +164,10 @@ pub const Loan = struct {
     /// itself views, not on that value's place: what a value taken out
     /// through the parameter carries (`Op.untake`).
     held: bool = false,
-    /// Keeps the write view a call's result was reached through in use
-    /// (`Lowerer.heldLoans`): no loan the value itself writes by (T2).
-    keeps_view: bool = false,
+    /// What a call may have stored in a task's place: the place views what
+    /// the loan is on, to write (C4), but a task that writes never gets
+    /// into a place, so the one there only reads (T2).
+    stored: bool = false,
     /// What the viewed place holds can hold a view: a store through a
     /// write loan may leave one there.
     stores_views: bool = false,
@@ -278,10 +279,6 @@ pub const Op = struct {
     /// by what its target holds, and the caller's loan on a write-view
     /// parameter that path reaches by its `held` twin.
     untake: bool = false,
-    /// An item of `reads[0]` a call hands back (`!c.pop()`), which holds a
-    /// task: it writes by the loans a task in that place does (T2), and by
-    /// none on the path to the place.
-    item: bool = false,
     /// The part of a var in `reads` the op reaches when it reaches less
     /// than all of it and has no access saying so: the places `swap`
     /// exchanges, read through the views the call was given (Core §5:
