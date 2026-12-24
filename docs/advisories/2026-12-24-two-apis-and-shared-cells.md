@@ -1,18 +1,20 @@
-# Safety advisory: two APIs used together, and a Cell shared between tasks, in 0.7.10 and earlier
+# Safety advisory: calls through an API, and a Cell shared between tasks, in 0.7.10 and earlier
 
-**Who should upgrade:** anyone whose program does one of these three things. No
-other program is affected.
+**Who should upgrade:** anyone whose program does one of these four things. We
+know of no other program that is affected.
 
 - Tasks share a `*Cell` of an enum with a variant written `b()`, of a generic enum
   (`enum G[T]`), or of an error set (`error Bad`), where no variant holds a value:
   part 3. This is found in ordinary code.
 - An API is built on two others, `api Both: First + Second`, that each declare a
   method of the same name: parts 1 and 2.
-- A method that an API declares has a type parameter with two bounds,
-  `go[M: Mk + Mj]`, and a type writes that method itself: parts 4 and 5.
+- An API gives a method a body that asks `$plain` about two associated types of a type
+  parameter, `$plain(M.Item)` and `$plain(M.Key)`, itself or in what it calls, and a
+  type writes that method itself: part 4. One bound is enough.
+- An API declares a method whose type parameter has two bounds, `go[M: Mk + Mj]`, and a
+  type writes that method itself: part 5.
 
-**Published:** 2026-12-24. **Affects:** every release from 0.3.0 through 0.7.10; part 4
-0.7.10 alone, which brought it in.
+**Published:** 2026-12-24. **Affects:** every release from 0.3.0 through 0.7.10.
 **Fixed in:** 0.7.11. **Severity:** memory safety. The compiler accepts a
 program, with no `raw`, that reads memory that was freed, frees it twice, or
 changes it from two tasks at once. Part 5 can also give a wrong result, with no
@@ -197,30 +199,28 @@ word, which stays with one task; a Cell of an `Int`, `Bool`, `Float`, or plain e
 goes to other tasks; `K` is no such enum, since its variant `b()` is written with
 parentheses: declare and make it without them".
 
-### 4. Two `$plain` answers change places (new in 0.7.10)
+### 4. Two `$plain` answers change places
 
-**0.7.10 brought this fault in;** 0.7.9 runs the program with no harm. `Go.go` asks about the
-item of `Mk` first and then about the item of `Mj`. `P.go` asks the same two questions
-in the other order:
+A call through an API passes the answers to the `$plain` questions that the API's own
+body asks. `Go.go` asks about `Item` first and then about `Key`. `P.go` asks the same two
+questions in the other order:
 
 ```
 api Mk
   type Item
+  type Key
 
   fun make(?@) -> Item from @
 
-api Mj
-  type Item
-
-  fun give(?@) -> Item from @
+  fun give(?@) -> Key from @
 
 fun ak[N: Mk](n: ?N) -> Bool
   $plain(N.Item)
 
-fun aj[N: Mj](n: ?N) -> Int
+fun aj[N: Mk](n: ?N) -> Int
   q = n.give()
-  if $plain(N.Item)
-    l = List[N.Item]()
+  if $plain(N.Key)
+    l = List[N.Key]()
     !l.push(q)
     !l.push(q)                     # plain data copies
     return l.len
@@ -228,14 +228,14 @@ fun aj[N: Mj](n: ?N) -> Int
   0
 
 api Go
-  sub go[M: Mk + Mj](?@, m: ?M)
-    print(ak[M](m), aj[M](m))      # asks about Mk's Item, then Mj's
+  sub go[M: Mk](?@, m: ?M)
+    print(ak[M](m), aj[M](m))      # asks about Item, then Key
 
 obj P: Go
-  sub go[M: Mk + Mj](?@, m: ?M)
-    print(aj[M](m), ak[M](m))      # asks about Mj's Item, then Mk's
+  sub go[M: Mk](?@, m: ?M)
+    print(aj[M](m), ak[M](m))      # asks about Key, then Item
 
-obj Two: Mk + Mj
+obj Two: Mk
   n: Int
 
   fun make(?@) -> Int
@@ -244,7 +244,7 @@ obj Two: Mk + Mj
   fun give(?@) -> String
     String("a text that lives in the heap ", 5)
 
-sub by[X: Go, M: Mk + Mj](x: ?X, m: ?M)
+sub by[X: Go, M: Mk](x: ?X, m: ?M)
   x.go(m)
 
 sub main()
@@ -253,10 +253,15 @@ sub main()
 
 `Two` makes an `Int`, which is plain, and gives a `String`, which is not. In the call
 through `Go`, `P.go` takes each answer for the other's. So `aj` copies the `String` as
-plain data, and the text is freed twice: a debug build of 0.7.10 stops with "double free
-or free of memory that was never allocated", and a `--release` build runs on and prints
-the wrong answers, `2 false`. With the two questions in the API's order, 0.7.10
+plain data, and the text is freed twice. A debug build of 0.7.10 stops with "double free
+or free of memory that was never allocated". **A `--release` build does not stop:** it
+prints the wrong answers, `2 false`. With the two questions in the API's order, 0.7.10
 runs it right.
+
+It is the same with two bounds, `go[M: Mk + Mj]`, where each API declares a `type Item`
+and the questions are about `Mk`'s and `Mj`'s. That form does harm in 0.7.10 alone: the
+releases before it take both for types that are not plain, and copy nothing. Questions
+about two type parameters, or about `M` and `M.Item`, kept their answers in our runs.
 
 0.7.11 accepts the program, and gives each question its own answer: it prints `0 true`.
 
@@ -345,8 +350,8 @@ and gives the error 0.7.11 gives.
 
 Where a type writes a method that an API declares with two bounds on one type
 parameter, write the bounds in the API's order: in the type's own method, in one an
-`add` gives, and in every API that declares the method. Ask `$plain` in the order the API's own body
-asks, also in what the method calls.
+`add` gives, and in every API that declares the method. Where the API's own body asks
+`$plain` twice, ask in the same order in the type's method, also in what it calls.
 
 ## How it was found, and what we did
 
@@ -376,8 +381,9 @@ Part 3 is in the same 17 releases: a program with three tasks went wrong in each
 three runs in every one of them, for each of the three kinds, and ran clean with a
 plain enum.
 
-Part 4 is in 0.7.10 alone. A longer program of the same kind used freed memory in
-0.7.10, and ran to its end with no harm in each of the 16 releases before it.
+Part 4 is in the same 17 releases: its program used freed memory in every one, and was
+right in every one with the two questions in the API's order. The form with two bounds
+used freed memory in 0.7.10 alone, and did no harm in the 16 before it.
 
 Part 5 is in the same 17 releases as the first three: its program that reads freed
 memory does so in every one, and is right in every one with the bounds in the API's

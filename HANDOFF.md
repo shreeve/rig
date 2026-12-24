@@ -40,8 +40,9 @@ previous agents' private notes: what was decided is in this repository.
 - **0.7.11 holds** ([CHANGELOG](CHANGELOG.md)): five memory-safety holes closed: two
   where a type's method was held against one of two APIs that declare it, in every
   release since 0.3.0, and a Cell of an error set, a
-  generic enum, or an enum with a variant `b()`, shared between tasks; and two in
-  a method an API declares with two bounds, one of them new in 0.7.10
+  generic enum, or an enum with a variant `b()`, shared between tasks; two
+  bounds written in another order than the API's; and two `$plain` answers that
+  changed places
   ([advisory](docs/advisories/2026-12-24-two-apis-and-shared-cells.md)); APIs that
   share a name; answers that do not depend on where a type is declared; a task
   that can fail and a `Cell[T]`'s `compare_swap` asked at each instance.

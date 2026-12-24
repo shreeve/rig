@@ -27,10 +27,10 @@ the `rig` to check with).
 > declare a method of one name, a type's method was held against the first of the
 > two only: a call through the second could read freed memory, or free it twice.
 > Where a type writes a method that an API declares with two bounds,
-> `go[M: Mk + Mj]`, a call through the API could run the other bound's method, and give
-> a wrong result or read freed memory, or take one `$plain` answer for the
-> other and free a value twice. That last one is new in 0.7.10; the others
-> are in every release, 0.3.0 through 0.7.10
+> `go[M: Mk + Mj]`, a call through the API could run the other bound's method, and
+> give a wrong result or read freed memory. And where an API's body asks `$plain`
+> about two associated types, a call could take one answer for the other, and free
+> a value twice. All five are in every release, 0.3.0 through 0.7.10
 > ([advisory](docs/advisories/2026-12-24-two-apis-and-shared-cells.md)).
 
 The summary is in [docs/releases/v0.7.11.md](docs/releases/v0.7.11.md).
@@ -47,7 +47,7 @@ The summary is in [docs/releases/v0.7.11.md](docs/releases/v0.7.11.md).
 
 ### Fixed
 
-- **A method with two bounds on one type parameter is called with each bound's own methods and answers.** Where `api A` declares `go[M: Mk + Mj]` and a type wrote the bounds as `Mj + Mk`, a call through `A` ran `Mj`'s method for `Mk`'s where both have one of that name. The result was wrong, with no message, and where the two give different things it could read freed memory. And where the type's method asked two `$plain` questions in another order than the API's default, each was given the other's answer, so a value that owns memory could be copied and freed twice. **0.7.10 brought the second one in** ([advisory](docs/advisories/2026-12-24-two-apis-and-shared-cells.md)). Both programs are accepted and right now, with nothing to rewrite. A program that ran with the wrong API's method gives another result, so look at what it printed before.
+- **A call through an API runs each bound's own methods, and gives each `$plain` question its own answer.** Where `api A` declares `go[M: Mk + Mj]` and a type wrote the bounds as `Mj + Mk`, a call through `A` ran `Mj`'s method for `Mk`'s where both have one of that name. The result was wrong, with no message, and where the two give different things it could read freed memory. And where the type's method asked two `$plain` questions in another order than the API's default, each was given the other's answer, so a value that owns memory could be copied and freed twice. One bound is enough for that, where its API has two associated types ([advisory](docs/advisories/2026-12-24-two-apis-and-shared-cells.md)). Both programs are accepted and right now, with nothing to rewrite. A program that ran with the wrong API's method gives another result, so look at what it printed before.
 - `[M: Gc + Ga]` in one place and `[M: Gc]` in the other, with `api Gc: Ga`, are the same bounds, and a type's method may write either where its API writes the other; and a `Q[X]` made in a generic bounded by `Gc` builds where `obj X: Ga + Gc`. `rig check` accepted both, and Zig stopped the build.
 - **`rig check` no longer crashes on a hint about another module's type parameter.** Where a call through a type of another module gives another type than the place it goes to expects, the hint names the type parameter an argument filled. Its name was looked up among this module's names: `if Map.remove(<m, 2)` with a `Map[Int, Int]` stopped `rig check` with an internal panic, and `w: lib.Wrap[U8] = lib.Wrap.make(n)` could say that `lib.Wrap.make` takes `main = Int`. It now says `Elem = Int`, the name `lib` gives it.
 - A generic type that only names one whose `Signal[T]` lacks its bound is no longer told to write a bound of its own. With `obj Fore[T]` holding a `*Signal[T]` above `obj Back[T]` holding a `*Fore[T]`, `rig check` also asked for `Back[T: Copy]`, which it doesn't need once `Fore[T: Copy]` is written. With `Back` first it did not ask.
