@@ -10539,6 +10539,8 @@ fn symbolContents(ctx: *SemContext, id: SymbolId) std.mem.Allocator.Error!void {
     const b = ctx.builtins;
     if (r == b.list or r == b.box or r == b.task or r == b.tasks or r == b.table or isHashTable(ctx, r)) c.glue = true;
     if (r == b.list or r == b.box or r == b.table or isHashTable(ctx, r) or r == b.cell or r == b.signal or r == b.actor or r == b.chan or r == b.frozen or r == b.task or r == b.tasks) c.plain = false;
+    // A frozen value owns the value it froze, though no field says so.
+    if (r == b.frozen) held[0] = true;
     // A unique value is never copied, so it is not plain data.
     if (ctx.symbols.items[id].flags.unique) c.plain = false;
     ctx.symbols.items[id].contents = c;
@@ -22598,6 +22600,28 @@ test "a question about a type with no answer is answered the safe way, and is an
     const frame: CloneFrame = .{ .params = &.{m}, .args = &.{ctx.types.bool_id}, .args_ctx = ctx, .parent = null, .inst = w };
     const clones = deepCloneable(ctx, item_ty, &frame, null);
     try Stop.at(t, "deepCloneable", !clones);
+}
+
+test "a frozen value owns what the value it froze owns" {
+    var r = try factsRun(
+        \\obj Dr
+        \\  n: Int
+        \\
+        \\  drop(!@)
+        \\    print(@n)
+        \\
+    );
+    defer r.deinit();
+    const ctx = &r.ctx;
+    const dr = try ctx.intern(.{ .nominal = ctx.ref(ctx.lookup(module_scope, "Dr").?) });
+    for ([_]TypeId{ dr, ctx.types.string_id, ctx.types.int_id }) |of| {
+        const frozen = try ctx.intern(.{ .parameterized_nominal = .{ .sym = ctx.builtins.frozen, .args = &.{of} } });
+        try std.testing.expectEqual(typeHasDropGlue(ctx, of), typeHasDropGlue(ctx, frozen));
+        try std.testing.expectEqual(copies(ctx, of), copies(ctx, frozen));
+        // The handle is counted, whatever it holds.
+        const handle = try ctx.intern(.{ .shared = frozen });
+        try std.testing.expect(typeHasDropGlue(ctx, handle) and copies(ctx, handle) == .no);
+    }
 }
 
 test "what keeps a type parameter from a task is found, or said to be there, when memory runs out" {
