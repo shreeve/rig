@@ -18,7 +18,7 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
-## Unreleased (0.7.11)
+## v0.7.11 (2026-12-24)
 
 > **Safety release.** 0.7.11 closes five memory-safety holes. Tasks could share
 > a `*Cell` of an error set, of a generic enum, or of an enum with a variant
