@@ -2510,6 +2510,7 @@ pub fn storeInViewed(self: *Checker, id: VarId, pos: u32, value: Value, depth: u
 /// closure captured is on a value outside it, and the closure's
 /// creation already let the captured value hold it (`walkLambda`).
 pub fn storeThroughCapture(self: *Checker, v: Var, pos: u32, value: Value) Error!void {
+    if (!try origins.checkRunning(self, value, pos)) return;
     for (value.loans) |l| if (l.root >= self.func.closure_base) {
         const name = self.vars.items[l.root].name;
         try notes.err(self, pos, "cannot store a view of `{s}` through captured `{s}`: `{s}` outlives every call of the closure, and the closure's parameters and own values last one call at most; store a value that owns its data instead, or capture the view where the closure is made, `|!{s}, +{s}|` for a `{s}` of the enclosing function", .{ name, v.name, v.name, v.name, name, name });
@@ -3064,7 +3065,7 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     if (sema.resultsOf(ctx, ty)) |tys| return callResults(self, node, temps_start, stored, result, tys);
     if (sema.holdsViewOnly(ctx, ty)) return keepViewTemps(self, temps_start, try origins.carryResult(self, ty, result));
     // A task, `f(x)&`, is its call, still running (`carryAs`).
-    const kept = if (ir.Call.task(node) != .nil) try origins.carry(self, ty, result) else try origins.carryResult(self, ty, result);
+    const kept = if (ir.Call.task(node) != .nil) try origins.running(self, node, ty, try origins.carry(self, ty, result), recv_value, arg_values) else try origins.carryResult(self, ty, result);
     if (origins.viewsOnlyRead(self, ty)) return endWriteViews(self, temps_start, stored, kept);
     return kept;
 }
@@ -3962,6 +3963,7 @@ pub fn walkReturnValueE(self: *Checker, e: lowered.Expr, part: ?TypeId) Error!Va
         // A result keeps only the loans its own type could hold.
         kept = if (part) |t| try origins.carry(self, t, value) else value;
         try rules.checkEscape(self, kept);
+        _ = try origins.checkRunning(self, kept, notes.startOf(self, expr));
         origins.recordResult(self, kept, expr);
     } else if (self.reachable and generic.genericType(self, ret)) {
         kept = value;

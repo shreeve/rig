@@ -4392,6 +4392,9 @@ pub const Requirement = union(enum) {
     /// erasing it to an API object, giving it out of `task.isolate`, or
     /// capturing it in an owned closure (`Checker.hidesNoTask`).
     no_task,
+    /// Holds no write view (`holdsWriteView`): the body gives a value that
+    /// holds the parameter, an associated type, to a method an actor runs.
+    actor_takes,
     /// One word (`isWordValue`): the body calls `compare_swap` on a `Cell`
     /// of the parameter.
     word,
@@ -4447,6 +4450,7 @@ pub const Requirement = union(enum) {
             .printable => "printing",
             .frozen => "a frozen value",
             .no_task => "a value that holds no task",
+            .actor_takes => "a value an actor's method takes",
             .word => "a Cell of one word",
             .counted => "a Cell that counts",
             .task => "a value that goes to a task",
@@ -4486,7 +4490,7 @@ pub fn requirementBody(ctx: *const SemContext, nominal: NominalContext, in: ?FnR
     const of_type = ctx.symbols.items[nominal.sym].kind == .generic_type;
     var p = param;
     if (of_type) switch (req) {
-        .task, .no_task, .word, .counted => {},
+        .task, .no_task, .actor_takes, .word, .counted => {},
         else => return no_body,
     } else while (ctx.symbols.items[p].assoc_of) |of| p = of.base;
     const bound = switch (ctx.types.get(nominal.self_type)) {
@@ -5434,6 +5438,11 @@ pub const Fact = union(enum) {
     /// The item type of an iterator whose `next` gives a view of the iterator
     /// itself, not only of what it views (`assocViewsBase`).
     itself: SymbolId,
+    /// An associated type is a write view, or holds one (`holdsWriteView`).
+    writes: SymbolId,
+    /// A value of a type, by what it names stands for, is a task or a set of
+    /// tasks, or holds one (`holdsTask`).
+    tasks: TypeId,
     /// A `holder` can own what a `view` views (`viewReach`).
     owns: struct { holder: TypeId, view: TypeId },
 };
@@ -19126,6 +19135,16 @@ pub fn reachedTypeVars(ctx: *const SemContext, ty: TypeId, out: *std.ArrayList(S
             while (parts.next()) |part| try reachedTypeVars(ctx, part, out, a);
         },
     }
+}
+
+/// The associated types a value of `ty` can reach at any depth, appended to
+/// `out`: those of a value's type parameters that may be a write view, which
+/// no parameter itself is.
+pub fn reachedItems(ctx: *const SemContext, ty: TypeId, out: *std.ArrayList(SymbolId), a: std.mem.Allocator) std.mem.Allocator.Error!void {
+    var vars: std.ArrayList(SymbolId) = .empty;
+    defer vars.deinit(a);
+    try reachedTypeVars(ctx, ty, &vars, a);
+    for (vars.items) |v| if (ctx.symbols.items[v].assoc_of != null and std.mem.findScalar(SymbolId, out.items, v) == null) try out.append(a, v);
 }
 
 /// `reachedTypeVars`, each with its module.
