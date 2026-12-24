@@ -3858,6 +3858,7 @@ pub fn inferBindings(self: *Checker, own: []const SymbolRef, args: []const Sexp,
         };
         const actual = try argType(self, value);
         if (sema.containsPoison(self.ctx, actual)) inf.poisoned = true;
+        inf.pattern = pat;
         try bindArg(self, &inf, pat, actual, @intCast(number), 0);
         // A mismatch inside the argument's type names the whole
         // parameter type and the whole argument type, as any call's
@@ -3903,6 +3904,7 @@ pub fn inferBindings(self: *Checker, own: []const SymbolRef, args: []const Sexp,
             if (sema.containsPoison(self.ctx, actual)) inf.poisoned = true;
             inf.lambda = true;
             defer inf.lambda = false;
+            inf.pattern = sema.type_invalid;
             try bindArg(self, &inf, l.pattern, actual, l.arg, 1);
             d.* = true;
             progress = true;
@@ -4056,6 +4058,7 @@ pub fn bindExpected(self: *Checker, inf: *Checker.Inference, r: Checker.ResultTy
         if (b.ty == sema.type_invalid) {
             b.ty = w.ty;
             b.expected = true;
+            b.pattern = r.pattern;
         } else if (b.ty != w.ty) b.wanted = w.ty;
     }
 }
@@ -4273,7 +4276,9 @@ pub fn inferCallTypeArgs(self: *Checker, f: FunctionType, own: []const SymbolRef
             // `String` keeps its own type, `Static`: `T` has two
             // candidates.
             const owned_lit = if (c.one_arg) null else literalAsString(self, args, c.first_ty, c.later, c.second_arg) orelse literalAsString(self, args, c.later, c.first_ty, c.first_arg);
-            if (brackets_offered and (if (literal) literalFits(self, c.first_ty, c.later) else CompatCheck.compatible(self.ctx, c.first_ty, c.later))) {
+            // Brackets take no fallible type either (`fallibleBound`).
+            const fallible = self.ctx.types.get(c.first_ty) == .fallible or self.ctx.types.get(c.later) == .fallible;
+            if (brackets_offered and !fallible and (if (literal) literalFits(self, c.first_ty, c.later) else CompatCheck.compatible(self.ctx, c.first_ty, c.later))) {
                 const fix = if (try bracketHint(self, result, i, c.later)) |brackets|
                     try self.ctx.arena.allocator().print("give it in brackets: `{s}[{s}]{s}`", .{ callee, brackets, parens })
                 else
@@ -4291,9 +4296,48 @@ pub fn inferCallTypeArgs(self: *Checker, f: FunctionType, own: []const SymbolRef
                 try self.err(pos, "conflicting types for `{s}` in the call to `{s}`: `{s}` ({s}) and `{s}` ({s}); they must have one type", .{ pname, callee, c.first, c.first_from, c.second, c.second_from });
             }
             ok = false;
-        } else if (try viewedClosureBound(self, b.ty, pname, callee, pos) or !try valueBindingFits(self, param, b, callee, pos) or !try inferredTypeFits(self, b, args)) ok = false;
+        } else if (try fallibleBound(self, param, b, callee, pos) or try viewedClosureBound(self, b.ty, pname, callee, pos) or !try valueBindingFits(self, param, b, callee, pos) or !try inferredTypeFits(self, b, args)) ok = false;
     }
     return if (ok) result else null;
+}
+
+/// Whether inference bound type parameter `param` of `callee` to a fallible
+/// type, `X!`: a type parameter stands for a value, never for a value or an
+/// error, which stands only where a call's result is named. Brackets may not
+/// give one either (`typeArg`), and `GenericCheck.misplacedArgs` refuses any
+/// instance that has one all the same. Reported, but where the argument is
+/// itself a call that may fail, or a closure literal that makes one: the
+/// failure not handled there is the error, reported as in any call.
+pub fn fallibleBound(self: *Checker, param: SymbolRef, b: Checker.Bound, callee: []const u8, pos: u32) Error!bool {
+    const f = switch (self.ctx.types.get(b.ty)) {
+        .fallible => |f| f,
+        else => return false,
+    };
+    if (sema.fallibleArgsPass(.call) or b.pattern == sema.type_invalid) return false;
+    var whole = b.pattern;
+    while (true) whole = switch (self.ctx.types.get(whole)) {
+        .optional, .read_view, .write_view => |inner| inner,
+        .type_var => return false,
+        else => break,
+    };
+    const a = self.ctx.arena.allocator();
+    const ok = try self.tyName(f.ok);
+    // What the program can do, each checked by test/cli/fallible_args.sh:
+    // no `T` stands for a `sub`'s result either; another module's
+    // declaration is not to be changed here; and the declared type with
+    // `T!` in place of `T` takes this one.
+    const fix: []const u8 = if (f.ok == self.t().void_id)
+        try a.print("and a `sub` gives no value; take it in a function that names what it gives, `{s}`, with no `{s}`", .{ try self.tyName(b.ty), sema.symbolAt(self.ctx, param).name })
+    else if (!self.ctx.owns(param))
+        (if (b.expected) try a.print("name the type of the value where the result goes, `{s}`", .{ok}) else try a.print("handle the failure inside what you pass, so that it gives {s} `{s}`", .{ resolve.an(ok), ok }))
+    else blk: {
+        const may_fail = try self.ctx.intern(.{ .fallible = .{ .ok = try self.ctx.intern(.{ .type_var = param }), .set = f.set } });
+        const takes = try sema.substituteType(self.ctx, b.pattern, .{ .params = &.{param}, .args = &.{may_fail} });
+        break :blk try a.print("declare `{s}` where `{s}` declares `{s}`", .{ try self.tyName(takes), callee, try self.tyName(b.pattern) });
+    };
+    const shown = try self.tyName(b.ty);
+    try self.err(pos, "{s} would make `{s}` of `{s}` {s} `{s}`; a type parameter stands for a value, never for a value or an error{s} {s}", .{ if (b.expected) "the type expected of the result" else try boundFrom(self, b.arg), sema.symbolAt(self.ctx, param).name, callee, resolve.an(shown), shown, if (f.ok == self.t().void_id) "," else ":", fix });
+    return true;
 }
 
 /// Whether inference bound type parameter `pname` of `callee` to
@@ -4487,6 +4531,7 @@ pub fn bindArg(self: *Checker, inf: *Checker.Inference, pattern: TypeId, actual:
                 b.ty = value;
                 b.arg = arg;
                 b.at = inf.at;
+                b.pattern = inf.pattern;
                 b.text_view = inf.viewing;
             } else if (b.ty == value) {
                 if (!inf.viewing) b.text_view = false;
@@ -4661,6 +4706,7 @@ pub fn bindReturns(self: *Checker, inf: *Checker.Inference, pattern: TypeId, act
         b.ty = a;
         b.arg = arg;
         b.at = inf.at;
+        b.pattern = inf.pattern;
     } else if (b.ty != a and b.conflict == sema.type_invalid) {
         b.conflict = a;
         b.conflict_arg = arg;
@@ -5421,6 +5467,8 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
             try self.err(pos, "`on_end` makes an arm of `task.select`, and stands only as one of its arguments: `task.select(name: ?{s}.on_end(), ...)`", .{try ViewCheck.plainText(self, CompatCheck.stripSigil(obj))});
         } else if (std.mem.eql(u8, method, "text") and (hasVariantNames(self, peeled) or peeled == self.t().symbol_id)) {
             try self.err(pos, "no method `text` on type `{s}`; a variant's name is a member, read without a call: `{s}.text`", .{ try self.tyName(peeled), try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)) });
+        } else if (try sema.addedToValues(self.ctx, peeled, .{ .method = method })) |why| {
+            try self.err(pos, "no method `{s}` on a `{s}`: {s}", .{ method, try self.tyName(peeled), why });
         } else if (sema.nominalDecl(self.ctx, peeled)) |decl| {
             const sym = decl.symbol();
             var near = ExprCheck.memberSuggest(sym.fields orelse &.{}, method, .method);

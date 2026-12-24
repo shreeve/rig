@@ -1647,6 +1647,19 @@ pub inline fn handedFault(f: HandedFault) bool {
 }
 pub const HandedFault = enum { none, empty, written, untold };
 pub const handed_can_be_wrong = @import("build_options").self_check;
+/// Whether a type parameter may be a fallible type, `X!`: never, but in a
+/// self-check build where test/cli/fallible_args.sh says so
+/// (`RIG_SELF_CHECK_FALLIBLE`). `call` leaves out the error at the call
+/// (`CallCheck.fallibleBound`), so the one at each instance stands
+/// (`GenericCheck.misplacedArgs`); `all` leaves out both, so what an `X!`
+/// owns (`holdsIn`) must stop a second copy by itself. In any other build
+/// it is `false` at compile time.
+pub inline fn fallibleArgsPass(where: FallibleArgs) bool {
+    return if (comptime fallible_args_can_pass) @intFromEnum(fallible_args_pass) >= @intFromEnum(where) else false;
+}
+pub const FallibleArgs = enum { none, call, all };
+pub const fallible_args_can_pass = @import("build_options").self_check;
+pub var fallible_args_pass: if (fallible_args_can_pass) FallibleArgs else void = if (fallible_args_can_pass) .none else {};
 /// A fault in what check records of a constant that wraps
 /// (`SemContext.recordEachConstant`), which a self-check build makes on
 /// purpose (`RIG_SELF_CHECK_EACH`) for test/cli/each_record.sh: no record, or
@@ -13163,6 +13176,7 @@ pub fn unprovidedFix(ctx: *SemContext, arg: TypeId, api: ApiRef) std.mem.Allocat
             else => null,
         };
         if (unnamed) |what| break :fix try a.print("; {s} provides no API of a program's own", .{what});
+        if (try addedToValues(ctx, arg, .{ .api = api })) |why| break :fix try a.print("; {s}", .{why});
         // An addition under a bound the argument does not meet.
         if (try conditionalConformance(ctx, arg, api)) |c| break :fix try a.print("; `{s}` provides `{s}` only where {s}", .{ try formatTypeIn(c.home, a, c.conf.ty), iname, try conditionsText(c.home, a, c.conf) });
         const decl = nominalDecl(ctx, arg) orelse break :fix try a.print("; write `add {s}: {s}` in the module of `{s}`", .{ aname, iname, iname });
@@ -13206,6 +13220,42 @@ fn conditionalConformance(ctx: *SemContext, ty: TypeId, api: ApiRef) std.mem.All
             if (ckey.eql(key)) return .{ .home = home, .conf = conf };
         }
     }
+    return null;
+}
+
+/// Why `ty` gets nothing of an addition to its type, `add Task[T]: Shape`,
+/// that has the API or the method asked for: `T` stands for a value, and
+/// `ty` is a `Task[String!]` or a `Tasks[String!]`, the only types with a
+/// fallible argument. No addition can name those (`add Task[T!]`), so the
+/// text says to write a function. Null for any other type or question.
+pub fn addedToValues(ctx: *SemContext, ty: TypeId, asked: union(enum) { api: ApiRef, method: []const u8 }) std.mem.Allocator.Error!?[]const u8 {
+    switch (ctx.types.get(ty)) {
+        .parameterized_nominal => |pn| for (pn.args) |x| {
+            if (ctx.types.get(x) == .fallible) break;
+        } else return null,
+        else => return null,
+    }
+    const a = ctx.arena.allocator();
+    const key = (try typeKey(ctx, a, ty)) orelse return null;
+    var homes: std.ArrayList(*const SemContext) = .empty;
+    try homes.append(a, ctx);
+    var it = ctx.foreign_semas.valueIterator();
+    while (it.next()) |home| try homes.append(a, home.*);
+    for (homes.items) |home| for (home.conformances.items) |conf| {
+        const ckey = (try typeKey(home, a, conf.ty)) orelse continue;
+        if (conf.params.len == 0 or !ckey.eql(key)) continue;
+        const gives = all: for (try apiClosure(home, a, conf.api)) |c| switch (asked) {
+            .api => |api| if (c.eql(api)) break :all true,
+            .method => |method| {
+                const sym = apiSymbol(home, c) orelse continue;
+                for (sym.fields orelse &.{}) |f| if (std.mem.eql(u8, f.name, method)) break :all true;
+            },
+        } else false;
+        if (!gives) continue;
+        const added = try formatTypeIn(home, a, conf.ty);
+        const param = home.symbols.items[conf.params[0]].name;
+        return try a.print("`{s}` provides `{s}` only where `{s}` is a value, never a value or an error; for one that can fail, write a function that takes a `{s}[{s}!]`", .{ added, try apiName(home, conf.api), param, symbolAt(ctx, ctx.types.get(ty).parameterized_nominal.sym).name, param });
+    };
     return null;
 }
 
@@ -13283,8 +13333,13 @@ fn providesAt(ctx: *SemContext, ty: TypeId, api: ApiRef, depth: u32) std.mem.All
 
 /// Each argument of `ty`, a generic type's instance, meets the bounds the
 /// addition `conf` (of module `home`) puts on the parameter it fills
-/// (`add Wrap[T: Shape]: Shape`).
+/// (`add Wrap[T: Shape]: Shape`), and is a value: a `Task[String!]` has no
+/// `T` for `add Task[T]: Shape` (`addedToValues`).
 fn conditionsMet(ctx: *SemContext, ty: TypeId, home: *const SemContext, conf: Conformance, depth: u32) std.mem.Allocator.Error!bool {
+    if (!fallibleArgsPass(.all)) switch (ctx.types.get(ty)) {
+        .parameterized_nominal => |pn| for (pn.args) |x| if (ctx.types.get(x) == .fallible) return false,
+        else => {},
+    };
     const bounded = for (conf.params) |p| {
         if (hasBounds(home.symbols.items[p])) break true;
     } else false;

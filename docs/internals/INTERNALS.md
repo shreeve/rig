@@ -2948,7 +2948,13 @@ through `!`, `?`, `catch`, and the left of `??`, and a result lifted into an exp
 `T?` or `T!` is matched against the `T`. Only then does a literal bind
 its default type. An argument of another shape is reported as a type
 mismatch, and disagreements are reported with a suggested bracket list
-or conversion. Argument types for inference are synthesized once
+or conversion. No parameter becomes a fallible type, `X!`, which stands
+only where a call's result is named: `fallibleBound` reports the argument
+that would make it one, and names the type to declare, `Task[T!]`. That
+is not left to one place. `misplacedArgs` refuses each instance that has
+one, however it was made, and by `holdsIn` a `X!` owns what its value or
+its error does, and never copies, which stops a second copy by itself
+(`RIG_SELF_CHECK_FALLIBLE=all`, test/cli/fallible_args.sh). Argument types for inference are synthesized once
 (`argType`), without the expected type the call later checks them
 with, so the generic instances found there are not recorded
 (`tentative`), and a generic call whose result is a type parameter
@@ -3098,7 +3104,7 @@ the same compile-time parameters and bounds (Stage 3 conformance).
 Emit is unchanged: the witness passes the arguments.
 `checkGenericInstantiations` then checks every instance's type
 arguments where they stand (`misplacedArgs`: a value holding a Cell by
-value, or a write view, is no type argument, [Sema](#sema)), and every
+value, a write view, or a fallible type is no type argument, [Sema](#sema)), and every
 instance against the requirements (`checkRequirements`), reporting at the site with a note
 at the operation, and the ownership checker checks each against the
 body's ownership assumptions ([Ownership](#ownership)).

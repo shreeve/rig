@@ -5,6 +5,7 @@ const std = @import("std");
 const parser = @import("../parser.zig");
 const rig = @import("../rig.zig");
 const sema = @import("../sema.zig");
+const resolve = @import("../resolve.zig");
 const SemContext = sema.SemContext;
 const SymbolId = sema.SymbolId;
 const SymbolRef = sema.SymbolRef;
@@ -196,6 +197,17 @@ pub fn checkConformance(ctx: *SemContext, index: usize) Error!void {
     // of the type may answer who asks for one (`obj X: A + B`, `B` over
     // `A`).
     try sema.inferAssoc(ctx, @intCast(index));
+    if (!sema.fallibleArgsPass(.all)) for (ctx.conformances.items[index].assoc) |x| if (ctx.types.get(x.ty) == .fallible) {
+        const shown = try sema.formatType(ctx, x.ty);
+        const of = try sema.apiName(ctx, x.api);
+        const ok = try sema.formatType(ctx, sema.okOf(ctx, x.ty));
+        // Another module's API is not to be changed here.
+        const fix = if (x.api.module_id == ctx.module_id)
+            try a.print("declare `{s}!` where a method of `{s}` gives `{s}`", .{ x.name, of, x.name })
+        else
+            try a.print("handle the failure in the method of `{s}`, so that it gives {s} `{s}`", .{ tname, resolve.an(ok), ok });
+        try ctx.err(conf.pos, "`{s}` would make `{s}` of `{s}` {s} `{s}`; an associated type stands for a value, never for a value or an error: {s}", .{ tname, x.name, of, resolve.an(shown), shown, fix });
+    };
     var members: std.ArrayList(sema.WitnessMember) = .empty;
     defer ctx.conformances.items[index].members = members.items;
     for (wanted.items, 0..) |w, wi| {

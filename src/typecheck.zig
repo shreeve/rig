@@ -3745,6 +3745,9 @@ pub const Checker = struct {
         ty: TypeId = sema.type_invalid,
         arg: u32 = 0,
         at: Where = .{},
+        /// The whole type of the parameter or field that argument `arg`
+        /// fills (`Inference.pattern`).
+        pattern: TypeId = sema.type_invalid,
         conflict: TypeId = sema.type_invalid,
         conflict_arg: u32 = 0,
         conflict_at: Where = .{},
@@ -3789,6 +3792,8 @@ pub const Checker = struct {
         exact: u8 = 0,
         /// Where inside the argument `bindArg` is matching.
         at: Where = .{},
+        /// The whole type `bindArg` matches the argument against.
+        pattern: TypeId = sema.type_invalid,
         /// `bindArg` is matching the `T` of a `?T` against a `?String`.
         viewing: bool = false,
         /// `bindArg` is matching a closure literal, whose failure binds

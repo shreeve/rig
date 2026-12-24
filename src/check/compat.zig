@@ -53,14 +53,15 @@ pub fn bindingValue(ctx: *const SemContext, ty: TypeId) TypeId {
 }
 
 /// Whether `ty` can be written in an expression's bracket list
-/// (`id[Wrap[Int]](...)`): array, slice, and function types cannot.
+/// (`id[Wrap[Int]](...)`): array, slice, and function types cannot, and a
+/// fallible type is no type argument (`CallCheck.fallibleBound`).
 pub fn spelledInBrackets(ctx: *const SemContext, ty: TypeId) bool {
     return switch (ctx.types.get(ty)) {
-        .slice, .array, .function => false,
         .optional, .read_view, .write_view, .shared, .weak => |inner| spelledInBrackets(ctx, inner),
-        .fallible => |inner| spelledInBrackets(ctx, inner.ok),
+        .slice, .array, .function, .fallible => false,
         .parameterized_nominal => |pn| for (pn.args) |arg| {
-            if (!spelledInBrackets(ctx, arg)) break false;
+            // `Task[String!]` names a result.
+            if (!spelledInBrackets(ctx, sema.okOf(ctx, arg))) break false;
         } else true,
         else => true,
     };

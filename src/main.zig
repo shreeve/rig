@@ -499,6 +499,7 @@ pub fn main(init: std.process.Init) !void {
         sema.handed_fault = if (std.mem.startsWith(u8, fault, "empty")) .empty else if (std.mem.startsWith(u8, fault, "untold")) .untold else .written;
         sema.handed_unchecked = std.mem.endsWith(u8, fault, "-unchecked");
     };
+    if (sema.fallible_args_can_pass) sema.fallible_args_pass = std.meta.stringToEnum(sema.FallibleArgs, env.get("RIG_SELF_CHECK_FALLIBLE") orelse "") orelse .none;
     if (sema.each_can_be_wrong) if (env.get("RIG_SELF_CHECK_EACH")) |fault| {
         sema.each_fault = std.meta.stringToEnum(sema.EachFault, fault) orelse .none;
     };
