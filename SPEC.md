@@ -16679,10 +16679,13 @@ cannot change `xs` while a read view of it is still in use
 end; dropping one that cannot fail waits for it. Either way its result
 is dropped, so no task outlives the scope that holds it, nor its views.
 A task alone as a statement, `log(e)&`, is rejected: it would be
-dropped at once. A fallible task the normal path leaves without waiting
-for is rejected, since its error would be lost; where an error passes
-on (`!`), a `return`, or a `break` leaves its scope early, the task is
-dropped.
+dropped at once. A fallible task is waited for, moved on, or dropped
+with `<t` on every path that ends its scope, leaves it by a `return`, a
+`break`, a `continue`, or an `x?`, or writes a new value over it; one
+that some path there still holds is rejected, since its error would be
+lost. So is one no name holds, as in `_ = f()&`. A view of it neither
+settles it nor owes anything. Only where an error passes on (`!`) is
+the task dropped.
 
 ```rig
 error Parity
@@ -17704,8 +17707,8 @@ sub main()!
 ```
 
 A race waits on the ends of several tasks, and the first to end wins.
-The others are still held, and drop as any task does: one that can
-fail is canceled then.
+The others are still held: each arm drops those that can fail with `<`,
+which cancels them.
 
 ```rig
 use std.task
@@ -17723,9 +17726,16 @@ sub main()!
     far:  ?far.on_end(),
     late: time.after(1)
   )!
-    .near => print("near", >near!)
-    .far => print("far", >far!)
-    .late => print("late")
+    .near =>
+      <far
+      print("near", >near!)
+    .far =>
+      <near
+      print("far", >far!)
+    .late =>
+      <near
+      <far
+      print("late")
 ```
 
 ```output
