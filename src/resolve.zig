@@ -2266,8 +2266,48 @@ fn declaredIntType(ctx: *const SemContext, node: Sexp) ?sema.IntInfo {
 /// The checks on declared types that need to know what every type holds
 /// (`sema.computeContents`).
 pub fn checkDeclarations(ctx: *SemContext) Error!void {
-    for (ctx.deferred_checks.items) |c| try runCheck(ctx, c);
+    // A bound an instance lacks is reported once, at the parameter to
+    // write it on, and holds from there on as though written: the types
+    // that name that one have it implied, and an instance that met the
+    // bounds before is asked again. So what is reported never hangs on
+    // the order the declarations stand in.
+    var met: std.ArrayList(DeferredCheck.Asked) = .empty;
+    defer met.deinit(ctx.allocator);
+    var added = false;
+    for (ctx.deferred_checks.items) |check| switch (check) {
+        .bounds => |c| if (try meetsBounds(ctx, c)) try met.append(ctx.allocator, c) else {
+            added = true;
+        },
+        else => try runCheck(ctx, check),
+    };
+    while (added) {
+        added = false;
+        var i: usize = 0;
+        while (i < met.items.len) {
+            if (try meetsBounds(ctx, met.items[i])) {
+                i += 1;
+                continue;
+            }
+            _ = met.orderedRemove(i);
+            added = true;
+        }
+    }
     ctx.deferred_checks.clearAndFree(ctx.allocator);
+}
+
+/// Whether the instance `c` spells meets its bounds; one it lacks is
+/// reported, and implied from then on by what names it (`impliedFixpoint`).
+fn meetsBounds(ctx: *SemContext, c: DeferredCheck.Asked) Error!bool {
+    const pn = ctx.types.get(c.ty).parameterized_nominal;
+    if (sema.symbolAt(ctx, pn.sym).type_params == null) return true;
+    const met = blk: {
+        const widened = try sema.rewiden(ctx, c.widened);
+        defer sema.restoreOwnerBounds(ctx, widened);
+        break :blk try sema.checkBounds(ctx, sema.paramRefs(ctx, pn.sym), pn.args, c.pos, .{ .type = c.ty });
+    };
+    // Past the bounds a method adds, which its type's namers do not have.
+    if (!met) try impliedFixpoint(ctx);
+    return met;
 }
 
 /// A rule on a spelled type that depends on what other types hold.
@@ -2284,11 +2324,13 @@ pub const DeferredCheck = union(enum) {
     /// while declarations are resolved: its arguments meet its bounds by
     /// the declaration's, asked once every implied bound is known, under
     /// the bounds a method there adds (`widened`; `TypeResolver.instanceOf`).
-    bounds: struct { pos: u32, ty: TypeId, widened: []const sema.WidenedBound },
+    bounds: Asked,
     /// `*fun(...) -> R`, with the function type spelled at `node`.
     /// A type spelled at `node` that stands at `home`, where a value
     /// holding a Cell may not (`sema.misplaced`).
     cell_home: struct { node: Sexp, ty: TypeId, home: sema.Home },
+
+    const Asked = struct { pos: u32, ty: TypeId, widened: []const sema.WidenedBound };
 };
 
 fn runCheck(ctx: *SemContext, check: DeferredCheck) Error!void {
@@ -2309,12 +2351,7 @@ fn runCheck(ctx: *SemContext, check: DeferredCheck) Error!void {
         },
         .builtin => |c| if (try builtinElementError(ctx, c.sym, c.args)) |msg| try ctx.err(c.pos, "{s}", .{msg}),
         .instance_stacking => |c| try sema.checkInstanceStacked(ctx, c.ty, c.pos),
-        .bounds => |c| {
-            const pn = ctx.types.get(c.ty).parameterized_nominal;
-            const widened = try sema.rewiden(ctx, c.widened);
-            defer sema.restoreOwnerBounds(ctx, widened);
-            if (sema.symbolAt(ctx, pn.sym).type_params != null) _ = try sema.checkBounds(ctx, sema.paramRefs(ctx, pn.sym), pn.args, c.pos, .{ .type = c.ty });
-        },
+        .bounds => |c| _ = try meetsBounds(ctx, c),
         .cell_home => |c| if (sema.misplaced(ctx, c.ty, c.home) == .cell) {
             const shown = try sema.formatType(ctx, c.ty);
             try ctx.errAt(c.node, sema.cell_misplaced, .{ shown, shown });
