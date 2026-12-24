@@ -506,7 +506,6 @@ runs asks "3 1"
 # bounds of each parameter taken for none, and `written`, the order that the
 # bounds are written in.
 stops() {
-    local out
     out=$(RIG_SELF_CHECK_HANDED=$2 rig build "$1.rig" 2>&1)
     expect_rc $? 1 "$1, $2: $out"
     expect_has "$out" "$3" "$1, $2"
@@ -515,3 +514,8 @@ stops views empty "views.rig\`: \`M\` takes 0 tables, and its bounds reach 2 API
 stops views empty-unchecked "use of undeclared identifier 'W_M_"
 stops views written "in another order what a call through the API hands on; nothing was built"
 stops views written-unchecked "where one is taken; please report it"
+# So does a check that cannot tell: here it finds no module but its own.
+stops two untold "two.rig\`: the compiler cannot tell what module "
+expect_has "$out" "declares; that is a fault of the compiler, not of the program; nothing was built, please report it" "two, untold"
+out=$(RIG_SELF_CHECK_HANDED=untold-unchecked rig run two.rig 2>&1) || fail $? "two, untold-unchecked: $out"
+expect_eq "$out" $'one two\none' "two, untold-unchecked"
