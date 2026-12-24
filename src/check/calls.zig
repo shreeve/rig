@@ -894,12 +894,17 @@ pub fn namedTypeValue(self: *Checker, nt: Checker.NamedType) Error!TypeId {
     return self.ctx.intern(.{ .nominal = nt.ref(self.ctx) });
 }
 
+/// The error for `field` named as a member of the union of sets `set`.
+pub fn unionNames(self: *Checker, pos: u32, set: []const u8, field: []const u8) Error!void {
+    try self.err(pos, "`{s}` is a union of error sets, which lists no members of its own: name the member with its set (`E.{s}`)", .{ set, field });
+}
+
 /// `Type.variant`: a variant without a payload.
 pub fn typeMember(self: *Checker, e: Sexp, nt: Checker.NamedType, field: []const u8, pos: u32) Error!TypeId {
     const tname = try namedTypeName(self, nt);
     const members = nt.sym.fields orelse {
         if (nt.sym.error_parts != null) {
-            try self.err(pos, "`{s}` is a union of error sets, which lists no members of its own: name the member with its set (`E.{s}`)", .{ tname, field });
+            try unionNames(self, pos, tname, field);
         } else try self.err(pos, "opaque type `{s}` has no members", .{tname});
         return self.t().invalid_id;
     };
@@ -1581,8 +1586,12 @@ pub fn indexInto(self: *Checker, e: Sexp, obj_ty: TypeId) Error!TypeId {
     // A type an integer cannot index is said so first, whatever the
     // index is: one error, not two.
     if (!integerIndexed(self, obj_ty)) {
-        const quiet_ty = try FlowCheck.synthQuiet(self, index);
-        if (self.isPoison(quiet_ty)) return quiet_ty;
+        const m = FlowCheck.beginQuiet(self);
+        const quiet_ty = try PatternCheck.synthExpr(self, index);
+        const wrong = try FlowCheck.endQuiet(self, m) > 0;
+        // An index whose error was given before is the one error; the error
+        // of one found wrong only here was taken back with the quiet check.
+        if (self.isPoison(quiet_ty) and !wrong) return quiet_ty;
         return rejectIndexed(self, e, obj_ty, quiet_ty);
     }
     const idx_ty = try ViewCheck.synthValue(self, index);

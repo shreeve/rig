@@ -6516,7 +6516,7 @@ const Lowerer = struct {
     /// (`fun Bag[T: Copy].out`).
     fn ownerBoundFacts(self: *Lowerer, e: Sexp, decl: sema.NominalDecl, mname: []const u8, recv: TypeId) Error!void {
         const own = for (decl.symbol().fields orelse &.{}) |f| {
-            if (f.is_method and std.mem.eql(u8, f.name, mname)) break f.own_params;
+            if (f.is_method and std.mem.eql(u8, f.name, mname)) break f.own.params;
         } else return;
         if (own.len == 0) return;
         const args = switch (self.ctx.types.get(sema.unwrapViews(self.ctx, recv))) {

@@ -525,6 +525,37 @@ fail "`.name` in no set a union joins", "no set `L` joins has a member `.zzz`"
       2
   print(v)
 
+fail "a misspelled member with a payload, in a match on a union", "12:7: no variant `badq` on enum `E`", "14:7: no variant `badq` on enum `E`", "16:7: `L` is a union of error sets, which lists no members of its own: name the member with its set (`E.bad`)", "19:7: no variant `bad` on enum `F`", "24:7: no variant `badq` on enum `E`", errors: 5
+  error E
+    bad(at: Int)
+    lost
+  error F
+    gone
+  error L = E | F
+
+  sub f(e: L, n: Int)
+    if n == 0
+      print("none")
+    match e
+      E.badq(at) => print(at + n)
+      E.bad(at) => print(at)
+      E.badq(_) => print("some")
+      F.gone => print("gone")
+      L.bad(at) => print(-at)
+      _ => print("other")
+    match e
+      F.bad(at) => print(at)
+      _ => print("other")
+
+  sub any(e: error)
+    match e
+      E.badq(at) => print(at)
+      _ => print("other")
+
+  sub main()
+    f(E.bad(3), 1)
+    any(F.gone)
+
 fail "a closure's set, named in a message", "`loose` may fail with any error, and this closure declares `Int!A`"
   error A
     x

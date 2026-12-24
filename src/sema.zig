@@ -1357,12 +1357,12 @@ pub const Field = struct {
     is_default: bool = false,
     /// A method declared under bounds on its type's parameters (`fun
     /// Wrap[T: Print].show(?@)`): what each adds, which a call's type
-    /// arguments must provide.
-    owner_bounds: []const OwnerBound = &.{},
-    /// Such a method's own parameters, which stand for its type's in its
-    /// body (`OwnerMethod`) and in `ty`, its signature: what a use gives
-    /// the type's, it gives them (`methodSubst`).
-    own_params: []const SymbolId = &.{},
+    /// arguments must provide; and the method's own parameters, which
+    /// stand for its type's in its body and in `ty`, its signature: what a
+    /// use gives the type's, it gives them (`methodSubst`). Both empty for
+    /// any other. Behind a pointer, as few methods have one and a field is
+    /// often copied.
+    own: *const OwnerMethod = &.{},
 };
 
 /// A bound a method adds to one of its type's parameters (`fun Wrap[T:
@@ -1382,7 +1382,7 @@ pub const OwnerBound = struct {
 /// is checked over them, `@` a `Bag[T]` at them, as an addition's is
 /// over the addition's, so its bounds say nothing of the type or of any
 /// other method.
-pub const OwnerMethod = struct { bounds: []const OwnerBound, params: []const SymbolId };
+pub const OwnerMethod = struct { bounds: []const OwnerBound = &.{}, params: []const SymbolId = &.{} };
 
 /// The witnesses a call passes a method under bounds (`OwnerBound`), one
 /// for each API of a program's own that its parameters reach and its type's
@@ -5241,7 +5241,7 @@ fn markPlainBit(ctx: *SemContext, sym: SymbolId) std.mem.Allocator.Error!bool {
 /// that holds it as no field, `Tag[T]` at a `T` that owns), the parameter that
 /// makes them differ, as a message names it, and null where they agree.
 fn plainDiffers(ctx: *SemContext, generic: TypeId, concrete: TypeId, subst: TypeSubst) std.mem.Allocator.Error!?[]const u8 {
-    if (!ctx.typeInfo(generic).has_type_var or ctx.typeInfo(concrete).has_type_var) return null;
+    if (!ctx.typeInfo(generic).has_type_var or ctx.typeInfo(concrete).has_type_var or containsPoison(ctx, concrete)) return null;
     const leaves = try plainLeafRefs(ctx, generic);
     var bit = leaves != null;
     var owner: ?SymbolRef = null;
@@ -5648,6 +5648,10 @@ pub const SemContext = struct {
     /// module (`checkedBefore`), whose error explains the expressions
     /// here typed `invalid` (`checkTypedClean`).
     failed_elsewhere: bool = false,
+    /// The key of each expression given a type with `invalid` in it
+    /// (`recordType`), in a trial taken back too: only where one still has
+    /// such a type is the tree walked for it (`checkTypedClean`).
+    typed_poison: std.ArrayList(u64) = .empty,
     /// An import is `fixed` (`CheckOptions.below_fixed`).
     below_fixed: bool = false,
     /// The first type this module may have interned: the facts of every
@@ -5794,7 +5798,7 @@ pub const SemContext = struct {
     type_witnesses: FastMap(TypeId, []const ArgWitness) = .empty,
     /// Where the name of each method declared under bounds on its type's
     /// parameters is -> those bounds and its own parameters.
-    owner_methods: FastMap(u32, OwnerMethod) = .empty,
+    owner_methods: FastMap(u32, *const OwnerMethod) = .empty,
     /// Each such parameter -> its type's, which it stands for.
     stands_for: FastMap(SymbolId, SymbolId) = .empty,
     /// Where the name is of each method of a generic type's body that was
@@ -6252,6 +6256,7 @@ pub const SemContext = struct {
         self.interned.deinit(self.allocator);
         self.interned_set.deinit(self.allocator);
         self.typed_instances.deinit(self.allocator);
+        self.typed_poison.deinit(self.allocator);
         self.deferred_checks.deinit(self.allocator);
         self.conformances.deinit(self.allocator);
         self.type_witnesses.deinit(self.allocator);
@@ -7260,8 +7265,10 @@ pub const SemContext = struct {
     pub fn ownerTreeOf(self: *SemContext, root: Sexp) std.mem.Allocator.Error!struct { owners: []const FrameOwner, from: u32 } {
         const all = self.frame_owners.items;
         if (self.owner_at.count() != all.len) {
-            try self.owner_at.ensureTotalCapacity(self.allocator, @intCast(all.len));
-            for (all, 0..) |o, i| self.owner_at.putAssumeCapacity(decisionKeyOf(o.root).?, @intCast(i));
+            // `put`, as the other maps of this type are filled: a caller of
+            // `putAssumeCapacity` too would leave `put` a call inside it,
+            // for each of them.
+            for (all, 0..) |o, i| try self.owner_at.put(self.allocator, decisionKeyOf(o.root).?, @intCast(i));
         }
         const from = self.owner_at.get(decisionKeyOf(root).?) orelse return .{ .owners = &.{}, .from = 0 };
         var end = from + 1;
@@ -7597,12 +7604,16 @@ pub const SemContext = struct {
     }
 
     pub fn recordType(self: *SemContext, node: Sexp, ty: TypeId) !void {
-        try self.putIn(.check, .types, recordExprKey(node) orelse return, ty);
+        const key = recordExprKey(node) orelse return;
+        try self.putIn(.check, .types, key, ty);
         // A Cell of an API object is Stage 5's: a program that makes one
         // without declaring its type is rejected here, once.
         const info = self.typeInfo(ty);
         if (info.instance) try self.typed_instances.put(self.allocator, ty, {});
-        if (info.object) if (objectCell(self, ty)) |cell| if (!objectRejected(self)) try objectUnbuiltError(self, self.startOf(node), object_cell, .{try formatType(self, cell)});
+        if (info.object or info.poison) {
+            if (info.poison) try self.typed_poison.append(self.allocator, key);
+            if (info.object) if (objectCell(self, ty)) |cell| if (!objectRejected(self)) try objectUnbuiltError(self, self.startOf(node), object_cell, .{try formatType(self, cell)});
+        }
         // An element read copies its value, or is reached where it is,
         // as its type says (`copiesElem`), decided with the type.
         if (node.isKind(.index)) {
@@ -9202,10 +9213,8 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     try reportStrays(&ctx);
     try reportUnresolved(&ctx);
     ctx.seal(.check);
-    if (self_check) {
-        try checkBindingAccess(&ctx);
-        try checkTypedClean(&ctx, tree);
-    }
+    if (self_check) try checkBindingAccess(&ctx);
+    try checkTypedClean(&ctx, tree);
     timing.stop(opts.timing, .typecheck, t0);
     t0 = timing.start(opts.timing);
     try lowering.lowerChecked(&ctx, tree);
@@ -9411,11 +9420,17 @@ fn reportUnresolved(ctx: *SemContext) std.mem.Allocator.Error!void {
 /// whose diagnostic was dropped, and emit would write what nothing
 /// checked. Reported at the first such expression, unless an instance's
 /// check in an earlier module reported the error (`failed_elsewhere`).
-/// Debug and test builds only.
 fn checkTypedClean(ctx: *SemContext, tree: Sexp) std.mem.Allocator.Error!void {
     if (ctx.hasErrors() or ctx.failed_elsewhere) return;
     // `reportLost` says why.
     if (ctx.program_types.lost) |lost| if (lost.of != null) return;
+    const left = for (ctx.typed_poison.items) |key| {
+        if (ctx.facts.types.get(key)) |ty| if (containsPoison(ctx, ty)) break true;
+    } else false;
+    if (!left) {
+        if (self_check) std.debug.assert(typedInvalid(ctx, tree) == null);
+        return;
+    }
     if (typedInvalid(ctx, tree)) |e| try ctx.errAt(e, "internal error: `{s}` is typed `invalid`, and no error says why", .{diag.textOf(ctx.source, ctx.span(e))});
 }
 
@@ -10219,11 +10234,11 @@ fn checkSelfNesting(ctx: *SemContext) std.mem.Allocator.Error!void {
         for (sym.fields orelse &.{}) |f| {
             if (!f.is_method) continue;
             // One under bounds is expanded over its own parameters.
-            const at_own = f.own_params.len > 0;
-            if (try selfSeed(ctx, f.name, if (at_own) try ctx.refs(f.own_params) else outer, f.ty, f.decl_pos)) |item| {
+            const at_own = f.own.params.len > 0;
+            if (try selfSeed(ctx, f.name, if (at_own) try ctx.refs(f.own.params) else outer, f.ty, f.decl_pos)) |item| {
                 try work.append(ctx.allocator, item);
             } else if (type_item) |of_type| {
-                const subst = if (at_own) try standIns(ctx, f.own_params, f.own_params) else of_type;
+                const subst = if (at_own) try standIns(ctx, f.own.params, f.own.params) else of_type;
                 // A method of the type at its own parameters, by its body:
                 // what it spells, and the methods it reaches.
                 const fun: FnRef = .{ .module = ctx.module_id, .pos = f.decl_pos };
@@ -12386,7 +12401,7 @@ pub fn instanceHeapStacked(ctx: *SemContext, inst: TypeId) std.mem.Allocator.Err
     if (sym.type_params == null) return null;
     const subst: TypeSubst = .{ .params = paramRefs(ctx, pn.sym), .args = pn.args };
     for (sym.fields orelse &.{}) |f| {
-        if (!try meetsBounds(ctx, f.owner_bounds, pn.args)) continue;
+        if (!try meetsBounds(ctx, f.own.bounds, pn.args)) continue;
         const at = try methodSubst(ctx, f, if (ctx.owns(pn.sym)) null else pn.sym.module_id, subst);
         if (f.ty != type_invalid) if (findHeapStacked(ctx, try substituteType(ctx, f.ty, at))) |found| return found;
         for (f.payload orelse &.{}) |pf| {
@@ -13897,7 +13912,7 @@ pub fn iterItem(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!IterShape 
         .value => "takes `<@`",
         else => "takes no self",
     } };
-    if (next.field.owner_bounds.len > 0) return .{ .malformed = "is declared under a bound on its type's parameters, which the loop does not state" };
+    if (next.field.own.bounds.len > 0) return .{ .malformed = "is declared under a bound on its type's parameters, which the loop does not state" };
     if (next.fn_ty.params.len != 1) return .{ .malformed = "takes more than `@`" };
     if (next.fn_ty.ct_params.len > 0) return .{ .malformed = "takes compile-time parameters" };
     return switch (ctx.types.get(next.fn_ty.returns)) {
@@ -14115,6 +14130,18 @@ pub fn assocSubst(ctx: *SemContext, sym: SymbolRef, subst: TypeSubst) std.mem.Al
     const base = homeOf(ctx, sym).ref(of.base);
     const arg = subst.lookup(base) orelse try assocSubst(ctx, base, subst) orelse return null;
     return assocType(ctx, arg, of.api, of.name);
+}
+
+/// Whether `subst` gives the base of associated type `sym`, or the base of
+/// that one, an argument that gives no such type (`assocSubst`): the
+/// argument is wrong, which has its error, or the program has one that says
+/// what was not found (`assocUndecided`).
+fn assocMissing(ctx: *SemContext, sym: SymbolRef, subst: TypeSubst) std.mem.Allocator.Error!bool {
+    const of = symbolAt(ctx, sym).assoc_of orelse return false;
+    const base = homeOf(ctx, sym).ref(of.base);
+    const arg = subst.lookup(base) orelse try assocSubst(ctx, base, subst) orelse return assocMissing(ctx, base, subst);
+    if (!containsPoison(ctx, arg)) assocUndecided(ctx, "substituteType, of what an argument gives an associated type,", sym, arg);
+    return true;
 }
 
 /// What the conformance by which `ty` provides `api` gives its associated
@@ -14984,16 +15011,28 @@ pub const TypeSubst = struct {
     }
 };
 
-/// Replace every `type_var` and `ct_param` in `ty_id` that `subst` maps.
+/// Replace every `type_var` and `ct_param` in `ty_id` that `subst` maps. A
+/// type made with a poison part is poison itself, as one written so is
+/// (`resolve.TypeResolver`): the part has its error, and no message names a
+/// `List[invalid]`. A function keeps its other parameters, which a call of it
+/// is still checked against.
 pub fn substituteType(ctx: *SemContext, ty_id: TypeId, subst: TypeSubst) std.mem.Allocator.Error!TypeId {
     if (subst.isEmpty() or !ctx.typeInfo(ty_id).has_type_var) return ty_id;
+    const new = try substituteParts(ctx, ty_id, subst);
+    if (new == ty_id or !containsPoison(ctx, new)) return new;
+    return switch (ctx.types.get(ty_id)) {
+        .type_var, .ct_param, .function => new,
+        else => ctx.types.invalid_id,
+    };
+}
+
+/// `substituteType` of a type that names a parameter, part by part.
+fn substituteParts(ctx: *SemContext, ty_id: TypeId, subst: TypeSubst) std.mem.Allocator.Error!TypeId {
     const ty = ctx.types.get(ty_id);
     switch (ty) {
-        .type_var => |sym| return subst.lookup(sym) orelse (try assocSubst(ctx, sym, subst)) orelse {
-            // Left as it is, it would pass for one a later instance binds.
-            if (symbolAt(ctx, sym).assoc_of) |of| if (subst.lookup(homeOf(ctx, sym).ref(of.base))) |base| if (!containsPoison(ctx, base)) assocUndecided(ctx, "substituteType, of what an argument gives an associated type,", sym, base);
-            return ty_id;
-        },
+        // One whose base is given and gives none would pass, left as it is,
+        // for one a later instance binds.
+        .type_var => |sym| return subst.lookup(sym) orelse (try assocSubst(ctx, sym, subst)) orelse if (try assocMissing(ctx, sym, subst)) ctx.types.invalid_id else ty_id,
         .ct_param => |sym| return subst.lookup(sym) orelse ty_id,
         inline .read_view, .write_view, .shared, .weak, .optional, .range, .callable, .slot => |inner, tag| {
             const new_inner = try substituteType(ctx, inner, subst);
@@ -19447,10 +19486,10 @@ pub fn selfSubst(ctx: *SemContext, gref: SymbolRef) std.mem.Allocator.Error!Type
 /// one), binds: its type's arguments `recv`, for its own parameters where
 /// it is under bounds (`OwnerMethod`).
 pub fn methodSubst(ctx: *SemContext, f: Field, module: ?u32, recv: TypeSubst) std.mem.Allocator.Error!TypeSubst {
-    if (f.own_params.len == 0 or f.own_params.len != recv.args.len) return recv;
+    if (f.own.params.len == 0 or f.own.params.len != recv.args.len) return recv;
     const home: *const SemContext = if (module) |m| moduleAt(ctx, m) orelse return recv else ctx;
-    const params = try ctx.arena.allocator().alloc(SymbolRef, f.own_params.len);
-    for (f.own_params, params) |p, *out| out.* = home.ref(p);
+    const params = try ctx.arena.allocator().alloc(SymbolRef, f.own.params.len);
+    for (f.own.params, params) |p, *out| out.* = home.ref(p);
     return .{ .params = params, .args = recv.args };
 }
 
@@ -22644,7 +22683,7 @@ test "a question about a type with no answer is answered the safe way, and is an
     t.lost = null;
     const item_ty = try ctx.intern(.{ .type_var = ctx.ref(item) });
     const left = try substituteType(ctx, item_ty, .{ .params = &.{ctx.ref(m)}, .args = &.{ctx.types.int_id} });
-    try Stop.refused(ctx, "substituteType", "cannot decide what `M.Item` is where `M` is `Int`", left == item_ty);
+    try Stop.refused(ctx, "substituteType", "cannot decide what `M.Item` is where `M` is `Int`", left == ctx.types.invalid_id);
     const all = try withAssoc(ctx, &.{ctx.ref(m)}, &.{ctx.types.int_id});
     try Stop.refused(ctx, "withAssoc", "cannot decide what `M.Item` is where `M` is `Int`", all.args.len == 2 and all.args[1] == type_unresolved);
     const asked = ctx.symbols.items[ctx.lookup(module_scope, "ask").?].ty;
@@ -22961,6 +23000,29 @@ test "trail: a rollback gives each fact and symbol the value it had at the mark,
     try std.testing.expectEqual(@as(usize, 0), ctx.trail.entries.items.len);
     try ctx.recordType(plus, ctx.types.bool_id);
     try std.testing.expectEqual(@as(usize, 0), ctx.trail.entries.items.len);
+}
+
+test "an expression left typed invalid with no error is an internal error, and one a trial typed so is not" {
+    var r = try factsRun(
+        \\sub main()
+        \\  print(1 + 2)
+        \\
+    );
+    defer r.deinit();
+    const ctx = &r.ctx;
+    // The test writes the module check's columns after the check sealed them.
+    ctx.sealed = .empty;
+    const plus = findNode(r.tree, .@"+").?;
+
+    const m = ctx.mark();
+    try ctx.recordType(plus, ctx.types.invalid_id);
+    try ctx.rollback(m);
+    try checkTypedClean(ctx, r.tree);
+    try std.testing.expectEqual(0, ctx.diagnostics.items.len);
+
+    try ctx.recordType(plus, ctx.types.invalid_id);
+    try checkTypedClean(ctx, r.tree);
+    try std.testing.expectEqualStrings("internal error: `1 + 2` is typed `invalid`, and no error says why", ctx.diagnostics.items[0].message);
 }
 
 test "trail: a rewrite's rollback gives a symbol made since the mark what it was made as; a rollback leaves what was written to it" {

@@ -3098,7 +3098,7 @@ fn bothForms(self: *Checker, call: ?Sexp, obj: Sexp, value: TypeId, method: []co
     if (value == self.t().string_id and std.mem.eql(u8, method, "push")) return a.print("`{s}`", .{through});
     // Its own, under a bound that this instance does not meet, is no call.
     if (try CallCheck.findMethod(self, value, method)) |m| switch (self.ctx.types.get(value)) {
-        .parameterized_nominal => |pn| if (!try sema.meetsBounds(self.ctx, m.field.owner_bounds, pn.args)) return a.print("`{s}`", .{through}),
+        .parameterized_nominal => |pn| if (!try sema.meetsBounds(self.ctx, m.field.own.bounds, pn.args)) return a.print("`{s}`", .{through}),
         else => {},
     };
     // A length and a variant's name are read, not called.
@@ -3717,7 +3717,7 @@ pub fn actorCall(self: *Checker, callee: Sexp, obj: Sexp, value: TypeId, method:
         return CallCheck.badCall(self, args, pos, "no method `{s}` on `{s}`, the value of actor `{s}`", .{ method, try self.tyName(value), shown });
     };
     const self_mode = m.field.self_mode;
-    if (m.field.owner_bounds.len > 0) return CallCheck.badCall(self, args, pos, "`{s}` is declared under a bound on its type's parameters, and an actor's handle calls no such method: call it in a method of `{s}`", .{ method, try self.tyName(value) });
+    if (m.field.own.bounds.len > 0) return CallCheck.badCall(self, args, pos, "`{s}` is declared under a bound on its type's parameters, and an actor's handle calls no such method: call it in a method of `{s}`", .{ method, try self.tyName(value) });
     switch (self_mode) {
         .none => return CallCheck.badCall(self, args, pos, "`{s}` takes no self: call it through its type, `{s}.{s}(...)`", .{ method, try self.tyName(value), method }),
         .value => return CallCheck.badCall(self, args, pos, "`{s}` takes its value, which the actor keeps: a handle calls a `?@` or `!@` method", .{method}),

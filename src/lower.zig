@@ -1494,8 +1494,6 @@ const Lowerer = struct {
         return l.addExpr(.{ .block = h });
     }
 
-    /// Wrap expression `id`, node `e`'s, in each coercion its context
-    /// makes of it, innermost first, and record them.
     /// Record the key of each node a coercion fact names.
     fn coercibleNodes(l: *Lowerer) std.mem.Allocator.Error!void {
         const f = &l.ctx.facts;
@@ -1507,10 +1505,18 @@ const Lowerer = struct {
         }
     }
 
+    /// Wrap expression `id`, node `e`'s, in each coercion its context
+    /// makes of it, innermost first, and record them. Nearly every node
+    /// has none, and is passed over here.
     fn coerce(l: *Lowerer, e: Sexp, id: ExprId) Error!void {
-        const ctx = l.ctx;
         const key = sema.decisionKeyOf(e) orelse return;
-        if (l.opts.only == null and !l.coercible.contains(key)) return;
+        // One body alone (`Options.only`) is lowered without the set.
+        if (!l.coercible.contains(key) and l.opts.only == null) return;
+        return l.wrapCoerced(e, key, id);
+    }
+
+    noinline fn wrapCoerced(l: *Lowerer, e: Sexp, key: u64, id: ExprId) Error!void {
+        const ctx = l.ctx;
         var list: [8]lir.Coercion = undefined;
         var n: usize = 0;
         // Outermost first.
