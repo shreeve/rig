@@ -2791,6 +2791,16 @@ pub const Emitter = struct {
         for (once_caps) |sym| try self.bindParamLocal(self.localBySym(sym) orelse continue);
     }
 
+    /// Whether `sym` is a type parameter that the top of the body names,
+    /// used or not, in its `askedLine` or the check of a table handed on for
+    /// it (`discardWitnesses`): Zig refuses a discard of what is used.
+    fn namedAtTop(self: *Emitter, sym: SymbolId) Error!bool {
+        if (self.facts.symbols.items[sym].kind != .generic_param) return false;
+        if (self.fun.asked.len > 0) return true;
+        for (try self.handedFor(sym)) |h| if (h == .table) return true;
+        return false;
+    }
+
     /// A parameter's local, or a capture a closure called once takes,
     /// copied into its binding at the top of the body, and its drop
     /// armed (`emitFunPrologue`).
@@ -2817,7 +2827,7 @@ pub const Emitter = struct {
             try self.writeIndent(self.indent);
             try self.emitGuard(local);
             try self.w.writeAll("\n");
-        } else if (!self.facts.layout(.isUsed, local.sym) and !std.mem.eql(u8, local.zig_name, "_") and !(self.fun.cut_reads and local.param_name.len == 0)) {
+        } else if (!self.facts.layout(.isUsed, local.sym) and !std.mem.eql(u8, local.zig_name, "_") and !(self.fun.cut_reads and local.param_name.len == 0) and !try self.namedAtTop(local.sym)) {
             // Zig discards no error by value, so an error, or a value
             // whose type an instance gives (which may be one), is
             // discarded by address.
