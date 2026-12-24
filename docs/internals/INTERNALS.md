@@ -1354,6 +1354,15 @@ later pass reads. It runs these steps in order:
    is `StandIn.unresolved`, a type that holds everything: each walk
    answers for it the safe way. It follows an error, or `reportUnresolved`
    makes it one, in every build.
+   A question about a type that finds no answer is never answered "no".
+   Where the careful answer is safe by itself (the type moves, prints
+   nothing, holds a task, its code is live), the caller gives that one,
+   and a self-checking build reports the question (`notEstablished`).
+   Where a later check would pass over what is not known, the program is
+   an error in every build (`undecided`). Both keep the first question
+   until the stage that asked it ends (`reportLost`): the module's check,
+   its ownership check, what the whole program decides, and emit. No
+   program is known to reach either.
 5. **validation** (`checkTypeSizes`, then `resolve.checkDeclarations`):
    every object and enum fits `max_value_bytes`, each sized after the
    types it holds (a generic instance too, by `minBytes`, which sizes
