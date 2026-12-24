@@ -1,7 +1,16 @@
 #!/bin/bash
-# order-diff over every case of the suite and its whole grid, after dude-all, which writes the cases.
+# order-diff over every case of the suite and its whole grid, beside dude-all, whose first minutes write the cases
+# and build the compiler (`ready`, written last): after dude-all's end it would set the time of the release.
 . "$HOME/Data/Ripsaw/env.sh"
 w=$HOME/Data/Ripsaw/work/release-${SHA:0:10}
 cd "$w/rig" || exit 2
+ready=.zig-cache/rig-tests/unit/ready
+for ((i = 0; ; i++)); do
+  # A `ready` older than dude-all's start is an earlier run's.
+  [ -f "$D/dude-all.start" ] && [ "$ready" -nt "$D/dude-all.start" ] && break
+  [ -f "$D/dude-all.rc" ] && { echo "order: dude-all ended and left no compiler and cases of $SHA"; exit 1; }
+  [ "$i" -lt 2700 ] || { echo "order: no compiler after 45 minutes"; exit 1; }
+  sleep 1
+done
 mkdir -p .zig-cache/order-diff
-exec ripsaw run -l rig:order -t 60m --memory-max 8G -- python3 tools/order-diff.py --grid --seeds 3 --split 1/4 --cuts 3 --run 1/60 -j 8 --floor 14000 --split-floor 2500 --tmp .zig-cache/order-diff --out "$D/order.jsonl"
+exec ripsaw run -l rig:order -t 60m --memory-max 3G -- python3 tools/order-diff.py --grid --seeds 3 --split 1/4 --cuts 3 --run 1/60 -j 8 --floor 14000 --moved-floor 11000 --split-floor 2500 --tmp .zig-cache/order-diff --out "$D/order.jsonl"
