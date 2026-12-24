@@ -3738,7 +3738,10 @@ fn keepCollapse(p: usize) Collapse {
     return switch (std.os.linux.errno(std.os.linux.madvise(@ptrFromInt(p), huge_page, madv_collapse))) {
         .SUCCESS => .done,
         .INVAL => .refused,
-        else => .failed,
+        else => {
+            if (builtin.is_test) _ = collapses_failed_for_test.fetchAdd(1, .monotonic);
+            return .failed;
+        },
     };
 }
 
@@ -7747,7 +7750,14 @@ fn keeperRunsHereForTest() bool {
     useBuddyinfoForTest(null);
     const mode = readThpMode();
     if (mode.by_default or mode.off) return false;
-    if (freeHugeNow().blocks < 64) return false;
+    if (freeHugeNow().blocks < 64 or !collapsesForTest()) return false;
+    collapses_failed_for_test.store(0, .monotonic);
+    host_before_test = hostRefusalsForTest();
+    return true;
+}
+
+/// Test only: whether Linux makes a fresh piece a huge page now.
+fn collapsesForTest() bool {
     const len = 2 * huge_page;
     const raw = std.posix.mmap(null, len, .{ .READ = true, .WRITE = true }, .{ .TYPE = .PRIVATE, .ANONYMOUS = true }, -1, 0) catch return false;
     defer std.posix.munmap(raw);
@@ -7757,6 +7767,70 @@ fn keeperRunsHereForTest() bool {
     return std.os.linux.errno(std.os.linux.madvise(@ptrFromInt(at), huge_page, madv_collapse)) == .SUCCESS;
 }
 
+/// Test only: the collapses Linux failed (`keepCollapse`) since the test
+/// that runs asked `keeperRunsHereForTest`, and the host's counts then.
+var collapses_failed_for_test: std.atomic.Value(usize) = .init(0);
+var host_before_test: HostRefusals = .{};
+
+/// Test only: what the whole host counts since it started, of
+/// /proc/vmstat: the faults that asked for a huge page and got small
+/// ones, and the pages looked at by programs that had to reclaim memory
+/// themselves.
+const HostRefusals = struct { faults: u64 = 0, reclaim: u64 = 0 };
+
+fn hostRefusalsForTest() HostRefusals {
+    var buf: [32 << 10]u8 = undefined;
+    var out: HostRefusals = .{};
+    var lines = std.mem.splitScalar(u8, readSmallFile("/proc/vmstat", &buf), '\n');
+    while (lines.next()) |line| {
+        const sp = std.mem.indexOfScalar(u8, line, ' ') orelse continue;
+        const n = std.fmt.parseInt(u64, line[sp + 1 ..], 10) catch continue;
+        if (std.mem.eql(u8, line[0..sp], "thp_fault_fallback")) out.faults = n;
+        if (std.mem.eql(u8, line[0..sp], "pgscan_direct")) out.reclaim = n;
+    }
+    return out;
+}
+
+/// Test only: what a red test that needs huge pages says of the host, so
+/// no one has to guess whether Linux or Rig is at fault: `failed` of the
+/// test's collapses failed, `host` counted that while it ran, and a trial
+/// after it was given a huge page or not (`given`). The trial alone says
+/// too little: the test's own memory is free again by then.
+fn hugePagesNote(buf: []u8, failed: usize, host: HostRefusals, given: bool) []const u8 {
+    const say = if (failed > 0)
+        "Linux refused a huge page while the test ran"
+    else if (!given)
+        "Linux refused a huge page just now"
+    else if (host.faults > 0)
+        "Linux gives huge pages, but refused some on this host while the test ran"
+    else
+        "Linux gives huge pages: this is a real fault";
+    return std.fmt.bufPrint(buf, "huge pages: {s} (while it ran, {d} of the test's collapses failed; on the whole host {d} faults got small pages instead, and reclaim looked at {d} pages)", .{ say, failed, host.faults, host.reclaim }) catch unreachable;
+}
+
+fn sayHugePagesForTest() void {
+    const now = hostRefusalsForTest();
+    const failed = collapses_failed_for_test.load(.monotonic);
+    var buf: [512]u8 = undefined;
+    std.debug.print("{s}\n", .{hugePagesNote(&buf, failed, .{ .faults = now.faults -| host_before_test.faults, .reclaim = now.reclaim -| host_before_test.reclaim }, collapsesForTest())});
+}
+
+test "a red test that needs huge pages says whether Linux gave them" {
+    var buf: [512]u8 = undefined;
+    try std.testing.expectEqualStrings("huge pages: Linux gives huge pages: this is a real fault (while it ran, 0 of the test's collapses failed; on the whole host 0 faults got small pages instead, and reclaim looked at 7 pages)", hugePagesNote(&buf, 0, .{ .reclaim = 7 }, true));
+    const refused = [_]struct { usize, HostRefusals, bool, []const u8 }{
+        .{ 0, .{}, false, "huge pages: Linux refused a huge page just now (" },
+        // Given again after the test, whose own memory is free by then.
+        .{ 2, .{}, true, "huge pages: Linux refused a huge page while the test ran (" },
+        .{ 0, .{ .faults = 3 }, true, "huge pages: Linux gives huge pages, but refused some on this host while the test ran (" },
+    };
+    for (refused) |r| {
+        const said = hugePagesNote(&buf, r[0], r[1], r[2]);
+        try std.testing.expect(std.mem.startsWith(u8, said, r[3]));
+        try std.testing.expect(std.mem.indexOf(u8, said, "real fault") == null);
+    }
+}
+
 /// Test only: byte `i` of a Table the tests write, `seed`'s.
 fn keptByteForTest(i: usize, seed: usize) u8 {
     return @truncate((i *% 2654435761) >> 13 ^ seed);
@@ -7764,6 +7838,7 @@ fn keptByteForTest(i: usize, seed: usize) u8 {
 
 test "on Linux, with the keeper turning, a kept Table written 9 MiB has pieces 0 to 2 huge pages, its lag and frontier pieces small, no more than a step resident past what it wrote, and its bytes" {
     if (!keeperRunsHereForTest()) return error.SkipZigTest;
+    errdefer sayHugePagesForTest();
     const mib: usize = 1 << 20;
     useBuddyinfoForTest(buddyinfo_plenty);
     defer useBuddyinfoForTest(null);
@@ -7794,6 +7869,7 @@ test "on Linux, with the keeper turning, a kept Table written 9 MiB has pieces 0
 
 test "on Linux, with the keeper turning and making pieces huge ahead, a kept Table written 9 MiB has pieces 0 to 2 huge pages at least, nothing resident past its frontier's piece, which ends more than 512 KiB past it, and its bytes" {
     if (!keeperRunsHereForTest()) return error.SkipZigTest;
+    errdefer sayHugePagesForTest();
     const mib: usize = 1 << 20;
     aheads_for_test = true;
     defer aheads_for_test = false;
@@ -7847,6 +7923,7 @@ const KeptRun = struct {
 
 test "on Linux a kept Table written on one thread while the keeper turns on another keeps every byte, under 20 seeds, with pieces made huge ahead and without" {
     if (!keeperRunsHereForTest()) return error.SkipZigTest;
+    errdefer sayHugePagesForTest();
     const mib: usize = 1 << 20;
     useBuddyinfoForTest(buddyinfo_plenty);
     defer useBuddyinfoForTest(null);
@@ -7887,6 +7964,7 @@ fn dropTableForTest() void {
 
 test "on Linux a kept Table dropped while the keeper collapses its piece is given back once the collapse returns, and the next Table there reads zeros" {
     if (!keeperRunsHereForTest()) return error.SkipZigTest;
+    errdefer sayHugePagesForTest();
     const mib: usize = 1 << 20;
     useBuddyinfoForTest(buddyinfo_plenty);
     defer useBuddyinfoForTest(null);
@@ -7913,6 +7991,7 @@ test "on Linux a kept Table dropped while the keeper collapses its piece is give
 
 test "on Linux a grow of a kept Table faults its pieces wholly inside what it pushes in huge, which the keeper does not collapse again, and the Table's range given back asks for nothing" {
     if (!keeperRunsHereForTest()) return error.SkipZigTest;
+    errdefer sayHugePagesForTest();
     const mib: usize = 1 << 20;
     useBuddyinfoForTest(buddyinfo_plenty);
     defer useBuddyinfoForTest(null);

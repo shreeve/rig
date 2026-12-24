@@ -1827,7 +1827,7 @@ checkUnit = (c) ->
   jobRuns.push({ cmd: r.cmd, launched: r.cmd, cwd: root, env: {}, seconds: Number(c.opts.timeout), expect: 0, took: r.took, code: (if ended? then null else r.code), ended, scheduler: '', out: '', err: r.text })
   throw Error.new("the unit tests' build was #{ended} (output: #{log})") if ended?
   text = r.text.trim()
-  failed = text.split('\n').filter((l) -> /\.\.\.FAIL\b|error: '.*' failed/.test(l)).slice(0, 5).map((l) -> l.trim())
+  failed = text.split('\n').filter((l) -> /\.\.\.FAIL\b|error: '.*' failed|^\s*huge pages: /.test(l)).slice(0, 10).map((l) -> l.trim())
   shown = if failed.length then failed.join(' / ') else text.split('\n').slice(-3).join(' / ')
   throw Error.new("zig build test failed: #{shown} (output: #{log})")
 
