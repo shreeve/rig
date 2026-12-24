@@ -1209,6 +1209,72 @@ fail "task optional write view as one of two results", "this task holds a write 
   print(n, xs.len)
   print(>t)
 
+fail "task optional slice to write returned", "this task holds a write view while it runs, so it stays where it is bound: `t = fill(part(!v))&`, then `>t`", errors: 1
+  # A slice to write is a write view too.
+  fun part(v: !List[Int]) -> (![]Int)? from v
+    !v[..]
+
+  fun fill(v: (![]Int)?) -> Int
+    if <v as w
+      w[0] = 7
+    1
+
+  fun start(v: !List[Int]) -> Task[Int] from v
+    fill(part(!v))&
+
+  sub main()
+    xs = List([1, 2])
+    t = start(!xs)
+    print(xs[0])
+    print(>t)
+
+fail "task optional slice to write bound then returned", "`t` is a task that holds a write view while it runs, so it is only waited for or canceled where it is bound: `>t`", errors: 1
+  fun part(v: !List[Int]) -> (![]Int)? from v
+    !v[..]
+
+  fun fill(v: (![]Int)?) -> Int
+    if <v as w
+      w[0] = 7
+    1
+
+  fun start(v: !List[Int]) -> Task[Int] from v
+    t = fill(part(!v))&
+    <t
+
+  sub main()
+    xs = List([1, 2])
+    t = start(!xs)
+    print(xs[0])
+    print(>t)
+
+test "task optional slice to write bound, and one to read returned", seeds: 20, '''
+  1 7
+  7 7
+'''
+  # The task that writes stays where it is bound; one that only reads may leave.
+  fun part(v: !List[Int]) -> (![]Int)? from v
+    !v[..]
+
+  fun fill(v: (![]Int)?) -> Int
+    if <v as w
+      w[0] = 7
+    1
+
+  fun first(v: ([]Int)?) -> Int
+    if v as r
+      return r[0]
+    0
+
+  fun start(v: ?List[Int]) -> Task[Int] from v
+    first(v[..])&
+
+  sub main()
+    xs = List([1, 2])
+    t = fill(part(!xs))&
+    print(>t, xs[0])
+    u = start(?xs)
+    print(xs[0], >u)
+
 test "task optional write view bound", '''
   1
   1
@@ -1265,6 +1331,27 @@ fail "task write view stored through a parameter", "this task holds a write view
   t = start(!xs)
   print(xs.len)
   print(>t)
+
+test "task read view stored through a parameter", seeds: 20, "3 3"
+  # A task that only reads may be kept by the caller.
+  fun one() -> Int
+    1
+
+  fun size(v: ?List[Int]) -> Int
+    v.len
+
+  sub put(t: !Task[Int], v: ?List[Int]) keeps v
+    t = size(?v)&
+
+  fun start(v: ?List[Int]) -> Task[Int] from v
+    t = one()&
+    put(!t, ?v)
+    <t
+
+  sub main()
+    xs = List([1, 2, 3])
+    t = start(?xs)
+    print(xs.len, >t)
 
 fail "task write view stored by an API object's method", "this task holds a write view while it runs, so it stays where it is bound: `t = fill(!v)&`, then `>t`", errors: 1
   # The caller sees only the signature; the method itself is refused.
@@ -1376,6 +1463,143 @@ test "task item that is a write view, what the task read of it given back once i
     a = Line(s: String("a"))
     b = Line(s: String("a"))
     print(start[Line, ?String](!a.all(), tail), bound[Line, Int](!b.all(), size))
+
+test "task item that is a write view, what the task gave leaves by each way out", seeds: 20, '''
+  direct bc bc bc
+  last bc bc bc
+  bound bc bc bc
+  returned bc bc bc
+  early bc bc bc
+  after bc bc bc
+  join bc bc bc
+  moved bc bc bc
+'''
+  # The task has ended at each of them, whether the item is a write view, an
+  # optional one, or a view to read.
+  use std.os
+
+  api Src
+    type Item
+
+    fun all(!@) -> Item from @
+
+  obj Whole: Src
+    s: String
+
+    fun all(!@) -> !String from @
+      !@s
+
+  obj Perhaps: Src
+    s: String
+
+    fun all(!@) -> (!String)? from @
+      !@s
+
+  obj Word: Src
+    s: ?String
+
+    fun all(!@) -> ?String from @
+      @s
+
+  fun yes() -> Bool
+    true
+
+  fun one() -> Int
+    1
+
+  fun read[S: Src, T](x: S.Item, f: fun(S.Item) -> T) -> T from x
+    _ = $size(S)
+    f(<x)
+
+  fun direct[S: Src, T](x: S.Item, f: fun(S.Item) -> T) -> T from x
+    t = read[S, T](<x, f)&
+    return >t
+
+  fun last[S: Src, T](x: S.Item, f: fun(S.Item) -> T) -> T from x
+    t = read[S, T](<x, f)&
+    >t
+
+  fun bound[S: Src, T](x: S.Item, f: fun(S.Item) -> T) -> T from x
+    t = read[S, T](<x, f)&
+    y = >t
+    <y
+
+  fun returned[S: Src, T](x: S.Item, f: fun(S.Item) -> T) -> T from x
+    t = read[S, T](<x, f)&
+    y = >t
+    return <y
+
+  fun early[S: Src, T](x: S.Item, f: fun(S.Item) -> T) -> T from x
+    t = read[S, T](<x, f)&
+    if yes()
+      return >t
+    y = >t
+    <y
+
+  fun after[S: Src, T](x: S.Item, f: fun(S.Item) -> T) -> T from x
+    t = read[S, T](<x, f)&
+    u = one()&
+    _ = >u
+    y = >t
+    <y
+
+  fun join[S: Src, T](x: S.Item, f: fun(S.Item) -> T) -> T from x
+    t = read[S, T](<x, f)&
+    y = >t if yes() else os.exit(1)
+    <y
+
+  fun moved[S: Src, T](x: S.Item, f: fun(S.Item) -> T) -> T from x
+    t = read[S, T](<x, f)&
+    y = >t
+    z = <y
+    <z
+
+  fun tail(x: !String) -> ?String
+    !x.append("bc")
+    ?x[1..]
+
+  fun tail_some(x: (!String)?) -> ?String
+    if <x as w
+      !w.append("bc")
+      return ?w[1..]
+    ""
+
+  fun rest(x: ?String) -> ?String
+    x[1..]
+
+  sub main()
+    a_direct = Whole(s: String("a"))
+    b_direct = Perhaps(s: String("a"))
+    c_direct = Word(s: "abc")
+    print("direct", direct[Whole, ?String](!a_direct.all(), tail), direct[Perhaps, ?String](!b_direct.all(), tail_some), direct[Word, ?String](!c_direct.all(), rest))
+    a_last = Whole(s: String("a"))
+    b_last = Perhaps(s: String("a"))
+    c_last = Word(s: "abc")
+    print("last", last[Whole, ?String](!a_last.all(), tail), last[Perhaps, ?String](!b_last.all(), tail_some), last[Word, ?String](!c_last.all(), rest))
+    a_bound = Whole(s: String("a"))
+    b_bound = Perhaps(s: String("a"))
+    c_bound = Word(s: "abc")
+    print("bound", bound[Whole, ?String](!a_bound.all(), tail), bound[Perhaps, ?String](!b_bound.all(), tail_some), bound[Word, ?String](!c_bound.all(), rest))
+    a_returned = Whole(s: String("a"))
+    b_returned = Perhaps(s: String("a"))
+    c_returned = Word(s: "abc")
+    print("returned", returned[Whole, ?String](!a_returned.all(), tail), returned[Perhaps, ?String](!b_returned.all(), tail_some), returned[Word, ?String](!c_returned.all(), rest))
+    a_early = Whole(s: String("a"))
+    b_early = Perhaps(s: String("a"))
+    c_early = Word(s: "abc")
+    print("early", early[Whole, ?String](!a_early.all(), tail), early[Perhaps, ?String](!b_early.all(), tail_some), early[Word, ?String](!c_early.all(), rest))
+    a_after = Whole(s: String("a"))
+    b_after = Perhaps(s: String("a"))
+    c_after = Word(s: "abc")
+    print("after", after[Whole, ?String](!a_after.all(), tail), after[Perhaps, ?String](!b_after.all(), tail_some), after[Word, ?String](!c_after.all(), rest))
+    a_join = Whole(s: String("a"))
+    b_join = Perhaps(s: String("a"))
+    c_join = Word(s: "abc")
+    print("join", join[Whole, ?String](!a_join.all(), tail), join[Perhaps, ?String](!b_join.all(), tail_some), join[Word, ?String](!c_join.all(), rest))
+    a_moved = Whole(s: String("a"))
+    b_moved = Perhaps(s: String("a"))
+    c_moved = Word(s: "abc")
+    print("moved", moved[Whole, ?String](!a_moved.all(), tail), moved[Perhaps, ?String](!b_moved.all(), tail_some), moved[Word, ?String](!c_moved.all(), rest))
 
 fail "task item that is a write view, given back in an item that is the task", "`start[Lines, Same]` breaks a rule in the generic body, where `S.Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `x` while it runs", errors: 1
   # What `conv` gives is the task here, still running.
