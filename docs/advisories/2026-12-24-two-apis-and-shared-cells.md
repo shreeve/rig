@@ -22,12 +22,13 @@ message.
 ## What is wrong
 
 In parts 1 and 2, a type that names `Both` on its header must meet both APIs.
+So must one that gets `Both` from an `add`, `add Int: Both`, or through another API,
+`api Top: Both`.
 Where the two declare a method of one name, the compiler held the type's method
 against the API named first, and never against the other. A call through the
 other then relied on a promise nobody had checked. With the two APIs named on
 the header itself, `obj X: First + Second`, both were always checked, but for the
-questions about `$plain` (part 4). It is the same where the type gets `Both` from an
-`add`, `add Int: Both`, or through another API, `api Top: Both`.
+questions about `$plain` (part 4).
 
 ### 1. The method's result views more than the second API says
 
@@ -363,9 +364,9 @@ sanitizer, but this is no proof that a program is then safe: only 0.7.11 checks 
   that does not meet both. It does not do so for every question about `$plain`: follow
   the last point too. Where a function needs an `X` as a `Both`, this can't be
   written: upgrade.
-- **Bounds (parts 4 and 5):** write a method's bounds in one order everywhere: in every API that
-  declares it, in the type's own method, and in one an `add` gives. The same goes for
-  the bounds on associated types.
+- **Bounds (parts 4 and 5):** write a method's bounds in one order everywhere: in every
+  API that declares it, in the type's own method, and in one an `add` gives. The same
+  goes for the bounds on associated types.
 - **`$plain` (part 4):** where a body in an API or a type's method asks `$plain`, itself
   or in what it calls, ask the same questions in the same order in every API that
   declares the method and in the type's method. One whose answer is not used is
