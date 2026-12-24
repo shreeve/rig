@@ -3738,8 +3738,11 @@ fn keepCollapse(p: usize) Collapse {
     return switch (std.os.linux.errno(std.os.linux.madvise(@ptrFromInt(p), huge_page, madv_collapse))) {
         .SUCCESS => .done,
         .INVAL => .refused,
-        else => {
-            if (builtin.is_test) _ = collapses_failed_for_test.fetchAdd(1, .monotonic);
+        else => |e| {
+            if (builtin.is_test) {
+                _ = collapses_failed_for_test.fetchAdd(1, .monotonic);
+                collapse_errno_for_test.store(@backingInt(e), .monotonic);
+            }
             return .failed;
         },
     };
@@ -7768,8 +7771,10 @@ fn collapsesForTest() bool {
 }
 
 /// Test only: the collapses Linux failed (`keepCollapse`) since the test
-/// that runs asked `keeperRunsHereForTest`, and the host's counts then.
+/// that runs asked `keeperRunsHereForTest`, the last one's errno, and the
+/// host's counts then.
 var collapses_failed_for_test: std.atomic.Value(usize) = .init(0);
+var collapse_errno_for_test: std.atomic.Value(u16) = .init(0);
 var host_before_test: HostRefusals = .{};
 
 /// Test only: what the whole host counts since it started, of
@@ -7796,37 +7801,41 @@ fn hostRefusalsForTest() HostRefusals {
 /// test's collapses failed, `host` counted that while it ran, and a trial
 /// after it was given a huge page or not (`given`). The trial alone says
 /// too little: the test's own memory is free again by then.
-fn hugePagesNote(buf: []u8, failed: usize, host: HostRefusals, given: bool) []const u8 {
+fn hugePagesNote(buf: []u8, failed: usize, errno: u16, host: HostRefusals, given: bool) []const u8 {
     const say = if (failed > 0)
-        "Linux refused a huge page while the test ran"
+        "Linux refused a collapse while the test ran"
     else if (!given)
         "Linux refused a huge page just now"
     else if (host.faults > 0)
         "Linux gives huge pages, but refused some on this host while the test ran"
     else
         "Linux gives huge pages: this is a real fault";
-    return std.fmt.bufPrint(buf, "huge pages: {s} (while it ran, {d} of the test's collapses failed; on the whole host {d} faults got small pages instead, and reclaim looked at {d} pages)", .{ say, failed, host.faults, host.reclaim }) catch unreachable;
+    return std.fmt.bufPrint(buf, "huge pages: {s} (while it ran, {d} of the test's collapses failed, the last with errno {d}; on the whole host {d} faults got small pages instead, and reclaim looked at {d} pages; a trial after it was {s})", .{ say, failed, errno, host.faults, host.reclaim, if (given) "given one" else "refused" }) catch unreachable;
 }
 
 fn sayHugePagesForTest() void {
     const now = hostRefusalsForTest();
     const failed = collapses_failed_for_test.load(.monotonic);
+    const errno = if (failed > 0) collapse_errno_for_test.load(.monotonic) else 0;
     var buf: [512]u8 = undefined;
-    std.debug.print("{s}\n", .{hugePagesNote(&buf, failed, .{ .faults = now.faults -| host_before_test.faults, .reclaim = now.reclaim -| host_before_test.reclaim }, collapsesForTest())});
+    std.debug.print("{s}\n", .{hugePagesNote(&buf, failed, errno, .{ .faults = now.faults -| host_before_test.faults, .reclaim = now.reclaim -| host_before_test.reclaim }, collapsesForTest())});
 }
 
 test "a red test that needs huge pages says whether Linux gave them" {
     var buf: [512]u8 = undefined;
-    try std.testing.expectEqualStrings("huge pages: Linux gives huge pages: this is a real fault (while it ran, 0 of the test's collapses failed; on the whole host 0 faults got small pages instead, and reclaim looked at 7 pages)", hugePagesNote(&buf, 0, .{ .reclaim = 7 }, true));
-    const refused = [_]struct { usize, HostRefusals, bool, []const u8 }{
-        .{ 0, .{}, false, "huge pages: Linux refused a huge page just now (" },
-        // Given again after the test, whose own memory is free by then.
-        .{ 2, .{}, true, "huge pages: Linux refused a huge page while the test ran (" },
-        .{ 0, .{ .faults = 3 }, true, "huge pages: Linux gives huge pages, but refused some on this host while the test ran (" },
+    try std.testing.expectEqualStrings("huge pages: Linux gives huge pages: this is a real fault (while it ran, 0 of the test's collapses failed, the last with errno 0; on the whole host 0 faults got small pages instead, and reclaim looked at 7 pages; a trial after it was given one)", hugePagesNote(&buf, 0, 0, .{ .reclaim = 7 }, true));
+    const refused = [_]struct { usize, HostRefusals, bool, []const u8, []const u8 }{
+        .{ 0, .{}, false, "huge pages: Linux refused a huge page just now (", "a trial after it was refused)" },
+        // Given again after the test, whose own memory is free by then; or
+        // a collapse Rig should not have asked for, which the errno and
+        // the trial let a reader suspect.
+        .{ 2, .{}, true, "huge pages: Linux refused a collapse while the test ran (", "a trial after it was given one)" },
+        .{ 0, .{ .faults = 3 }, true, "huge pages: Linux gives huge pages, but refused some on this host while the test ran (", "a trial after it was given one)" },
     };
     for (refused) |r| {
-        const said = hugePagesNote(&buf, r[0], r[1], r[2]);
+        const said = hugePagesNote(&buf, r[0], 12, r[1], r[2]);
         try std.testing.expect(std.mem.startsWith(u8, said, r[3]));
+        try std.testing.expect(std.mem.endsWith(u8, said, r[4]));
         try std.testing.expect(std.mem.indexOf(u8, said, "real fault") == null);
     }
 }

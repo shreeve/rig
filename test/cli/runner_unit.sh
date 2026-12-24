@@ -40,7 +40,7 @@ out=$(run fail unit cli.small); expect_rc $? 1 "a failed unit build with every c
 expect_eq "$(ls r/.swarm/died)/$(ls r/.swarm/done)" "build.unit/cli.small" "only the unit job died"
 expect_has "$out" "lexer.test.a name...FAIL" "the unit test that failed is named"
 expect_has "$out" "huge pages: Linux refused a huge page just now (figures)" "what a test that needs huge pages says of the host is shown"
-[[ -x $ROOT/tools/gate-flaky ]] && { got=$(tr '\n' ' ' <r/.swarm/errors.log | "$ROOT/tools/gate-flaky" classify 2>&1); expect_has "$got" "fail" "a gate classes it a failure, whatever Linux did"; }
+[[ -x $ROOT/tools/gate-flaky ]] && { got=$(tr '\n' ' ' <r/.swarm/errors.log | "$ROOT/tools/gate-flaky" classify 2>&1); expect_has "$got" "fail build.unit" "a gate classes it a failure, whatever Linux did"; }
 expect_has "$(cat r/.swarm/kept/build.unit/run-1.stderr)" "lexer.test.a name...FAIL" "the build's output is kept"
 
 out=$(run crash unit cli.small); expect_rc $? 1 "a unit build a signal ended: $out"
