@@ -1016,6 +1016,7 @@ const Lowerer = struct {
             .holds_views = info.holds_views,
             .holds_pointers = info.holds_pointers,
             .holds_writes = info.holds_writes,
+            .marked = (info.kind == .write_view or info.holds_writes) and self.viewsMarked(ty),
             .drop_reads = info.drop_reads,
             .hidden = hidden,
             .task = sema.isTask(self.ctx, ty),
@@ -4429,6 +4430,17 @@ const Lowerer = struct {
     /// type of the view made, says when `!h` views the handle itself,
     /// a `!*T` the callee may point elsewhere: a write loan. Null, as for
     /// a method's self, is the value the place reaches, never its handle.
+    /// Whether `ty` is a write view, or an optional or fallible one, that
+    /// `!` makes with only a read loan (`putsReadLoan`).
+    fn viewsMarked(self: *Lowerer, ty: TypeId) bool {
+        return switch (self.ctx.types.get(ty)) {
+            .optional => |inner| self.viewsMarked(inner),
+            .fallible => |f| self.viewsMarked(f.ok),
+            .write_view => |inner| self.putsReadLoan(inner, inner),
+            else => false,
+        };
+    }
+
     fn putsReadLoan(self: *Lowerer, place_ty: TypeId, viewed: ?TypeId) bool {
         if (viewed) |l| if (self.isHandle(l)) return false;
         var t = place_ty;
@@ -5308,9 +5320,11 @@ const Lowerer = struct {
                         if (r) |rv| {
                             try moves.append(self.a, rv);
                             try recv_vars.append(self.a, rv);
-                            // A wait or cancel takes the task it ends (T2).
+                            // A wait or cancel takes the task it ends, and a set's wait
+                            // each of its tasks (T2).
                             const mn = leafText(ir.Member.name(callee), self.src);
-                            if (self.f.vars.items[rv].hidden and sema.isTask(self.ctx, recv_ty) and (std.mem.eql(u8, mn, "wait") or std.mem.eql(u8, mn, "cancel"))) self.f.vars.items[rv].waits = true;
+                            const ends = std.mem.eql(u8, mn, "wait") or std.mem.eql(u8, mn, "cancel") or std.mem.eql(u8, mn, "wait_first");
+                            if (self.f.vars.items[rv].hidden and sema.holdsCallLoans(self.ctx, recv_ty) and ends) self.f.vars.items[rv].waits = true;
                             task_wait = sema.holdsCallLoans(self.ctx, sema.unwrapViews(self.ctx, recv_ty)) and std.mem.eql(u8, mn, "wait");
                         }
                     },
@@ -5566,7 +5580,10 @@ const Lowerer = struct {
             .task_writes = ir.Call.task(e) != .nil,
         });
         if (elem_from) |from| if (result) |r| {
-            try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(from), .def = r });
+            const rv = self.f.vars.items[r];
+            const item = rv.holds_task and rv.kind == .owning and !rv.holds_writes;
+            try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(from), .def = r, .item = item });
+            if (item) try self.heldLoans(r, from, pos);
         };
         // A slice the call returns views the elements of what its
         // arguments view, so a view reached through it carries their
@@ -5792,9 +5809,11 @@ const Lowerer = struct {
         var loans: std.ArrayList(core.LoanId) = .empty;
         var held: std.ArrayList(core.LoanId) = .empty;
         try self.viewLoans(from, &loans, &held);
+        const rv = self.f.vars.items[r];
         for (held.items) |l| if (self.f.loans.items[l].mode != .read) {
             var own = self.f.loans.items[l];
             own.pos = pos;
+            own.keeps_view = !(rv.kind == .write_view or rv.holds_writes);
             try self.f.loans.append(self.a, own);
             const id: core.LoanId = @intCast(self.f.loans.items.len - 1);
             try self.emit(.{ .pos = pos, .what = .view, .reads = try self.one(r), .def = r, .loan = id });

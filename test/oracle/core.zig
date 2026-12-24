@@ -93,6 +93,9 @@ pub const Var = struct {
     /// Values may hold a write view: a write loan flowing into it stays
     /// a write loan (a container of write views, Core §5).
     holds_writes: bool = false,
+    /// What a write view here views changes by a marked call (a Cell, or a
+    /// value that holds one): `!h` of it limits `h` as `?h` does (Core §4).
+    marked: bool = false,
     /// Dropping it runs a user `drop` body, which reads what it views.
     drop_reads: bool,
     hidden: bool = false,
@@ -161,6 +164,9 @@ pub const Loan = struct {
     /// itself views, not on that value's place: what a value taken out
     /// through the parameter carries (`Op.untake`).
     held: bool = false,
+    /// Keeps the write view a call's result was reached through in use
+    /// (`Lowerer.heldLoans`): no loan the value itself writes by (T2).
+    keeps_view: bool = false,
     /// What the viewed place holds can hold a view: a store through a
     /// write loan may leave one there.
     stores_views: bool = false,
@@ -272,6 +278,10 @@ pub const Op = struct {
     /// by what its target holds, and the caller's loan on a write-view
     /// parameter that path reaches by its `held` twin.
     untake: bool = false,
+    /// An item of `reads[0]` a call hands back (`!c.pop()`), which holds a
+    /// task: it writes by the loans a task in that place does (T2), and by
+    /// none on the path to the place.
+    item: bool = false,
     /// The part of a var in `reads` the op reaches when it reaches less
     /// than all of it and has no access saying so: the places `swap`
     /// exchanges, read through the views the call was given (Core §5:
