@@ -4608,8 +4608,11 @@ fn recordPlainFacts(ctx: *SemContext) std.mem.Allocator.Error!void {
     var w: usize = 0;
     while (true) {
         if (t < ctx.interned.items.len) {
-            try recordTypeWitness(ctx, ctx.interned.items[t]);
-            try recordTypeBits(ctx, ctx.interned.items[t]);
+            const ty = ctx.interned.items[t];
+            if (ctx.types.get(ty) == .parameterized_nominal) {
+                try recordTypeWitness(ctx, ty);
+                try recordTypeBits(ctx, ty);
+            }
             t += 1;
         } else if (w < ctx.witness_bits.count()) {
             const of = ctx.witness_bits.keys()[w];
