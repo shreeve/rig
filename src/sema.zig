@@ -5241,7 +5241,7 @@ fn markPlainBit(ctx: *SemContext, sym: SymbolId) std.mem.Allocator.Error!bool {
 /// that holds it as no field, `Tag[T]` at a `T` that owns), the parameter that
 /// makes them differ, as a message names it, and null where they agree.
 fn plainDiffers(ctx: *SemContext, generic: TypeId, concrete: TypeId, subst: TypeSubst) std.mem.Allocator.Error!?[]const u8 {
-    if (!ctx.typeInfo(generic).has_type_var or ctx.typeInfo(concrete).has_type_var) return null;
+    if (!ctx.typeInfo(generic).has_type_var or ctx.typeInfo(concrete).has_type_var or containsPoison(ctx, concrete)) return null;
     const leaves = try plainLeafRefs(ctx, generic);
     var bit = leaves != null;
     var owner: ?SymbolRef = null;
@@ -15011,9 +15011,23 @@ pub const TypeSubst = struct {
     }
 };
 
-/// Replace every `type_var` and `ct_param` in `ty_id` that `subst` maps.
+/// Replace every `type_var` and `ct_param` in `ty_id` that `subst` maps. A
+/// type made with a poison part is poison itself, as one written so is
+/// (`resolve.TypeResolver`): the part has its error, and no message names a
+/// `List[invalid]`. A function keeps its other parameters, which a call of it
+/// is still checked against.
 pub fn substituteType(ctx: *SemContext, ty_id: TypeId, subst: TypeSubst) std.mem.Allocator.Error!TypeId {
     if (subst.isEmpty() or !ctx.typeInfo(ty_id).has_type_var) return ty_id;
+    const new = try substituteParts(ctx, ty_id, subst);
+    if (new == ty_id or !containsPoison(ctx, new)) return new;
+    return switch (ctx.types.get(ty_id)) {
+        .type_var, .ct_param, .function => new,
+        else => ctx.types.invalid_id,
+    };
+}
+
+/// `substituteType` of a type that names a parameter, part by part.
+fn substituteParts(ctx: *SemContext, ty_id: TypeId, subst: TypeSubst) std.mem.Allocator.Error!TypeId {
     const ty = ctx.types.get(ty_id);
     switch (ty) {
         // One whose base is given and gives none would pass, left as it is,
