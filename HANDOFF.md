@@ -31,12 +31,23 @@ previous agents' private notes: what was decided is in this repository.
    releases and a checked workaround.
 4. Start on **[the first item](#next-in-order)** below.
 
-## State (with v0.7.11 tagged)
+## State (with v0.7.12 tagged)
 
-- **Release:** `v0.7.11` ([notes](docs/releases/v0.7.11.md)), tagged on the
+- **Release:** `v0.7.12` ([notes](docs/releases/v0.7.12.md)), tagged on the
   merge of its release commit, on which every release gate ran
-  (`tools/release-gates`). `v0.7.10` to `v0.7.5` are the merges of their
+  (`tools/release-gates`). `v0.7.11` to `v0.7.5` are the merges of their
   release commits, `v0.7.4` is 9624b1b38, `v0.7.3` is 7a571aa52.
+- **0.7.12 holds** ([CHANGELOG](CHANGELOG.md)): three memory-safety holes closed: a task that
+  writes through a `(!X)?` or an associated type
+  ([advisory](docs/advisories/2026-12-24-task-that-writes.md)), an associated type
+  that is a write view in a generic body
+  ([advisory](docs/advisories/2026-12-24-item-that-is-a-write-view.md)), and
+  an `errdefer` counted on ways out that succeed
+  ([advisory](docs/advisories/2026-12-24-which-ways-out-fail.md), which also has a
+  failure reported as success); a method may bound its type's parameters; a task
+  that can fail is settled on every path; the compiler stops where it has no
+  answer; `rig check` ends on two kinds of types; and the gates `wrong` and the
+  stricter `guards`.
 - **0.7.11 holds** ([CHANGELOG](CHANGELOG.md)): six memory-safety holes closed: a
   type parameter that a task that can fail made a `String!`, taken for plain data, in
   every release ([advisory](docs/advisories/2026-12-24-task-that-can-fail-as-t.md)); two
@@ -100,7 +111,7 @@ previous agents' private notes: what was decided is in this repository.
   #1578).
 - **Trig** moves onto the release commit by its pin PR
   ([release.md](docs/internals/process/release.md) section 5); before
-  it, Trig was pinned to v0.7.10's aaaab11c5. Its one g25 body
+  it, Trig was pinned to v0.7.11's 22e9f9de5. Its one g25 body
   (`breadth_first_search_parallel_ex`) already names `neighbors` in its
   `keeps`.
 - **A second AI reviewer, OpenCode,** reads the owner's checkout and
@@ -113,53 +124,42 @@ previous agents' private notes: what was decided is in this repository.
 
 ## Open branches
 
-Every branch but those of 0.7.12 is pushed to GitHub. The release cleanup
+`trial-rewrites` is not on GitHub yet; the other two are kept there as tags, `archive/NAME`. The release cleanup
 ([release.md](docs/internals/process/release.md) section 6) deletes the
 merged ones. What is left:
 
 | Branch | PR | State |
 |---|---|---|
-| `method-bounds` | none | A bound on one method, for 0.7.12. With `mb-one-name`, its merge with 0.7.11, and `mb-reference-fields`, the reference checker's part, which waits for the owner. |
-| `audit-stops` | none | The compiler stops where it has not established an answer, for 0.7.12. Unfinished. |
-| `trial-rewrites` | none | Text viewed after `??` or `catch` beside a String made there, for 0.7.12. |
-| `debug-trial` | none | The everyday core with a Debug `rig`; parked until it is timed and the owner decides. |
-| `fast-gate` | none | A cached core gate. Not proven yet; adopting it is the owner's call. |
+| `trial-rewrites` | none | Text viewed after `??` or `catch` beside a String made there. Later than 0.7.12, until every program that it newly refuses is explained (owner, 2026-12-24): [ROADMAP](docs/ROADMAP.md#moved-to-later-and-tracked). |
+| `archive/debug-trial` | none | The everyday core with a Debug `rig`; parked until it is timed and the owner decides. |
+| `archive/fast-gate` | none | A cached core gate. Not proven yet; adopting it is the owner's call. |
 
 ## Next, in order
 
-0.7.12 finishes 0.7.x's language work ([ROADMAP.md](docs/ROADMAP.md));
+0.7.13 is next, and the last of 0.7.x's language work ([ROADMAP.md](docs/ROADMAP.md));
 0.8.0, the standard library only, follows it. A memory-safety hole goes
 before every item below, with an advisory.
 
-1. **The branches of 0.7.12** above: finish, review, and land each.
-2. **What 0.7.10's notes left to look at:** a value of `T` read through a view
-   beside a call that changes it, which is refused though safe, and the signatures of
-   `Map.add_made` and `HashMap.add_made`
-   ([known limits](docs/releases/v0.7.10.md#known-limits)).
-3. **`rig check` that does not end,** on a type that names itself at a type twice
-   as large (`obj Grow[T]` with a field `*Grow[Pair[T, T]]?`): in 0.7.9 and 0.7.10 too
-   ([known limits](docs/releases/v0.7.11.md#known-limits)), for 0.7.12.
-4. **A method with a bound of its own that asks `$plain(M.Item)`,**
-   `fun V[T: Mk].asks(?@)`, is refused where the function it asks through stands below
-   it, or stops with an internal error where a `V` holds a type without the bound. New
-   in 0.7.10, not unsafe
-   ([known limits](docs/releases/v0.7.11.md#known-limits)), for 0.7.12.
-5. **Deferred code:** a `defer` that changes what a view of a value with a
+1. **0.7.13: the error at `!`.** `errdefer <u`, beside a task, says once that the task is thrown away where the function fails; `!` then
+   asks for it, as `return` does ([ROADMAP.md](docs/ROADMAP.md)). First its rules: it acts only while the task is still held, never twice, and
+   holds across moves, nested scopes, and several ways out; the declaration adds no work at run time and changes no order of cleanup. Then a rule for
+   a task whose result is a write view, which the SPEC's `Task[!T]` forbids and the compiler takes. Kept as permanent tests: the study's findings on
+   tasks that wait for each other (`test/cli/drop_waits.sh`), one of which passed every seed and hung in 25 of 26 native runs.
+2. **What moved to later, and is tracked:** [the ROADMAP's list](docs/ROADMAP.md#moved-to-later-and-tracked), four entries.
+3. **Deferred code:** a `defer` that changes what a view of a value with a
    name still holds is rejected, also where that is safe.
-6. **The reference checker's generic abstentions**
+4. **The reference checker's generic abstentions**
    ([v0.7.6's known limits](docs/releases/v0.7.6.md#known-limits)).
-7. **The allocator's settings and the dead variables** (ROADMAP debt
+5. **The allocator's settings and the dead variables** (ROADMAP debt
    items 3 and 6), which need not hold the tag.
-8. **Smaller:** the `check` bench guard's baseline, taken on the old Mac;
+6. **Smaller:** the `check` bench guard's baseline, taken on the old Mac;
    Trig's checker driver as one unit or 32, and a test of the Trig that
-   ships (one unit, PGO, and BOLT), which no gate builds; and a list of
-   expected differences for the release's Examples check, which the owner
-   sees first.
-9. **Check cost:** 0.7.8 checks Trig with 0.32% more instructions, which the
+   ships (one unit, PGO, and BOLT), which no gate builds.
+7. **Check cost:** 0.7.8 checks Trig with 0.32% more instructions, which the
    owner accepted, 0.7.9 with 0.57% more again, 0.7.10 with
    0.39% more and about 0.5% more time, whose cause is open, and 0.7.11 with
-   0.087% more (instructions, at 0713b3b72); find it, and bring the sum back under 0.15% ([slow-rows.md](docs/internals/slow-rows.md), rows 11 to 13).
-10. **The release gates and the tag,** then Trig's pin.
+   0.087% more (instructions, at 0713b3b72); 0.7.12's count is on its release page; find it, and bring the sum back under 0.15% ([slow-rows.md](docs/internals/slow-rows.md), rows 11 to 13).
+8. **The release gates and the tag,** then Trig's pin.
 
 The owner's open decisions and their defaults are in his notes
 (`misc/agents/rig/`).
@@ -174,9 +174,9 @@ git fetch --tags origin
 git ls-remote --heads origin           # main, plus the open branches above
 git worktree list                      # the main checkout, plus this one
 gh pr list                             # the PRs above
-git describe --tags origin/main        # v0.7.11-N-g... (v0.7.11 on the tag)
-git rev-parse 'v0.7.4^{commit}'        # 9624b1b38...; v0.7.5 to v0.7.11 are merges of their release commits
-ripsaw run -l rig:build -t 30m -- zig build && bin/rig --version   # prints "rig 0.7.11"
+git describe --tags origin/main        # v0.7.12-N-g... (v0.7.12 on the tag)
+git rev-parse 'v0.7.4^{commit}'        # 9624b1b38...; v0.7.5 to v0.7.12 are merges of their release commits
+ripsaw run -l rig:build -t 30m -- zig build && bin/rig --version   # prints "rig 0.7.12"
 swarm test/rig.rip -q                  # the core suite on the Mac, RIG_UNIT_LAUNCHER unset: green
 # optional, only while burst is up (the lead starts it: setup.md section 5, machines.md "burst"):
 ssh burst bash -s "$(git rev-parse origin/main)" < tools/burst-core   # the core suite on burst, GREEN

@@ -347,3 +347,25 @@ test/reject/ownership/generic_again_list_direct_push_K.rig go prod-rejects prod-
 # gives away a bare `T: Copy` in `return a, b`, where SPEC "Giving them"
 # copies it (docs/internals/backlog.md). The line goes with that.
 test/reject/types/method_bounds_program:_ret_twice.rig Bag.m prod-rejects prod-strict `return x, x` of a parameter `x: T`, under `T: Copy`
+
+# The migration page's programs for the rule that a task that can fail is
+# settled on every path (0.7.12). It is a rule about lost errors, which the
+# reference checker does not have, as for the tests of the rule above.
+doc/MIGRATING-0.7/0445f536f217 go prod-rejects prod-strict the task `y` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost there
+doc/MIGRATING-0.7/5998ed5cb3f6 main prod-rejects prod-strict the task `y` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost there
+doc/MIGRATING-0.7/91a835a7a6ef main prod-rejects prod-strict the task `y` can fail, and this writes over it without waiting for it, so its error would be lost
+doc/MIGRATING-0.7/7b19a6378b5b again prod-rejects prod-strict the task `y` views can fail, and this writes over it without waiting for it, so its error would be lost
+doc/MIGRATING-0.7/dcf5a03c935d early prod-rejects prod-strict the task `a` can fail, and this `return` drops it without waiting for it, so its error would be lost
+doc/MIGRATING-0.7/dcf5a03c935d rounds prod-rejects prod-strict the task `b` can fail, and this `break` drops it without waiting for it, so its error would be lost
+doc/MIGRATING-0.7/dcf5a03c935d skips prod-rejects prod-strict the task `c` can fail, and this `continue` drops it without waiting for it, so its error would be lost
+doc/MIGRATING-0.7/dcf5a03c935d none_leaves prod-rejects prod-strict the task `d` can fail, and this `?` drops it without waiting for it, so its error would be lost
+doc/MIGRATING-0.7/3486cbc0b67a taken prod-rejects prod-strict the task `y` can fail, and it is dropped where this condition fails, without being waited for, so its error would be lost
+doc/MIGRATING-0.7/3486cbc0b67a beside prod-rejects prod-strict the task `f(1)&` can fail, and it is made before `n?` leaves, which drops it without waiting for it, so its error would be lost
+doc/MIGRATING-0.7/80e8ff93d0e2 main prod-rejects prod-strict the task `make()` can fail, and it is dropped by `_ =` without being waited for, so its error would be lost
+doc/MIGRATING-0.7/c92cfb4ce31b main prod-rejects prod-strict the task `_` takes can fail, and it is dropped at once without being waited for, so its error would be lost
+doc/MIGRATING-0.7/fcf283e51c2c main prod-rejects prod-strict `eat[Task[Int!]]` breaks a rule in the generic body: `x` is dropped on some paths where its scope ends without being waited for, so its error would be lost there
+
+# The compiler is too strict: a copy of `T` read through a view, beside a
+# call that changes what it views (ROADMAP, "Moved to later, and tracked").
+# The line goes with that.
+doc/ROADMAP/fc82ae94961e go prod-rejects prod-strict `two[T](v, set(!z, y))` with `v = ?z`, where `T: Copy`

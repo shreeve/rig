@@ -6258,7 +6258,9 @@ doc/SPEC/13cfa638c123 main
 doc/CORE/7b08da494cb6 main
 doc/CORE/f32b27483864 main
 doc/MIGRATING-0.7/16847e289d65 main
+doc/MIGRATING-0.7/4d26e5f0e3ad main
 doc/MIGRATING-0.7/796014a7a3ef main
+doc/MIGRATING-0.7/9dec4fac60f8 f
 test/reject/ownership/a_view_of_an_owned_optional's_value,_then_the_optional_moved.rig main
 test/reject/ownership/a_view_of_an_owned_optional's_value,_then_the_optional_set_to_none.rig main
 test/reject/ownership/a_view_of_an_owned_optional's_value,_then_a_write_view_of_the_optional.rig main
