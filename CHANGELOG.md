@@ -20,11 +20,6 @@ the `rig` to check with).
 
 ## v0.7.12 (unreleased)
 
-### Breaking
-
-- **An API's default no longer gives a method that another API requires.** Where `A` requires `area` and `B` gives it a default, `obj X: C` with no `area` of its own was an error under `api C: A + B`, and took `B`'s default under `api C: B + A`. Both are the error now, as `obj X: A + B` was. Write `area` in the type ([docs/MIGRATING-0.7.md](docs/MIGRATING-0.7.md)).
-- **An API declares no associated type that one it builds on gives it already.** `api Mb: Mk` with a `type Item` of its own, where `Mk` declares one, compiled until a type provided it, and `api Mb: Iter` with one compiled and left `M.Item` ambiguous. Both are rejected where the second is declared. Drop it, or give it another name.
-
 ### Added
 
 - **A method may bound its type's parameters by any API.** `fun Bag[T: Copy].out(?@) -> T`, declared outside the type's body, was an error for `Copy`, `Clone`, `Owned`, `Sends` and `Syncs`, which only the type could state, and then no `Bag` could hold what lacks them. Now `Bag[String]` is a type like any other, and only a use of `out` on it is refused, where it is made. An error that a type lacks a bound also offers the method's own. An array too large for the stack, or a frame too large, in a method under bounds is now told where the method is used, and no more at every instance of its type.
@@ -33,6 +28,16 @@ the `rig` to check with).
 
 - Bounds of the type's parameter in the brackets of a method in its body, `fun out[T: Copy](?@)`, are one error, which shows the method declared outside the body.
 - Where several instances with two type parameters or more break a rule of a generic body, each is reported, not the first alone.
+
+## v0.7.11 (unreleased)
+
+### Breaking
+
+- **An API's default no longer gives a method that another API requires.** Where `A` requires `area` and `B` gives it a default, `obj X: C` with no `area` of its own was an error under `api C: A + B`, and took `B`'s default under `api C: B + A`. Both are the error now, as `obj X: A + B` was. Write `area` in the type ([docs/MIGRATING-0.7.md](docs/MIGRATING-0.7.md)).
+- **An API declares no associated type that one it builds on gives it already.** `api Mb: Mk` with a `type Item` of its own, where `Mk` declares one, compiled until a type provided it, and `api Mb: Iter` with one compiled and left `M.Item` ambiguous. Both are rejected where the second is declared. Drop it, or give it another name.
+
+### Fixed
+
 - `api Mb: Mk + Mj`, where each declares a `type Item`, means what `M: Mk + Mj` means. A type that provided `Mb` passed `rig check` and did not build, a known limit of 0.7.10. The same goes for two APIs that each declare a method of one name: an API that builds on both did not build either.
 - `obj X: A + B`, where `B` builds on `A` and `A` declares a `type Item`, builds under every bound. A call of a function bounded by `B + A` that names `M.Item` failed in Zig, and so did a default of `B` that uses `Self.Item`: a known limit of 0.7.10.
 - A method two APIs declare is checked against both. Under an API that builds on the two, only the first was, and a type that broke the second failed in Zig. Where the two differ so that no one method meets both, the error names both; for a type that provides the two, it said to write what one of them asks for, which broke the other.
