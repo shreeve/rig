@@ -6379,6 +6379,9 @@ pub fn inferTypeArgs(self: *Checker, gref: SymbolRef, params: []const SymbolRef,
             return null;
         }
         if (b.conflict == sema.type_invalid) {
+            // A task's result may be fallible.
+            const holds_result = gref == self.ctx.builtins.task or gref == self.ctx.builtins.tasks;
+            if (!holds_result and try CallCheck.fallibleBound(self, p, b, sym.name, pos)) return null;
             if (try CallCheck.viewedClosureBound(self, b.ty, pname, sym.name, pos)) return null;
             if (!try CallCheck.valueBindingFits(self, p, b, sym.name, pos) or !try CallCheck.inferredTypeFits(self, b, args)) return null;
             continue;

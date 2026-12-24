@@ -220,6 +220,39 @@ them. The second needs an API that declares a `hash` of its own:
 grep -rnE --include='*.rig' '^ +fun hash\(' .
 ```
 
+## From 0.7.10 to 0.7.11
+
+Run `rig check`, and build: every form in the first table is an error. The error
+about `$plain` comes from the build, not from `rig check`. The changes of the
+second table give no error. Each fix is by hand.
+
+### What 0.7.11 rejects
+
+| 0.7.10 | 0.7.11 | The error says |
+|---|---|---|
+| a type whose method meets `First` and not `Second`, under `api Both: First + Second`, where both declare it; also where the program calls it through `First` only | the section "A method meets every API that declares it", below | `` `X.pick` may give a view of `a`, but `Last.pick` does not: ...; add `a` to the `from` of `Last.pick` ``, or what else the two differ in |
+| `api C: A + B`, where `A` declares `fun get[T](?@, o: ?T) -> Int` and `B` declares `fun get(?@, o: ?String, k: Int) -> Int`, and `obj X: C` with `A`'s | another name in one of the two, `get_at`, and both methods in `X` | `` `X.get` is to meet `A`, which declares `...`, and `B`, which declares `...`; no one method meets both: rename it in one of the two, or provide them on two types `` |
+| `api C: B + A`, where `A` requires a method that `B` gives a default, and a type that provides `C` without writing it. 0.7.10 built it only where the method has a type parameter of its own or takes a `Self` | the method in the type, with the default's body; the section "One API's default does not give what another requires", below | `` `X` provides `C` but has no method `same`; declare `fun same(?@, o: ?Self) -> Bool` in `X` `` |
+| a type's own `go[M: Mk]` that asks only `$plain(M.Key)`, where `Go.go`'s body in the API asks only `$plain(M.Item)`, called through `Go`. 0.7.10 gave it the answer to the API's question ([advisory](advisories/2026-12-24-two-apis-and-shared-cells.md)). This refuses some programs that worked, not only harmful ones: with an `Int` for both types the two answers are equal, and 0.7.10 ran it right | the same questions in both, `_ = $plain(M.Key)` in the API's body and `_ = $plain(M.Item)` in the type's; or the method called where the type is known, `P().go(?m)` | from the build: `` `go` asks `$plain(M.Key)`, itself or in what it calls, and a call through `Go` does not pass the answer, since `Go.go` does not ask; ... `` |
+| `type Item` in `api Mb: Mk`, where `Mk` declares `type Item` | leave it out, and write `Self.Item` | `` `Mb` builds on `Mk`, which declares `type Item`: an API takes the associated types of those it builds on as they are, and declares none of them again `` |
+| `type Item` in `api Mb: Iter` | another name, `type Other` | `` `Mb` builds on `Iter`, which gives `Item`: ... `` |
+| a `*Cell[K]` that goes to another core, where no variant of `K` holds a value and `K` is an enum with one written `b()`, a generic enum, or an error set: `take(+ch)&` with a `ch: *Chan[*Cell[K]]`, a closure given to `par.map` that captures `?c`, or an object with such a field, erased to `^{Flip + Sends + Syncs}`. Tasks may still share such a Cell, and then run on one core (the second table); only sending it to another core is an error | a plain enum in the Cell: the variant written `b`, and `.b` where it is made; an enum without type parameters; or an `enum` with the error set's variants | `` `+ch` is given to a task: `*Chan[*Cell[K]]` holds `*Cell[K]`, a `*` handle to a Cell of more than one word, which stays with one task; a Cell of an `Int`, `Bool`, `Float`, or plain enum goes to other tasks; `K` is no such enum, since its variant `b()` is written with parentheses: declare and make it without them ``, or, at the end, `` `G[Int]` is a generic enum's, which is no such enum: declare one without type parameters `` or `` `E` is an error set, which is no such enum: declare an enum of the same variants `` |
+| `(!c).compare_swap(a, b)` on a `Cell[E]`, where `E` is an error set. On one of the other two kinds Zig stopped the build | an `enum` of the same variants; or `if c.get() matches .a` then `!c.set(.b)` | `` `compare_swap` compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum); this is a `Cell[E]`: change it with `set` or `swap`; `E` is an error set, which is no such enum: declare an enum of the same variants `` |
+| `(!c).compare_swap(a, b)` on a `Cell[T]` in a generic body, called at a `U8` or an optional | `[T: Copy + Eq + Owned]`, and `if c.get() == a` then `(!c).set(b)`. Such a Cell stays on one thread, so nothing comes between the two unless the code between them waits | `` `put[U8]` cannot use `T = U8`: the generic body calls `compare_swap` on a `Cell[T]`, which compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum): change the Cell with `set` or `swap` `` |
+| `(!c).compare_swap(a, b)` on a `Cell[T?]` in a generic body, whatever `T` is, called or not | the same: `if c.get() == a` then `(!c).set(b)` | `` `compare_swap` compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum); this is a `Cell[T?]`: change it with `set` or `swap` `` |
+| `(!c).add(n)` or `(!c).sub(n)` on a `Cell[T]` in a generic body, called at a `U8` or a `Float` | `(!c).set(c.get() + n)`, in code that names the type. **Not for a `Cell[Float]` that tasks share**, where that loses changes: `old = c.get()`, then `while not (!c).compare_swap(old, old + n)` with `old = c.get()` as its body | `` `more[Float]` cannot use `T = Float`: the generic body calls `add` on a `Cell[T]`, which counts, so it is a `Cell[Int]`'s: change the Cell with `set`, `swap`, or `compare_swap` `` |
+| `eat(save(3)&)`, where `sub eat[T](x: T)` lets `x` go out of scope on every path and `save` can fail. Where only some paths do, 0.7.11 accepts it and the error is lost there; 0.7.12 will refuse it, so handle the task on every path now | wait first and pass what it gives, `t = save(3)&` then `eat(>t catch -1)`; or throw it away in the body, `<x`, which drops it at once (`_ = <x` means the same) | `` `eat[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped where its scope ends without being waited for, so its error would be lost: ... `` |
+| the same in the `eq`, `order`, `hash_into`, or `print` of a generic type that names `Eq`, `Ord`, `Hash`, or `Print` on its header: `while !z.pop() as y` with `_ = ?y` as its body, in the `eq` of `obj Kk[T]: Eq`. The error stands where the type is made, `Kk[Task[Int!]](...)`, also where nothing compares two of them: Rig calls these four by itself, with no call written. Every other method is judged where it is called, and `next` where something iterates | `<y` in the method, which drops the task at once | `` `Kk[Task[Int!]].eq` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped where its scope ends without being waited for, so its error would be lost. Rig calls `eq` by itself, so it is checked where the type is made, used or not: throw it away with `<y` where that scope ends, or wait for the task first, and make the type of what it gives `` |
+
+### What means something else, with no error
+
+| Program | 0.7.10 | 0.7.11 | To keep what it did |
+|---|---|---|---|
+| `flip(+c)&` twice with one `c: *Cell[K]`, where no variant of `K` holds a value and `K` is an enum with one written `b()`, a generic enum, or an error set | the tasks ran on several cores, and could corrupt memory ([advisory](advisories/2026-12-24-two-apis-and-shared-cells.md)) | the tasks may still share the Cell, and run on one core | a plain enum in the Cell, with the variant written `b`: it is then shared between cores, safely |
+| a call through `api A`, which declares `go[M: Mk + Mj]`, of a type whose own `go` writes `[M: Mj + Mk]`, where `Mk` and `Mj` both have a method `tell` and `go` calls `Mk.tell(m)` | ran `Mj`'s `tell` ([advisory](advisories/2026-12-24-two-apis-and-shared-cells.md)) | runs `Mk`'s, as written | nothing: what it did was wrong. Where the program came to rely on it, name the other, `Mj.tell(m)` |
+| a call through `Go`, whose `go[M: Mk]` asks `$plain(M.Item)` and then `$plain(M.Key)`, of a type whose own `go` asks them in the other order, or writes the bounds on `M.Item` and `M.Key` in another order | the type's `go` got each answer for the other's, and could free a value twice | each question gets its own answer | nothing: what it did was wrong |
+| `a * (0.1 if c else 2.5)` in a generic body, with `a` an `F32` of 3 | `0.30000000000000004`, worked out as a `Float` | `0.3`, as an `F32`; [the section below](#a-literal-that-branches-takes-the-type-beside-it-in-generic-code-0711) has the other forms | call the function with a `Float` |
+
 ## `x =! e` is `x = e`
 
 0.6's fixed binding is gone; a binding has one spelling, `x = e`, and a
@@ -1125,6 +1158,60 @@ sub main()
 ```error
 `P` takes `Named`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `P`, and name `Eq` on its header
 ```
+
+## A method meets every API that declares it (0.7.11)
+
+Where an API builds on two that each declare a method of one name, a type's
+method was held against the one named first. It is now held against both, since
+a call can come through either
+([advisory](advisories/2026-12-24-two-apis-and-shared-cells.md)). So a program that
+only calls through the first ran, safely, and is rejected:
+
+```rig reject
+api Either
+  fun pick[T](?@, a: ?T, b: ?T) -> ?T from a, b
+
+api Last
+  fun pick[T](?@, a: ?T, b: ?T) -> ?T from b
+
+api Both: Either + Last
+  fun size(?@) -> Int
+
+obj X: Both
+  n: Int
+
+  fun pick[T](?@, a: ?T, b: ?T) -> ?T from a, b
+    a
+
+  fun size(?@) -> Int
+    @n
+
+sub main()
+  x = X(n: 1)
+  a = String("first")
+  b = String("second")
+  print(Either.pick(?x, ?a, ?b))
+```
+
+```error
+`X.pick` may give a view of `a`, but `Last.pick` does not
+```
+
+Write in the second API what the method does, here `from a, b` in `Last.pick`;
+or make the method do only what both say. A function that needs only one of the two
+asks for only that one in its bound, `[P: Either]`, and a type that provides `Either`
+alone will do.
+
+**Two APIs whose methods ask different `$plain` questions** cannot be met by one
+method, since a call passes the answers its own API asks for. The build stops
+at the method. Two ways out, for a `First.count` whose default asks
+`$plain(I.Item)` and a `Second.count` whose default asks `$plain(I)`:
+
+- Ask the same in both, and in the type's method. A question whose answer is not
+  used is `_ = $plain(I)`: that line in `First.count` and in `X.count`, and
+  `_ = $plain(I.Item)` in `Second.count`.
+- Where the program calls through `First` only, name the two on the type's
+  header, `obj X: First + Second`, and not an API built on them.
 
 ## One API's default does not give what another requires (0.7.11)
 

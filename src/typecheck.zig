@@ -3738,6 +3738,9 @@ pub const Checker = struct {
         ty: TypeId = sema.type_invalid,
         arg: u32 = 0,
         at: Where = .{},
+        /// The whole type of the parameter or field that argument `arg`
+        /// fills (`Inference.pattern`).
+        pattern: TypeId = sema.type_invalid,
         conflict: TypeId = sema.type_invalid,
         conflict_arg: u32 = 0,
         conflict_at: Where = .{},
@@ -3782,6 +3785,8 @@ pub const Checker = struct {
         exact: u8 = 0,
         /// Where inside the argument `bindArg` is matching.
         at: Where = .{},
+        /// The whole type `bindArg` matches the argument against.
+        pattern: TypeId = sema.type_invalid,
         /// `bindArg` is matching the `T` of a `?T` against a `?String`.
         viewing: bool = false,
         /// `bindArg` is matching a closure literal, whose failure binds
@@ -3802,8 +3807,8 @@ pub const Checker = struct {
     pub const FailedLambda = struct { lambda: Sexp, given: []const TypeId, fails: bool, pattern: TypeId };
 
     /// A closure literal argument of a generic call, and the function
-    /// type its parameter gives it.
-    pub const LambdaArg = struct { pattern: TypeId, lambda: Sexp, arg: u32 };
+    /// type its parameter, of the type `whole`, gives it.
+    pub const LambdaArg = struct { whole: TypeId, pattern: TypeId, lambda: Sexp, arg: u32 };
 
     /// A generic call's declared result, and the type expected of it.
     pub const ResultType = struct { pattern: TypeId, expected: TypeId };

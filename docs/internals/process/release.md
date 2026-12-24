@@ -19,11 +19,19 @@ that changes:
   brings, what it rejects that the last accepted, how to upgrade, and
   what follows. Its links are relative; step 4 makes them absolute.
 - **`HANDOFF.md`:** the state, with the new tag.
+- **`tools/release/proj/changed` and `gone`:** the lines written against the release
+  before the last one go, and the head stays. `rule-off` is red for each line that no
+  longer applies.
 
 Its body says where the notes are and whether any safe program needs a
 change.
 
 ## 2. The gates, on that commit
+
+First, before any gate starts, the whole `cli` area on the Mac, on the
+release commit: `TRIG=~/Data/Code/trig swarm test/rig.rip cli -q`, with
+`RIG_UNIT_LAUNCHER` unset. It takes minutes, and a test that fails there
+alone would cost a new commit and every gate again.
 
 The gates of a release ([gates.md](gates.md)), every one on the
 release commit itself:
