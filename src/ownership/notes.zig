@@ -170,15 +170,28 @@ pub fn startOf(self: *const Checker, node: Sexp) u32 {
     return span(self, node).start;
 }
 
+/// What ended var `v` at `f.at`; `>t` takes the task it waits for.
+fn endedText(self: *const Checker, v: Var, f: state.Flow) []const u8 {
+    if (f.status == .dropped) return "dropped";
+    if (f.at == 0 or f.at > self.source.len or self.source[f.at - 1] != '>') return "moved";
+    const t = v.ty orelse return "moved";
+    return if (sema.isTask(self.sema, t) or sema.isTaskSet(self.sema, t)) "waited for" else "moved";
+}
+
 /// Note pointing at the move or drop that invalidated `v`.
 pub fn noteInvalidated(self: *Checker, id: VarId, use_pos: u32) Error!void {
     const v = self.vars.items[id];
     const f = self.flows.items[id];
-    // `>t` takes the task it waits for.
-    const waited = f.status != .dropped and f.at > 0 and f.at <= self.source.len and self.source[f.at - 1] == '>' and if (v.ty) |t| sema.isTask(self.sema, t) or sema.isTaskSet(self.sema, t) else false;
-    const what = if (f.status == .dropped) "dropped" else if (waited) "waited for" else "moved";
-    const why = if (waited) "; a wait takes what it waits for, so it waits once" else "";
+    const what = endedText(self, v, f);
+    const why = if (std.mem.eql(u8, what, "waited for")) "; a wait takes what it waits for, so it waits once" else "";
     try note(self, f.at, "`{s}` was {s} here{s}{s}", .{ try varText(self, v), what, prevIteration(self, f.at, use_pos), why });
+}
+
+/// Note pointing at one place that ends `id`, which another path still holds.
+pub fn notePartly(self: *Checker, id: VarId) Error!void {
+    const v = self.vars.items[id];
+    const f = self.flows.items[id];
+    try note(self, f.at, "`{s}` is {s} here, but not on every path", .{ v.name, endedText(self, v, f) });
 }
 
 /// ", in a previous iteration of the loop" where what happened at `at`

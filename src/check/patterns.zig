@@ -985,11 +985,13 @@ pub fn checkPattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov: *Chec
                         if (!self.isPoison(set)) try recordCovered(self, try BuiltinCheck.errorArmKey(self, self.t().any_error_id, set, try memberWord(self, set, self.text(name))), null, self.startOf(pattern), cov);
                         return;
                     }
-                    if (!self.isPoison(scrutinee) and (try sema.lookupVariant(self.ctx, scrutinee, self.text(name))) == null) {
+                    const variant = if (self.isPoison(scrutinee)) null else try sema.lookupVariant(self.ctx, scrutinee, self.text(name));
+                    if (!self.isPoison(scrutinee) and variant == null) {
                         try reportMissingVariant(self, scrutinee, self.text(name), srcPos(name, 0));
                     }
                     try self.ctx.recordType(pattern, scrutinee);
                     try recordCovered(self, if (self.isPoison(scrutinee)) self.text(name) else try memberWord(self, scrutinee, self.text(name)), null, self.startOf(pattern), cov);
+                    if (variant) |v| try recordUnnamed(self, pattern, null, null, v.payload);
                 },
                 // `:name`: one value of the program's symbols, which
                 // no set of arms covers.
@@ -1532,6 +1534,7 @@ pub fn checkVariantPattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov
     } else if (self.ctx.payloadValues(pattern) != null) {
         try recordTested(self, key, tests, pattern, vpos, cov);
     } else try recordCovered(self, key, tests, vpos, cov);
+    try recordUnnamed(self, pattern, binds, tests, resolved.payload);
     for (binds, resolved.payload, 0..) |b, f, i| {
         // A field the pattern leaves out is read as a `_` field is.
         if (b == .nil) {
@@ -1552,6 +1555,27 @@ pub fn checkVariantPattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov
             if (self.expect.arm_local and mode == .read and view and sema.copies(self.ctx, field_ty) != .yes) (try self.ctx.symbolMut(sym)).flags.arm_view = true;
         }
     }
+}
+
+/// The fields of its variant that `pattern` gives no name and that may be a
+/// task, which the ownership checker asks about where the match takes its
+/// value (`Facts.payload_unnamed`).
+fn recordUnnamed(self: *Checker, pattern: Sexp, binds: ?[]const Sexp, tests: ?[]const sema.PayloadTest, fields: []const sema.Field) Error!void {
+    var tys: []TypeId = &.{};
+    for (fields, 0..) |f, i| {
+        // `_?` takes the value inside the optional field, as `r?` does.
+        const taken = if (tests != null and tests.?[i] == .some and self.ctx.types.get(f.ty) == .optional) self.ctx.types.get(f.ty).optional else f.ty;
+        if (self.isPoison(taken) or !sema.mayBeTask(self.ctx, taken)) continue;
+        const b: Sexp = if (binds) |bs| bs[i] else .nil;
+        if (b == .src and !std.mem.eql(u8, self.text(b), "_")) continue;
+        if (tests != null and tests.?[i] == .none) continue;
+        if (tys.len == 0) {
+            tys = try self.ctx.arena.allocator().alloc(TypeId, fields.len);
+            @memset(tys, sema.type_invalid);
+        }
+        tys[i] = taken;
+    }
+    if (tys.len > 0) try self.ctx.record(.payload_unnamed, pattern, tys);
 }
 
 /// The bindings `written` of variant pattern `pattern`, in the order

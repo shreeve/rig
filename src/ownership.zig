@@ -187,6 +187,14 @@ const TestRig = struct {
 /// Check `source` as the compiler does: sema first, whose facts the
 /// ownership checker reads (the jumps' destinations among them).
 fn checkWithSema(source: []const u8) !TestRig {
+    return checkAltered(source, struct {
+        fn alter(_: *sema.SemContext) void {}
+    }.alter);
+}
+
+/// `checkWithSema`, with sema's facts altered by `alter` before the ownership
+/// checker reads them.
+fn checkAltered(source: []const u8, alter: *const fn (*sema.SemContext) void) !TestRig {
     const a = std.testing.allocator;
     var p = parser.Parser.init(a, source);
     errdefer p.deinit();
@@ -199,6 +207,7 @@ fn checkWithSema(source: []const u8) !TestRig {
         for (ctx.diagnostics.items) |d| std.debug.print("sema: {s}\n", .{d.message});
         return error.TestUnexpectedResult;
     }
+    alter(ctx);
     var c = try Checker.init(a, source, ctx);
     errdefer c.deinit();
     try c.check(tree);
@@ -588,6 +597,36 @@ const optional_view_kept = [_][2][]const u8{
     .{ "  h = Hold(v: ?text(?b))\n", "  print(h.v ?? \"\")\n" },
     .{ "  xs = [?text(?b)]\n", "  print(xs[0] ?? \"\")\n" },
 };
+
+test "a use of a method that gives its type's parameter no argument is an error, not a check left out" {
+    const source =
+        \\obj Pairs[V]
+        \\  vs: List[V]
+        \\
+        \\  sub upd(!@, f: ?sub(?String, !V))
+        \\    s = String("local")
+        \\    f(?s, !@vs[0])
+        \\
+        \\sub main()
+        \\  p = Pairs[List[?String]](vs: List())
+        \\  !p.vs.push(List())
+        \\  !p.upd(|k, v| !v.push(k))
+        \\  print(p.vs.len)
+        \\
+    ;
+    try expectErrorWithSema(source, "cannot use `V = List[?String]`");
+    var t = try checkAltered(source, struct {
+        fn alter(ctx: *sema.SemContext) void {
+            for ([_][]sema.BodyReach{ ctx.generic_reaches.items, ctx.body_reaches.items, ctx.repeat_reaches.items }) |reaches| for (reaches) |*r| {
+                if (!std.mem.eql(u8, r.method, "upd")) continue;
+                r.params = &.{};
+                r.args = &.{};
+            };
+        }
+    }.alter);
+    defer t.deinit();
+    try std.testing.expect(t.hasError("cannot check what this generic body asks of `V`: a use of the body does not say what `V` is, so the program is not built"));
+}
 
 test "a read view of a call's optional view needs only what that views" {
     inline for (optional_view_kept) |kept| try expectCleanWithSema(optional_view_prelude ++ kept[0] ++ kept[1] ++ "  b = mk(2)\n  print(b.s)\n");

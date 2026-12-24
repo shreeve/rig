@@ -2971,7 +2971,13 @@ through `!`, `?`, `catch`, and the left of `??`, and a result lifted into an exp
 `T?` or `T!` is matched against the `T`. Only then does a literal bind
 its default type. An argument of another shape is reported as a type
 mismatch, and disagreements are reported with a suggested bracket list
-or conversion. Argument types for inference are synthesized once
+or conversion. No parameter becomes a fallible type, `X!`, which stands
+only where a call's result is named: `fallibleBound` reports the argument
+that would make it one, and names the type to declare, `Task[T!]`. That
+is not left to one place. `misplacedArgs` refuses each instance that has
+one, however it was made, and by `holdsIn` a `X!` owns what its value or
+its error does, and never copies, which stops a second copy by itself
+(`RIG_SELF_CHECK_FALLIBLE=all`, test/cli/fallible_args.sh). Argument types for inference are synthesized once
 (`argType`), without the expected type the call later checks them
 with, so the generic instances found there are not recorded
 (`tentative`), and a generic call whose result is a type parameter
@@ -3126,7 +3132,7 @@ the same compile-time parameters and bounds (Stage 3 conformance).
 Emit is unchanged: the witness passes the arguments.
 `checkGenericInstantiations` then checks every instance's type
 arguments where they stand (`misplacedArgs`: a value holding a Cell by
-value, or a write view, is no type argument, [Sema](#sema)), and every
+value, a write view, or a fallible type is no type argument, [Sema](#sema)), and every
 instance against the requirements (`checkRequirements`), reporting at the site with a note
 at the operation, and the ownership checker checks each against the
 body's ownership assumptions ([Ownership](#ownership)).
@@ -4472,7 +4478,8 @@ that keeps an argument's view.
 only an instance can say, and each such question is a `sema.Fact`:
 whether what a type parameter stands for can hold a view (`holds`),
 runs a `drop` body that reads one (`reads`), is a task that can fail
-(`fails`), or is freed when dropped (`frees`); whether one type can own
+(`fails`), is what a call that can fail gives, so that a `Task[T]` can
+fail (`fallible`), or is freed when dropped (`frees`); whether one type can own
 what another views (`owns`); which side of an `if $plain(T)` is compiled
 (`compiled`, `other`); and whether an iterator's item views the iterator
 itself (`itself`).
@@ -4490,9 +4497,19 @@ An instance whose walk finds an error is refused, and the error says
 the line in the body. The instances of types and functions are asked in
 `checkInstance`, an API's defaults and an addition's methods where the
 program reaches them (`checkReaches`). An error a task loses
-(`exits.checkLostTasks`) is lost only where the body runs, so in a
-generic type's own method it is told where a call reaches the method
-(`whereReached`), not at the type's instance. formal/LambdaRig/Generics.lean
+(`exits.checkLostTasks`: some path that reaches the end of its scope
+still holds it, `mayDrop`; `exits.checkLeft`: some path does at a
+`return`, `break`, `continue`, or `e?`; `exits.checkUnbound`: where a
+later part of a binding condition fails; `exits.checkMadeBefore`: a
+later argument leaves; `exits.checkOverwritten`: a new value is written
+over it; `exits.checkUnnamed`: no name holds it, as where a loop, an
+`as`, or a parameter takes it into a `_`, or a `match` that takes its
+subject leaves out its field, `Facts.payload_unnamed`; each asks the
+type first, `sema.mayBeTask`, and a way out only the vars in
+`Checker.task_vars`) is lost only where the body runs, so in a generic
+type's own method it is told where a call reaches the method
+(`whereReached`), not at the type's instance.
+formal/LambdaRig/Generics.lean
 proves the rule for a small language and lists what the compiler must
 meet. Until the older checks of instances go, they stand beside this
 one, and once one has refused, the second walks say nothing more

@@ -1676,6 +1676,19 @@ pub inline fn handedFault(f: HandedFault) bool {
 }
 pub const HandedFault = enum { none, empty, written, untold };
 pub const handed_can_be_wrong = @import("build_options").self_check;
+/// Whether a type parameter may be a fallible type, `X!`: never, but in a
+/// self-check build where test/cli/fallible_args.sh says so
+/// (`RIG_SELF_CHECK_FALLIBLE`). `call` leaves out the error at the call
+/// (`CallCheck.fallibleBound`), so the one at each instance stands
+/// (`GenericCheck.misplacedArgs`); `all` leaves out both, so what an `X!`
+/// owns (`holdsIn`) must stop a second copy by itself. In any other build
+/// it is `false` at compile time.
+pub inline fn fallibleArgsPass(where: FallibleArgs) bool {
+    return if (comptime fallible_args_can_pass) @intFromEnum(fallible_args_pass) >= @intFromEnum(where) else false;
+}
+pub const FallibleArgs = enum { none, call, all };
+pub const fallible_args_can_pass = @import("build_options").self_check;
+pub var fallible_args_pass: if (fallible_args_can_pass) FallibleArgs else void = if (fallible_args_can_pass) .none else {};
 /// A fault in what check records of a constant that wraps
 /// (`SemContext.recordEachConstant`), which a self-check build makes on
 /// purpose (`RIG_SELF_CHECK_EACH`) for test/cli/each_record.sh: no record, or
@@ -2936,6 +2949,11 @@ pub const Facts = struct {
     /// Variant pattern node -> what it tests of each payload field, in
     /// field order (`PayloadTest`).
     payload_tests: FastMap(NodeKey, []const PayloadTest) = .empty,
+    /// The type of each payload field a variant pattern gives no name, left
+    /// out or written `_`, in field order: for `_?` what the optional field
+    /// holds, and `type_invalid` for one it names, tests holds `none`, or is
+    /// no task (`mayBeTask`). Absent where each is.
+    payload_unnamed: FastMap(NodeKey, []const TypeId) = .empty,
     /// Variant pattern node -> the value each payload field is tested
     /// against, in field order, `.nil` for a field it does not test
     /// so (`SemContext.payloadValues`).
@@ -4157,6 +4175,10 @@ fn writeFactValue(ctx: *const SemContext, a: std.mem.Allocator, w: *std.Io.Write
     }
     if (comptime std.mem.eql(u8, name, "types") or std.mem.eql(u8, name, "payload_fields") or std.mem.eql(u8, name, "string_nums") or std.mem.eql(u8, name, "splats") or std.mem.eql(u8, name, "const_makers"))
         return w.print(" {s}", .{try formatTypeIn(ctx, a, v)});
+    if (comptime std.mem.eql(u8, name, "payload_unnamed")) {
+        for (v) |ty| try w.print(" {s}", .{if (ty == type_invalid) "_" else try formatTypeIn(ctx, a, ty)});
+        return;
+    }
     if (comptime std.mem.eql(u8, name, "scopes")) return w.print(" scope {d}", .{v});
     if (comptime std.mem.eql(u8, name, "task_joins")) return w.writeAll(if (v) " values" else " nothing");
     switch (V) {
@@ -5400,6 +5422,11 @@ pub const Fact = union(enum) {
     frees: SymbolId,
     /// It is a task or a set of tasks that can fail (`losesError`).
     fails: SymbolId,
+    /// It is what a call that can fail gives (`Int!`), so a task that gives it
+    /// can fail. A second line: no type parameter is one (`fallibleArgsPass`),
+    /// so only a build with `RIG_SELF_CHECK_FALLIBLE` set to `all` meets it
+    /// (test/cli/fallible_args.sh).
+    fallible: SymbolId,
     /// It is plain data, so code only a `$plain` of it guards is compiled.
     compiled: SymbolId,
     /// It is not plain data, so the `else` of a `$plain` of it is compiled.
@@ -5423,9 +5450,14 @@ pub const BodyFailure = struct {
 
     pub const Note = struct { pos: u32, message: []const u8 };
 
-    /// The name that holds the task, and whether `<name` at the end of its
-    /// scope would throw it away.
-    pub const Lost = struct { name: []const u8, discard: bool };
+    /// The name that holds the task, where it loses it, at the end of its
+    /// scope, there on some paths only, or before that, at a value written over
+    /// it or an early way out, and whether `<name` there would throw it away.
+    pub const Lost = struct {
+        name: []const u8,
+        where: enum { end, some_paths, earlier },
+        discard: bool,
+    };
 };
 
 /// A generic body some instance may break a rule of (`BodyAgain`), by its
@@ -8252,6 +8284,12 @@ pub const SemContext = struct {
         return pattern.isKind(.alt_pattern) and self.armPayloadBindings(pattern).len > 0;
     }
 
+    /// The type of each payload field of the variant `pattern` it gives no
+    /// name (`Facts.payload_unnamed`).
+    pub fn payloadUnnamed(self: *const SemContext, pattern: Sexp) []const TypeId {
+        return self.facts.payload_unnamed.get(nodeKey(pattern) orelse return &.{}) orelse &.{};
+    }
+
     /// The test of each payload field of the variant `pattern`
     /// (`Facts.payload_tests`); null for a pattern that tests none.
     pub fn payloadTests(self: *const SemContext, pattern: Sexp) ?[]const PayloadTest {
@@ -10570,6 +10608,8 @@ fn symbolContents(ctx: *SemContext, id: SymbolId) std.mem.Allocator.Error!void {
     const b = ctx.builtins;
     if (r == b.list or r == b.box or r == b.task or r == b.tasks or r == b.table or isHashTable(ctx, r)) c.glue = true;
     if (r == b.list or r == b.box or r == b.table or isHashTable(ctx, r) or r == b.cell or r == b.signal or r == b.actor or r == b.chan or r == b.frozen or r == b.task or r == b.tasks) c.plain = false;
+    // A frozen value owns the value it froze, though no field says so.
+    if (r == b.frozen) held[0] = true;
     // A unique value is never copied, so it is not plain data.
     if (ctx.symbols.items[id].flags.unique) c.plain = false;
     ctx.symbols.items[id].contents = c;
@@ -10874,9 +10914,12 @@ fn holdsIn(ctx: *SemContext, ty: TypeId, params: []const SymbolId, held: []bool)
         .array => |a| holdsIn(ctx, a.elem, params, held),
         // Lanes of a number or `Bool`: one plain value.
         .simd => .{ .plain = true, .vector = true },
+        // A value or an error: it owns what either does, and moves as an
+        // error does, whatever its set holds.
         .fallible => |f| blk: {
             const h = try holdsIn(ctx, f.ok, params, held);
-            break :blk .{ .type_var = h.type_var, .vector = h.vector };
+            const e = try holdsIn(ctx, f.set, params, held);
+            break :blk .{ .glue = h.glue or e.glue, .type_var = h.type_var, .vector = h.vector, .any_error = true };
         },
         .shared, .weak => .{ .glue = true },
         // An API object's type is erased, so it may hold anything, and
@@ -11054,7 +11097,7 @@ fn reachOf(ctx: *const SemContext, ty: TypeId, mask: Reach, into: ?struct { edge
         // erasure checks on the value's type.
         .api_object => |o| if (objectBounds(ctx, o).contains(.Owned)) .{ .cell = true, .unique = true, .views = .{ .string = true } } else .{ .cell = true, .unique = true, .views = .{ .marked = true, .string_view = true, .string = true } },
         .optional => |inner| return reachOf(ctx, inner, mask, into),
-        .fallible => |inner| return reachOf(ctx, inner.ok, mask, into),
+        .fallible => |f| (try reachOf(ctx, f.ok, mask, into)).with(try reachOf(ctx, f.set, mask, into)),
         .array => |a| return reachOf(ctx, a.elem, mask, into),
         // A `*{A + Syncs}` holds a frozen value, which holds no view.
         .shared, .weak => |inner| return if (frozenObject(ctx, inner)) .{} else reachOf(ctx, inner, mask.within(Reach.views_only), into),
@@ -12963,6 +13006,9 @@ pub const Lack = struct {
 /// lacks nothing here.
 pub fn lacks(ctx: *SemContext, ty: TypeId, api: Api) std.mem.Allocator.Error!?Lack {
     if (containsPoison(ctx, ty)) return null;
+    // A value or an error is no value yet, so it provides nothing: what it
+    // owns is not told by either alone (`holdsIn`).
+    if (ctx.types.get(ty) == .fallible) return .{ .ty = ty };
     // Whether an object crosses is the crossing walk's (`blockerOf`).
     if (api != .Sends and api != .Syncs and mentionsObject(ctx, ty)) {
         if (apiObject(ctx, ty) != null) return .{ .ty = ty };
@@ -13486,6 +13532,7 @@ pub fn unprovidedFix(ctx: *SemContext, arg: TypeId, api: ApiRef) std.mem.Allocat
             else => null,
         };
         if (unnamed) |what| break :fix try a.print("; {s} provides no API of a program's own", .{what});
+        if (try addedToValues(ctx, arg, .{ .api = api })) |why| break :fix try a.print("; {s}", .{why});
         // An addition under a bound the argument does not meet.
         if (try conditionalConformance(ctx, arg, api)) |c| break :fix try a.print("; `{s}` provides `{s}` only where {s}", .{ try formatTypeIn(c.home, a, c.conf.ty), iname, try conditionsText(c.home, a, c.conf) });
         const decl = nominalDecl(ctx, arg) orelse break :fix try a.print("; write `add {s}: {s}` in the module of `{s}`", .{ aname, iname, iname });
@@ -13527,6 +13574,44 @@ fn conditionalConformance(ctx: *SemContext, ty: TypeId, api: ApiRef) std.mem.All
             if (conf.params.len == 0 or !conf.api.eql(api)) continue;
             const ckey = (try typeKey(home, a, conf.ty)) orelse continue;
             if (ckey.eql(key)) return .{ .home = home, .conf = conf };
+        }
+    }
+    return null;
+}
+
+/// Why `ty` gets nothing of an addition to its type, `add Task[T]: Shape`,
+/// that has the API or the method asked for: `T` stands for a value, and
+/// `ty` is a `Task[String!]` or a `Tasks[String!]`, the only types with a
+/// fallible argument. No addition can name those (`add Task[T!]`), so the
+/// text says to write a function. Null for any other type or question.
+pub fn addedToValues(ctx: *SemContext, ty: TypeId, asked: union(enum) { api: ApiRef, method: []const u8 }) std.mem.Allocator.Error!?[]const u8 {
+    switch (ctx.types.get(ty)) {
+        .parameterized_nominal => |pn| for (pn.args) |x| {
+            if (ctx.types.get(x) == .fallible) break;
+        } else return null,
+        else => return null,
+    }
+    const a = ctx.arena.allocator();
+    const key = (try typeKey(ctx, a, ty)) orelse return null;
+    // This module first, then each other by its id. The table's entry for this
+    // one is its context from before this check, which is freed.
+    for (0..@as(usize, ctx.foreign_semas.count()) + 1) |m| {
+        if (m != 0 and m == ctx.module_id) continue;
+        const home: *const SemContext = if (m == 0) ctx else ctx.foreign_semas.get(@intCast(m)) orelse continue;
+        for (home.conformances.items) |conf| {
+            const ckey = (try typeKey(home, a, conf.ty)) orelse continue;
+            if (conf.params.len == 0 or !ckey.eql(key)) continue;
+            const gives = all: for (try apiClosure(home, a, conf.api)) |c| switch (asked) {
+                .api => |api| if (c.eql(api)) break :all true,
+                .method => |method| {
+                    const sym = apiSymbol(home, c) orelse continue;
+                    for (sym.fields orelse &.{}) |f| if (std.mem.eql(u8, f.name, method)) break :all true;
+                },
+            } else false;
+            if (!gives) continue;
+            const added = try formatTypeIn(home, a, conf.ty);
+            const param = home.symbols.items[conf.params[0]].name;
+            return try a.print("`{s}` provides `{s}` only where `{s}` is a value, never a value or an error; for one that can fail, write a function that takes a `{s}[{s}!]`", .{ added, try apiName(home, conf.api), param, symbolAt(ctx, ctx.types.get(ty).parameterized_nominal.sym).name, param });
         }
     }
     return null;
@@ -13606,8 +13691,13 @@ fn providesAt(ctx: *SemContext, ty: TypeId, api: ApiRef, depth: u32) std.mem.All
 
 /// Each argument of `ty`, a generic type's instance, meets the bounds the
 /// addition `conf` (of module `home`) puts on the parameter it fills
-/// (`add Wrap[T: Shape]: Shape`).
+/// (`add Wrap[T: Shape]: Shape`), and is a value: a `Task[String!]` has no
+/// `T` for `add Task[T]: Shape` (`addedToValues`).
 fn conditionsMet(ctx: *SemContext, ty: TypeId, home: *const SemContext, conf: Conformance, depth: u32) std.mem.Allocator.Error!bool {
+    if (!fallibleArgsPass(.all)) switch (ctx.types.get(ty)) {
+        .parameterized_nominal => |pn| for (pn.args) |x| if (ctx.types.get(x) == .fallible) return false,
+        else => {},
+    };
     const bounded = for (conf.params) |p| {
         if (hasBounds(home.symbols.items[p])) break true;
     } else false;
@@ -16776,6 +16866,17 @@ pub fn losesError(ctx: *const SemContext, ty: TypeId) bool {
     return ctx.types.get(taskResult(ctx, ty) orelse return false) == .fallible;
 }
 
+/// Whether a value of `ty` may be a task or a set of tasks, by its own type or
+/// by what a type parameter stands for: `losesError` and `again.mayFail` are
+/// false for any other, so a check for a lost error asks this first.
+pub fn mayBeTask(ctx: *const SemContext, ty: TypeId) bool {
+    return switch (ctx.types.get(ty)) {
+        .type_var => true,
+        .parameterized_nominal => |pn| pn.sym == ctx.builtins.task or pn.sym == ctx.builtins.tasks,
+        else => false,
+    };
+}
+
 /// Whether `ty` is a task or a set of tasks, which keeps every loan its
 /// calls' arguments carry, whatever its type names: what it views may
 /// be anything (Core sentence 7; docs/design/concurrency.md, "Where a
@@ -18867,6 +18968,7 @@ fn deepCloneable(ctx: *const SemContext, ty: TypeId, frame: ?*const CloneFrame, 
         if (apiObject(ctx, ty) != null) return false;
     }
     switch (ctx.types.get(ty)) {
+        .fallible => return false,
         .type_var => |sym| {
             // A set parameter's value is an error, which clones.
             if (symbolAt(ctx, sym).flags.set_param) return true;
@@ -22602,6 +22704,28 @@ test "a question about a type with no answer is answered the safe way, and is an
     const frame: CloneFrame = .{ .params = &.{m}, .args = &.{ctx.types.bool_id}, .args_ctx = ctx, .parent = null, .inst = w };
     const clones = deepCloneable(ctx, item_ty, &frame, null);
     try Stop.at(t, "deepCloneable", !clones);
+}
+
+test "a frozen value owns what the value it froze owns" {
+    var r = try factsRun(
+        \\obj Dr
+        \\  n: Int
+        \\
+        \\  drop(!@)
+        \\    print(@n)
+        \\
+    );
+    defer r.deinit();
+    const ctx = &r.ctx;
+    const dr = try ctx.intern(.{ .nominal = ctx.ref(ctx.lookup(module_scope, "Dr").?) });
+    for ([_]TypeId{ dr, ctx.types.string_id, ctx.types.int_id }) |of| {
+        const frozen = try ctx.intern(.{ .parameterized_nominal = .{ .sym = ctx.builtins.frozen, .args = &.{of} } });
+        try std.testing.expectEqual(typeHasDropGlue(ctx, of), typeHasDropGlue(ctx, frozen));
+        try std.testing.expectEqual(copies(ctx, of), copies(ctx, frozen));
+        // The handle is counted, whatever it holds.
+        const handle = try ctx.intern(.{ .shared = frozen });
+        try std.testing.expect(typeHasDropGlue(ctx, handle) and copies(ctx, handle) == .no);
+    }
 }
 
 test "what keeps a type parameter from a task is found, or said to be there, when memory runs out" {

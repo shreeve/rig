@@ -6421,6 +6421,11 @@ gen.closure.unsaid.read g
 gen.nullish.unsaid.drop g
 gen.nullish.unsaid.read g
 test/reject/concurrency/chan_made_in_a_bounded_generic_needs_Owned.rig mka
+test/reject/concurrency/task_fallible_in_a_`defer`.rig thrown_away
+test/reject/concurrency/task_fallible_in_a_`defer`.rig waited_for
+test/reject/concurrency/task_fallible_in_a_`defer`.rig given_away
+test/reject/concurrency/task_fallible_in_a_`defer`.rig in_a_branch
+test/reject/concurrency/task_fallible_in_a_`defer`.rig on_failure
 test/reject/ownership/apis_the_API's_keeps,_said_by_the_caller.rig pass_on
 test/reject/ownership/closure_stores_an_enclosing_view_through_a_local.rig wrapped
 test/reject/ownership/closure_stores_an_enclosing_view_through_a_loop_or_a_List.rig held

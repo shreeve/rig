@@ -31,12 +31,23 @@ const CompatCheck = @import("compat.zig");
 /// that no earlier module made (`sema.checkedBefore`).
 /// An instance's type arguments, each standing as one (`sema.misplaced`):
 /// a value holding a Cell by value, a write view, a bare API object, a
-/// frozen value, or an actor's value is no type argument.
+/// frozen value, an actor's value, or a fallible type is no type argument.
 /// True when one stands misplaced, reported at the instance's site when
 /// `report` gives one.
 pub fn misplacedArgs(ctx: *SemContext, args: []const TypeId, report: ?u32) Error!bool {
     for (args) |arg| {
         if (sema.containsPoison(ctx, arg)) continue;
+        // Where a call would make one, it has its error there
+        // (`CallCheck.fallibleBound`), and an addition serves no task that
+        // can fail (`sema.addedToValues`): this one is for a way that those
+        // do not see.
+        if (ctx.types.get(arg) == .fallible and !sema.fallibleArgsPass(.all)) {
+            const site = report orelse return true;
+            if (ctx.hasErrors() or ctx.failed_elsewhere) return true;
+            const shown = try sema.formatType(ctx, arg);
+            try ctx.err(site, "a type parameter would be {s} `{s}` here; it stands for a value, never for a value or an error", .{ @import("../resolve.zig").an(shown), shown });
+            return true;
+        }
         const why = sema.misplaced(ctx, arg, .type_arg) orelse continue;
         const site = report orelse return true;
         const shown = try sema.formatType(ctx, arg);
@@ -144,7 +155,9 @@ fn checkTypeInstance(ctx: *SemContext, reqs: *Requirements, ty: TypeId, params: 
     const pn = ctx.types.get(ty).parameterized_nominal;
     // A box holds an API object through its allocation, `^{Shape}`.
     if (pn.sym == ctx.builtins.box and pn.args.len == 1 and sema.apiObject(ctx, pn.args[0]) != null) return;
-    if (try misplacedArgs(ctx, pn.args, site)) return;
+    // A task's result may be fallible: a value of it stands there as one.
+    const result = pn.sym == ctx.builtins.task or pn.sym == ctx.builtins.tasks;
+    if (try misplacedArgs(ctx, if (result and pn.args.len == 1) &.{sema.okOf(ctx, pn.args[0])} else pn.args, site)) return;
     const of: sema.InstanceRoot = .{ .type = ty };
     if (!try sema.checkBounds(ctx, params, pn.args, site, of)) return;
     // Nor does it store a write view through an associated type in its fields.
