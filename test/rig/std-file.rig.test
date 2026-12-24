@@ -131,7 +131,8 @@ test "file calls from many tasks", seeds: 20, "true 8"
   done = 0
   same = true
   for t in <ts
-    same = same and (>t)! == 40
+    n = (>t)!
+    same = same and n == 40
     done += 1
   print(same, done)
 
@@ -152,7 +153,8 @@ test "file calls from many tasks on the scheduler", "true 8"
   done = 0
   same = true
   for t in <ts
-    same = same and (>t)! == 200
+    n = (>t)!
+    same = same and n == 200
     done += 1
   print(same, done)
 
@@ -181,7 +183,8 @@ test "file reads from many tasks", seeds: 20, "true 8"
   done = 0
   same = want.len > 0
   for t in <ts
-    same = same and (>t)! == 10
+    n = (>t)!
+    same = same and n == 10
     done += 1
   print(same, done)
 
@@ -210,7 +213,8 @@ test "file reads from many tasks on the scheduler", "true 8"
   done = 0
   same = want.len > 0
   for t in <ts
-    same = same and (>t)! == 50
+    n = (>t)!
+    same = same and n == 50
     done += 1
   print(same, done)
 
