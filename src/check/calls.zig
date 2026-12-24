@@ -1581,8 +1581,12 @@ pub fn indexInto(self: *Checker, e: Sexp, obj_ty: TypeId) Error!TypeId {
     // A type an integer cannot index is said so first, whatever the
     // index is: one error, not two.
     if (!integerIndexed(self, obj_ty)) {
-        const quiet_ty = try FlowCheck.synthQuiet(self, index);
-        if (self.isPoison(quiet_ty)) return quiet_ty;
+        const m = FlowCheck.beginQuiet(self);
+        const quiet_ty = try PatternCheck.synthExpr(self, index);
+        const wrong = try FlowCheck.endQuiet(self, m) > 0;
+        // An index whose error was given before is the one error; the error
+        // of one found wrong only here was taken back with the quiet check.
+        if (self.isPoison(quiet_ty) and !wrong) return quiet_ty;
         return rejectIndexed(self, e, obj_ty, quiet_ty);
     }
     const idx_ty = try ViewCheck.synthValue(self, index);

@@ -5041,6 +5041,21 @@ fail "index int", "4:5: cannot index a value of type `Int`"
   y = x[0]
   print(y)
 
+fail "index a value that has no elements, by what is no value", "8:5: cannot index a value of type `Int`", "9:5: cannot index a value of type `Int`", "10:5: cannot index a value of type `Int`", "11:5: cannot index a value of type `P`", "12:5: cannot index a value of type `Map[Int, Int]`: a key may be absent, so `m[k]` is no place", errors: 5
+  # The index's own error is not said beside the value's.
+  obj P
+    a: Int
+
+  x = 3
+  p = P(a: 1)
+  m = Map[Int, Int]()
+  a = x[Task[Int!]]
+  b = x[nowhere]
+  c = x[1 + "a"]
+  d = p[Task[Int!]]
+  e = m[Task[Int!]]
+  print(a, b, c, d, e, x)
+
 fail "index map forms", "5:1: cannot index a value of type `Map[String, Int]`: a key may be absent, so `m[k]` is no place; an assignment would hide an insertion, so it is written: `!m.put(String(\"a\"), 1)`", "6:1: cannot index a value of type `Map[String, Int]`: a key may be absent, so `m[k]` is no place; to change a value in place, or add the key with a starting value, write: `(!m).ensure(String(\"a\"), 0) += 5`", "7:5: cannot index a value of type `Map[String, Int]`: a key may be absent, so `m[k]` is no place; read the value, which is `none` when the key is absent, with: `m.get(\"a\") ?? 0`", "8:5: cannot index a value of type `Map[String, Int]`: a key may be absent, so `m[k]` is no place; to write the value in place, take its write view, which is `none` when the key is absent: `if !m.edit(\"a\") as v`", "11:5: cannot index a value of type `Map[Int, String]`: a key may be absent, so `n[k]` is no place; read the value, which is `none` when the key is absent, with: `if n.get(1) as v`", "12:1: cannot index a value of type `Map[String, Int]`: a key may be absent, so `m[k]` is no place; use `m.put(k, v)`, `m.get(k)`, `m.edit(k)` (its keys are `String`)", errors: 6
   # A Map's entry is no place, so an index is refused once, first, with
   # the form that does what was written.
