@@ -182,6 +182,15 @@ pub fn writes(self: *const Checker, ty: sema.TypeId) Error!bool {
     return false;
 }
 
+/// Whether a value of `ty`, which names a type parameter, may hold a task or
+/// a set of tasks here: by the type itself, or by what its type parameters and
+/// associated types stand for.
+pub fn tasks(self: *const Checker, ty: sema.TypeId) Error!bool {
+    if (sema.holdsTask(self.sema, ty)) return true;
+    if (self.asks == null) differs(self);
+    return yes(self, .{ .tasks = ty });
+}
+
 /// The first type parameter or associated type a value of `ty` reaches that
 /// may hold a view here; null for none, and in a first walk.
 pub fn holder(self: *const Checker, ty: sema.TypeId) Error!?SymbolId {
@@ -243,6 +252,10 @@ fn factAt(by: *Checker, home: *const sema.SemContext, fact: Fact, subst: sema.Ty
         .compiled => |s| return sema.plainKnown(ctx, home.ref(s), subst.params, subst.args),
         .other => |s| return !(ctx.plain_answers.get(try generic.standsFor(by, home, s, subst) orelse return true) orelse false),
         .writes => |s| return types.carriesWriteView(by, try generic.standsFor(by, home, s, subst) orelse return true),
+        .tasks => |given| {
+            const ty = try sema.substituteType(by.interner, given, subst);
+            return ctx.typeInfo(ty).has_type_var or sema.containsPoison(ctx, ty) or sema.holdsTask(ctx, ty);
+        },
         .itself => |s| {
             const assoc = home.symbols.items[s].assoc_of.?;
             const item = try generic.standsFor(by, home, s, subst) orelse return true;

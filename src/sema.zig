@@ -5440,6 +5440,9 @@ pub const Fact = union(enum) {
     itself: SymbolId,
     /// An associated type is a write view, or holds one (`holdsWriteView`).
     writes: SymbolId,
+    /// A value of a type, by what it names stands for, is a task or a set of
+    /// tasks, or holds one (`holdsTask`).
+    tasks: TypeId,
     /// A `holder` can own what a `view` views (`viewReach`).
     owns: struct { holder: TypeId, view: TypeId },
 };
