@@ -5,7 +5,7 @@
                         [--modules M/N] [--only REGEX] [--kinds T,R,U] [--most N] [--seeds S]
                         [--seed N] [--grid [M/N]] [--split M/N] [--cuts N] [--run M/N] [--known FILE]
                         [--floor N] [--moved-floor N] [--split-floor N]
-                        [--out FILE]
+                        [--part K/N] [--list] [--out FILE]
     tools/order-diff.py --self-test
 
 The correctness of a program never depends on the numbering or the
@@ -43,6 +43,10 @@ limit) is reported whatever the copies do. A message that names one of the
 types added (`Zq...`) is left out, so an error the compiler wrongly gives
 about one is seen where it changes the verdict, and only there. With --run, a sample of the accepted programs is
 run too, as T, R, and U change them, and prints the same.
+
+--part K/N judges each Nth of the programs the other options pick, from the
+Kth on, so N runs judge each program once, each as one run would (its random
+orders hang on its name); --list names the programs and judges none.
 
 The programs are the cases of test/rig as `swarm test/rig.rip tree`
 writes them out (--tree, $RIG_TESTS, or .zig-cache/rig-tests/tree).
@@ -430,13 +434,13 @@ def self_test():
         open(tree + '/one.rig', 'w').write('obj A\n  n: Int\n\n# of b\nfun b() -> Int\n  1\n\nsub main()\n  print(b())\n')
         open(tree + '/two/lib.rig', 'w').write('pub obj G\n  pub n: Int\n'); open(tree + '/two/main.rig', 'w').write('use lib\n\nobj W\n  g: lib.G\n\nsub main()\n  print(1)\n')
         open(tree + '/three.rig', 'w').write('api Ma\n  fun a(?@) -> Int\n\napi Mb\n  fun b(?@) -> Int\n\nfun f[M: Ma + Mb](m: ?M) -> Int\n  m.a()\n\nfun g[M: Ma + Mb](m: ?M) -> Int\n  f(m)\n\nsub main()\n  print(1)\n')
-        def tool(script, kinds, listed='', only='', grid=False):
+        def tool(script, kinds, listed='', only='', grid=False, part='1/1'):
             """How the whole tool ends on `script` as the compiler."""
             open(rig, 'w').write('#!/bin/bash\n' + script + '\n'); os.chmod(rig, 0o755); open(known, 'w').write(listed)
             if grid:
                 a = argparse.Namespace(rig=rig, kinds=['T'], most=12, seeds=2, seed=0, split='0/1', run='0/1', timeout=30, tmp=tmp)
                 return [n for n, fs in grid_reads() if not one((n, fs, a))[4]]
-            p = subprocess.run([sys.executable, os.path.abspath(__file__), '--rig', rig, '--tree', tree, '-j', '1', '--kinds', kinds, '--known', known, '--tmp', tmp, '--only', only], capture_output=True, text=True)
+            p = subprocess.run([sys.executable, os.path.abspath(__file__), '--rig', rig, '--tree', tree, '-j', '1', '--kinds', kinds, '--known', known, '--tmp', tmp, '--only', only, '--part', part], capture_output=True, text=True)
             if p.returncode not in (0, 1) or 'order-diff: ' not in p.stdout: sys.exit(f'order-diff: self-test: {script!r}: {p.stdout}{p.stderr}')
             return p.returncode == 1
         at = lambda what: f'$(grep -n "{what}" "$2" | head -1 | cut -d: -f1)'
@@ -459,6 +463,10 @@ def self_test():
                  ('refuses, fair', where, 'T,R,U', '', False), ('accepts, fair', 'exit 0', 'T,R,U,B', '', False)]
         for what, script, kinds, listed, want in cases:
             if tool(script, kinds, listed) != want: sys.exit(f'order-diff: self-test: a compiler that {what} should {"" if want else "not "}be flagged by {kinds}')
+        # Of three parts, each has one of the three programs, and shows the fault that program shows.
+        for what, script, kinds, at in (('hangs on the order', order, 'R', 1), ('refuses two orders of bounds that differ', turns, 'B', 2), ('counts types', counts, 'T', 3)):
+            told = [k for k in (1, 2, 3) if tool(script, kinds, part=f'{k}/3')]
+            if told != [at]: sys.exit(f'order-diff: self-test: a compiler that {what} should be flagged by part {at} of 3 alone, not by {told}')
         # The compiler that counts types, by the grid's own files.
         for n in tool(counts.replace('lib.rig', 'other.rig'), 'T', grid=True): sys.exit(f'order-diff: self-test: {n} should be flagged')
         print('order-diff: self-test ok')
@@ -473,7 +481,7 @@ def main():
     add('--rig', default=os.path.join(root, 'bin/rig')); add('--tree', default=os.environ.get('RIG_TESTS') or os.path.join(root, '.zig-cache/rig-tests/tree'))
     add('-j', type=int, default=4); add('--sample', default='1/1'); add('--modules', default='1/1'); add('--only', default=''); add('--kinds', default='T,R,U,B'); add('--most', type=int, default=12)
     add('--seeds', type=int, default=2); add('--seed', type=int, default=0); add('--split', default='0/1'); add('--grid', nargs='?', const='1/1'); add('--bounds'); add('--cuts', type=int, default=6); add('--moved-floor', type=int, default=0); add('--split-floor', type=int, default=0); add('--run', default='0/1'); add('--known', default=os.path.join(root, 'test/order-known'))
-    add('--floor', type=int, default=0); add('--out'); add('--timeout', type=int, default=60); add('--tmp'); add('--self-test', action='store_true')
+    add('--floor', type=int, default=0); add('--out'); add('--timeout', type=int, default=60); add('--tmp'); add('--self-test', action='store_true'); add('--part', default='1/1'); add('--list', action='store_true')
     a = ap.parse_args()
     if a.self_test: return self_test()
     list(bounds_grid())
@@ -485,6 +493,10 @@ def main():
     jobs = [(n, p, a) for n, p in programs(os.path.abspath(a.tree)) if re.search(a.only, n) and (pick(n, a.modules if os.path.isdir(p) else a.sample) or n in known)]
     if a.grid and 'B' in a.kinds: jobs += [(n, fs, argparse.Namespace(**{**vars(a), 'kinds': ['B']})) for n, fs in bounds_grid() if re.search(a.only, n) and pick(n, a.bounds or a.grid)]
     if a.grid and a.kinds != ['B']: jobs += [(n, fs, a) for n, fs in grid() if re.search(a.only, n) and (pick(n, a.grid) or n.startswith('grid/drop_reads.'))]
+    part, parts = map(int, a.part.split('/'))
+    if not 1 <= part <= parts: ap.error(f'--part {a.part}: no such part')
+    jobs = jobs[part - 1::parts]
+    if a.list: return print('\n'.join(n for n, _, _ in jobs))
     kinds = collections.Counter(); copies = ran = bad = halves = shuffled = 0; seen = collections.defaultdict(set); out = open(a.out, 'w') if a.out else None
     verdicts = {}
     with mp.Pool(a.j) as pool:

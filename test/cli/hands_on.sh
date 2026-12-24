@@ -4,7 +4,7 @@
 # are written: the API's method, the type's own, an addition, a default,
 # and the callers may each name them in another order, or name one that
 # another builds on. Each program runs with the sanitizer.
-# (`cli.order_diff` turns the bounds of every program of the suite.)
+# (`cli.order_diff_1` to `_3` turn the bounds of the suite's programs.)
 # builds: shared
 source "$ROOT/test/cli/_lib.sh"
 

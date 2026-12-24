@@ -363,7 +363,7 @@ compilers over them (`swarm test/rig.rip tree` writes them alone,
 building and running nothing), `tools/generic-diff.py`
 (`cli.generic_diff`) checks each generic body there against its copy
 with its type parameters written as a view, `tools/order-diff.py`
-(`cli.order_diff`) checks a sample of them again with unused types
+(`cli.order_diff_1` to `_3`) checks a sample of them again with unused types
 ahead, with their declarations reordered, and with unused functions, an
 API, and an import added, which may change no verdict and no message, and
 each program that lists bounds or APIs with those in other orders, which
