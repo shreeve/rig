@@ -13378,7 +13378,9 @@ pub fn typeWitnesses(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!?[]co
 /// them after the arguments they follow.
 pub fn recordTypeWitnesses(ctx: *SemContext) std.mem.Allocator.Error!void {
     var i: usize = 0;
-    while (i < ctx.interned.items.len) : (i += 1) try recordTypeWitness(ctx, ctx.interned.items[i]);
+    // Most types are no instance of a generic: asked here, not in a call.
+    while (i < ctx.interned.items.len) : (i += 1)
+        if (ctx.types.get(ctx.interned.items[i]) == .parameterized_nominal) try recordTypeWitness(ctx, ctx.interned.items[i]);
 }
 
 fn recordTypeWitness(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!void {
