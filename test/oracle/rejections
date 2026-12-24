@@ -7290,6 +7290,10 @@ test/reject/types/method_bounds,_an_item:_one_that_holds_a_view_is_held_by_what_
 test/reject/types/method_bounds,_an_item:_one_that_holds_a_view,_of_another_module's_method named
 test/reject/types/method_bounds,_an_item:_one_that_holds_a_view,_of_another_module's_method inferred
 test/reject/types/method_bounds,_an_item:_one_that_holds_a_view,_of_another_module's_method by_type
+test/reject/types/method_bounds,_an_item:_`$plain`_of_an_item_says_nothing_of_what_stands_beside_it.rig both
+test/reject/types/method_bounds,_an_item:_`$plain`_of_an_item_says_nothing_of_what_stands_beside_it.rig pair
+test/reject/types/method_bounds,_an_item:_`$plain`_of_an_item_says_nothing_of_what_stands_beside_it.rig after
+test/reject/types/method_bounds,_an_item:_`$plain`_of_an_item_says_nothing_of_what_stands_beside_it.rig of_base
 test/reject/types/method_bounds,_an_item:_the_item_of_an_item.rig main
 test/reject/types/a_call_through_the_type_keeps_the_same_view.rig main
 test/reject/types/a_dotted_call_keeps_the_same_view.rig main
