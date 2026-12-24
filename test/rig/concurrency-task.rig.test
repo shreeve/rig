@@ -824,7 +824,7 @@ test "task write view bound self hint", "11"
   t = !b.bump()&
   >t
 
-fail "task write view moved", "`t` is a task that holds a write view while it runs, so it is only waited for or canceled where it is bound: `>t`", errors: 1
+fail "task write view moved", "`t` is a task that holds a write view while it runs, so it is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
   # oracle: main reject T2
   fun fill(xs: !List[Int], n: Int) -> Int
     !xs.push(n)
@@ -835,7 +835,7 @@ fail "task write view moved", "`t` is a task that holds a write view while it ru
   t = fill(!xs, 4)&
   !ts.push(<t)
 
-fail "task write view moved to a local", "`t` is a task that holds a write view while it runs, so it is only waited for or canceled where it is bound: `>t`", errors: 1
+fail "task write view moved to a local", "`t` is a task that holds a write view while it runs, so it is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
   # oracle: main reject T2
   sub fill(xs: !List[Int], n: Int)
     for i in 0..n
@@ -845,6 +845,230 @@ fail "task write view moved to a local", "`t` is a task that holds a write view 
   t = fill(!xs, 3)&
   u = <t
   >u
+
+fail "task that writes, its place used before it is dropped", "cannot use `xs` while a write view of it is still in use", errors: 1
+  use std.time
+
+  sub fill(xs: !List[Int])!
+    for i in 0..9
+      !xs.push(i)
+      time.sleep(ms: 1)!
+
+  sub main()!
+    xs: List[Int] = List()
+    t = fill(!xs)&
+    print(xs.len)
+    <t
+
+fail "task that writes, dropped on one branch only, its place used after both", "cannot use `xs` while a write view of it is still in use", errors: 1
+  use std.time
+
+  sub fill(xs: !List[Int])!
+    for i in 0..9
+      !xs.push(i)
+      time.sleep(ms: 1)!
+
+  sub main()!
+    xs: List[Int] = List()
+    t = fill(!xs)&
+    if xs2() == 1
+      <t
+      return
+    else if xs2() == 2
+      print(xs.len)
+    >t!
+
+  fun xs2() -> Int
+    2
+
+fail "task that writes, dropped on a branch that goes on", "cannot use `xs` while a write view of it is still in use", errors: 1
+  sub put(xs: !List[Int])
+    !xs.push(1)
+
+  fun one() -> Int
+    1
+
+  xs: List[Int] = List()
+  t = put(!xs)&
+  if one() == 1
+    <t
+  !xs.push(2)
+
+fail "task that writes, its place moved before it is dropped", "cannot move `xs` while a write view of it is still in use", errors: 1
+  use std.time
+
+  sub fill(xs: !List[Int])!
+    for i in 0..9
+      !xs.push(i)
+      time.sleep(ms: 1)!
+
+  sub main()!
+    xs: List[Int] = List()
+    t = fill(!xs)&
+    ys = <xs
+    <t
+    print(ys.len)
+
+fail "task that writes, dropped twice", "cannot drop `t` twice", errors: 1
+  use std.time
+
+  sub fill(xs: !List[Int])!
+    for i in 0..9
+      !xs.push(i)
+      time.sleep(ms: 1)!
+
+  sub main()!
+    xs: List[Int] = List()
+    t = fill(!xs)&
+    <t
+    <t
+
+fail "task that writes, dropped in a loop around it", "cannot drop `t` twice", errors: 1
+  sub put(xs: !List[Int])
+    !xs.push(1)
+
+  xs: List[Int] = List()
+  t = put(!xs)&
+  for 0..3
+    <t
+
+fail "task that writes, dropped after its wait", "cannot drop `t` after it was moved", errors: 1
+  use std.time
+
+  sub fill(xs: !List[Int])!
+    for i in 0..9
+      !xs.push(i)
+      time.sleep(ms: 1)!
+
+  sub main()!
+    xs: List[Int] = List()
+    t = fill(!xs)&
+    >t!
+    <t
+
+fail "task that writes, waited for after it is dropped", "use of `t` after drop", errors: 1
+  use std.time
+
+  sub fill(xs: !List[Int])!
+    for i in 0..9
+      !xs.push(i)
+      time.sleep(ms: 1)!
+
+  sub main()!
+    xs: List[Int] = List()
+    t = fill(!xs)&
+    <t
+    >t!
+
+fail "task that writes, dropped where an older view is still in use", "cannot change `xs` while a read view of it is still in use", errors: 1
+  sub put(xs: !List[Int])
+    !xs.push(1)
+
+  xs: List[Int] = List()
+  r = ?xs
+  t = put(!xs)&
+  <t
+  print(r.len)
+
+fail "task that writes, dropped by a deferred body", "`t` is a task that holds a write view while it runs, so it is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
+  use std.time
+
+  sub fill(xs: !List[Int])!
+    for i in 0..9
+      !xs.push(i)
+      time.sleep(ms: 1)!
+
+  sub main()!
+    xs: List[Int] = List()
+    t = fill(!xs)&
+    defer <t
+    print(1)
+
+fail "task that writes, dropped by an errdefer", "`t` is a task that holds a write view while it runs, so it is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
+  use std.time
+
+  sub fill(xs: !List[Int])!
+    for i in 0..9
+      !xs.push(i)
+      time.sleep(ms: 1)!
+
+  sub main()!
+    xs: List[Int] = List()
+    t = fill(!xs)&
+    errdefer <t
+    >t!
+
+fail "task that writes, dropped in a deferred block", "`t` is a task that holds a write view while it runs, so it is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
+  use std.time
+
+  sub fill(xs: !List[Int])!
+    for i in 0..9
+      !xs.push(i)
+      time.sleep(ms: 1)!
+
+  sub main()!
+    xs: List[Int] = List()
+    t = fill(!xs)&
+    defer
+      <t
+    print(1)
+
+fail "task that writes, discarded", "`t` is a task that holds a write view while it runs, so it is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
+  use std.time
+
+  sub fill(xs: !List[Int])!
+    for i in 0..9
+      !xs.push(i)
+      time.sleep(ms: 1)!
+
+  sub main()!
+    xs: List[Int] = List()
+    t = fill(!xs)&
+    _ = <t
+
+fail "task that writes, given to a call that drops it", "`t` is a task that holds a write view while it runs, so it is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
+  use std.time
+
+  sub fill(xs: !List[Int])!
+    for i in 0..9
+      !xs.push(i)
+      time.sleep(ms: 1)!
+
+  sub end(t: Task[Void!])
+    <t
+
+  sub main()!
+    xs: List[Int] = List()
+    t = fill(!xs)&
+    end(<t)
+
+fail "task that writes, returned by a move", "`t` is a task that holds a write view while it runs, so it is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
+  use std.time
+
+  sub fill(xs: !List[Int])!
+    for i in 0..9
+      !xs.push(i)
+      time.sleep(ms: 1)!
+
+  fun f(xs: !List[Int]) -> Task[Void!] from xs
+    t = fill(!xs)&
+    return <t
+
+  print(1)
+
+fail "task that writes, moved out as a last value", "`t` is a task that holds a write view while it runs, so it is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
+  use std.time
+
+  sub fill(xs: !List[Int])!
+    for i in 0..9
+      !xs.push(i)
+      time.sleep(ms: 1)!
+
+  fun f(xs: !List[Int]) -> Task[Void!] from xs
+    t = fill(!xs)&
+    <t
+
+  print(1)
 
 fail "task write view read", "cannot use `xs` while a write view of it is still in use", errors: 1
   # A task keeps what its call was given a write view of as a write view.
@@ -1048,7 +1272,7 @@ fail "task write view returned", "this task holds a write view while it runs, so
   t = start(!xs)
   print(>t)
 
-fail "task write view bound then returned", "`t` is a task that holds a write view while it runs, so it is only waited for or canceled where it is bound: `>t`", errors: 1
+fail "task write view bound then returned", "`t` is a task that holds a write view while it runs, so it is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
   fun fill(v: !List[Int]) -> Int
     !v.push(1)
     v.len
@@ -1061,7 +1285,7 @@ fail "task write view bound then returned", "`t` is a task that holds a write vi
   t = start(!xs)
   print(>t)
 
-fail "task write view bound then returned by return", "`t` is a task that holds a write view while it runs, so it is only waited for or canceled where it is bound: `>t`", errors: 1
+fail "task write view bound then returned by return", "`t` is a task that holds a write view while it runs, so it is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
   fun fill(v: !List[Int]) -> Int
     !v.push(1)
     v.len
@@ -1074,7 +1298,7 @@ fail "task write view bound then returned by return", "`t` is a task that holds 
   t = start(!xs)
   print(>t)
 
-fail "task write view broken out of a loop", "`t` is a task that holds a write view while it runs, so it is only waited for or canceled where it is bound: `>t`", errors: 1
+fail "task write view broken out of a loop", "`t` is a task that holds a write view while it runs, so it is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
   fun fill(v: !List[Int]) -> Int
     !v.push(1)
     v.len
@@ -1135,7 +1359,7 @@ fail "task optional write view passed on", "this task holds a write view while i
   print(xs.len)
   print(>t)
 
-fail "task optional write view bound then returned", "`t` is a task that holds a write view while it runs, so it is only waited for or canceled where it is bound: `>t`", errors: 1
+fail "task optional write view bound then returned", "`t` is a task that holds a write view while it runs, so it is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
   fun some(v: !List[Int]) -> (!List[Int])? from v
     v
 
@@ -1296,7 +1520,7 @@ fail "task write view stored by an API object's method", "this task holds a writ
   print(xs.len)
   print(>t)
 
-fail "task item that is a write view returned", "`start[Lines]` breaks a rule in the generic body, where `S.Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `s` while it runs, and such a task is only waited for or canceled where it is bound: `>t`", errors: 1
+fail "task item that is a write view returned", "`start[Lines]` breaks a rule in the generic body, where `S.Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `s` while it runs, and such a task is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
   # The body knows only `S.Item`: each instance is asked, where the task goes.
   api Source
     type Item
@@ -1435,7 +1659,7 @@ fail "task item that is a write view, given back in an item that is the task", "
     t = start[Lines, Same](!a.all(), grow, ?c)
     print(>t)
 
-fail "task item that is an optional write view returned", "`start[Lines]` breaks a rule in the generic body, where `S.Item = (!List[Int])?` is a write view, or holds one: this gives away a task that holds a write view of `s` while it runs, and such a task is only waited for or canceled where it is bound: `>t`", errors: 1
+fail "task item that is an optional write view returned", "`start[Lines]` breaks a rule in the generic body, where `S.Item = (!List[Int])?` is a write view, or holds one: this gives away a task that holds a write view of `s` while it runs, and such a task is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
   api Source
     type Item
 
@@ -1471,7 +1695,7 @@ fail "task item that is an optional write view returned", "`start[Lines]` breaks
   print(s.xs.len)
   print(>t)
 
-fail "task item that is a write view bound then returned", "`start[Lines]` breaks a rule in the generic body, where `S.Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `s` while it runs, and such a task is only waited for or canceled where it is bound: `>t`", errors: 1
+fail "task item that is a write view bound then returned", "`start[Lines]` breaks a rule in the generic body, where `S.Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `s` while it runs, and such a task is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
   api Source
     type Item
 
@@ -1506,7 +1730,7 @@ fail "task item that is a write view bound then returned", "`start[Lines]` break
   print(s.xs.len)
   print(>t)
 
-fail "task item that is a write view through two generics", "`start[Lines]` breaks a rule in the generic body, where `S.Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `s` while it runs, and such a task is only waited for or canceled where it is bound: `>t`", errors: 1
+fail "task item that is a write view through two generics", "`start[Lines]` breaks a rule in the generic body, where `S.Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `s` while it runs, and such a task is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
   api Source
     type Item
 
@@ -1543,7 +1767,7 @@ fail "task item that is a write view through two generics", "`start[Lines]` brea
   print(s.xs.len)
   print(>t)
 
-fail "task item that is a write view in a method", "`Runs[Lines]` breaks a rule in the generic body, where `S.Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `@` while it runs, and such a task is only waited for or canceled where it is bound: `>t`", errors: 1
+fail "task item that is a write view in a method", "`Runs[Lines]` breaks a rule in the generic body, where `S.Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `@` while it runs, and such a task is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
   api Source
     type Item
 
@@ -1580,7 +1804,7 @@ fail "task item that is a write view in a method", "`Runs[Lines]` breaks a rule 
   print(r.s.xs.len)
   print(>t)
 
-fail "task item that is a write view in an API's default", "`Lines.start`, which an API gives `Lines`, breaks a rule in the generic body, where `Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `@` while it runs, and such a task is only waited for or canceled where it is bound: `>t`; give `Lines` its own `start`", errors: 1
+fail "task item that is a write view in an API's default", "`Lines.start`, which an API gives `Lines`, breaks a rule in the generic body, where `Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `@` while it runs, and such a task is only waited for, canceled, or thrown away where it is bound: `>t`; give `Lines` its own `start`", errors: 1
   fun run_it[S: Source](x: S.Item, f: fun(S.Item) -> Int) -> Int
     _ = $size(S)
     f(<x)
@@ -1692,7 +1916,7 @@ test "task item waited for where it is bound", '''
   print(run(!s, fill))
   print(s.xs.len)
 
-fail "task item that is a write view in a method's own bound", "`Bag[Lines].start` breaks a rule in the generic body, where `T.Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `@` while it runs, and such a task is only waited for or canceled where it is bound: `>t`", errors: 1
+fail "task item that is a write view in a method's own bound", "`Bag[Lines].start` breaks a rule in the generic body, where `T.Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `@` while it runs, and such a task is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
   api Source
     type Item
 
@@ -1729,7 +1953,7 @@ fail "task item that is a write view in a method's own bound", "`Bag[Lines].star
   print(r.x.xs.len)
   print(>t)
 
-fail "task item that is a write view in another module", "`lib.start[Lines]` breaks a rule in the generic body, where `S.Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `s` while it runs, and such a task is only waited for or canceled where it is bound: `>t`", errors: 1
+fail "task item that is a write view in another module", "`lib.start[Lines]` breaks a rule in the generic body, where `S.Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `s` while it runs, and such a task is only waited for, canceled, or thrown away where it is bound: `>t`", errors: 1
   use lib
 
   obj Lines: lib.Source

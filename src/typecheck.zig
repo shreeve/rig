@@ -557,7 +557,7 @@ pub const Checker = struct {
     byte_loops: std.ArrayList(ByteLoop) = .empty,
     /// The locals that hold a task given a write view, or a value that
     /// holds one, each moved only into its own wait, `>t`, or
-    /// `<t.cancel()`.
+    /// `<t.cancel()`, or dropped by a statement `<t`.
     write_tasks: std.AutoHashMapUnmanaged(SymbolId, void) = .empty,
     /// A binding that never changes whose value is a plain enum's
     /// variant the checker knows, by name (`constVariant`).
@@ -857,8 +857,9 @@ pub const Checker = struct {
         /// (`t = f(!x)&`), where a task given a write view may stand.
         local_value: Sexp = .nil,
         local_target: Sexp = .nil,
-        /// The task a wait, `>t`, or a `<t.cancel()` being checked takes.
-        task_wait: Sexp = .nil,
+        /// The task that a wait, `>t`, a `<t.cancel()`, or a statement `<t`
+        /// being checked ends.
+        task_end: Sexp = .nil,
         /// The value of the object or enum field, or the field default, being
         /// checked: a value holding a Cell may be made there (`cellMadeAway`).
         cell_home: Sexp = .nil,

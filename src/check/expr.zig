@@ -201,11 +201,11 @@ pub fn synthLeaf(self: *Checker, leaf: Sexp) Error!TypeId {
         return self.t().int_literal_id;
     }
     const id = (try useName(self, leaf)) orelse return self.t().unknown_id;
-    // A task given a write view is only waited for or canceled where
-    // it is bound: no use of its name moves it on, a `return` or a last
+    // A task given a write view is only waited for, canceled, or dropped
+    // where it is bound: no other use of its name moves it on, a `return` or a last
     // value among them.
-    if (self.write_tasks.count() != 0 and !CompatCheck.sameSite(leaf, self.expect.task_wait) and self.write_tasks.contains(id)) {
-        try self.errAt(leaf, "`{s}` is a task that holds a write view while it runs, so it is only waited for or canceled where it is bound: `>{s}`", .{ s, s });
+    if (self.write_tasks.count() != 0 and !CompatCheck.sameSite(leaf, self.expect.task_end) and self.write_tasks.contains(id)) {
+        try self.errAt(leaf, "`{s}` is a task that holds a write view while it runs, so it is only waited for, canceled, or thrown away where it is bound: `>{s}`", .{ s, s });
         return self.t().invalid_id;
     }
     const sym = self.ctx.symbols.items[id];

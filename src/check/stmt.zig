@@ -77,6 +77,12 @@ pub fn checkStmt(self: *Checker, stmt: Sexp) Error!void {
                 }
                 return checkDiscard(self, name);
             }
+            // A task given a write view may be dropped where it is bound: the
+            // drop waits for its end, as the scope's end does. A deferred
+            // body drops no name of the scopes around it.
+            const saved_end = self.expect.task_end;
+            defer self.expect.task_end = saved_end;
+            if (self.body.fail_to != .deferred) self.expect.task_end = name;
             const ty = try PatternCheck.synthExpr(self, name);
             if (self.ctx.symbolOf(name)) |id| try self.ctx.recordWrite(stmt, id, .move);
             if (try PatternCheck.payloadViewTaken(self, name, "drop")) return;
