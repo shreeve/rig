@@ -2269,8 +2269,9 @@ pub fn checkDeclarations(ctx: *SemContext) Error!void {
     // A bound an instance lacks is reported once, at the parameter to
     // write it on, and holds from there on as though written: the types
     // that name that one have it implied, and an instance that met the
-    // bounds before is asked again. So what is reported never hangs on
-    // the order the declarations stand in.
+    // bounds before is asked again. So a type that only names one that
+    // lacks a bound is not told to write it, whichever stands first (one
+    // that names the `Signal` itself is, where it stands first).
     var met: std.ArrayList(DeferredCheck.Asked) = .empty;
     defer met.deinit(ctx.allocator);
     var added = false;

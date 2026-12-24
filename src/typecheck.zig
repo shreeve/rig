@@ -644,9 +644,6 @@ pub const Checker = struct {
     /// Generic calls whose arguments give a type parameter another type
     /// than the one the result is expected to have: what to write instead.
     result_hints: std.AutoHashMapUnmanaged(parser.NodeId, []const u8) = .empty,
-    /// Inside a quiet check of a call with its type named, made for such
-    /// a hint (`StdFormCheck.fitsNamed`).
-    naming: bool = false,
 
     /// How a call's value reaches the type parameter its result gives:
     /// the result is `T`, a `T!` propagated with `!`, or a `T?` with `?`.

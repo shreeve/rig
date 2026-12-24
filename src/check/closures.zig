@@ -149,7 +149,7 @@ pub fn checkLambdaGiven(self: *Checker, node: Sexp, expected: ?TypeId, given_par
 }
 
 /// Whether the tree under `e` holds a closure literal.
-pub fn holdsClosure(e: Sexp) bool {
+fn holdsClosure(e: Sexp) bool {
     if (e != .list) return false;
     if (e.isKind(.lambda)) return true;
     for (e.items()) |item| if (holdsClosure(item)) return true;
