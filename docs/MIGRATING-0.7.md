@@ -248,6 +248,7 @@ second table give no error. Each fix is by hand.
 | Program | 0.7.10 | 0.7.11 | To keep what it did |
 |---|---|---|---|
 | `flip(+c)&` twice with one `c: *Cell[K]`, where no variant of `K` holds a value and `K` is an enum with one written `b()`, a generic enum, or an error set | the tasks ran on several cores, and could corrupt memory ([advisory](advisories/2026-12-24-two-apis-and-shared-cells.md)) | the tasks stay on the thread that starts them, and run on one core | a plain enum in the Cell, with the variant written `b`: it is then shared between cores, safely |
+| a call through `api A`, which declares `go[M: Mk + Mj]`, of a type whose own `go` writes `[M: Mj + Mk]`, where `Mk` and `Mj` both have a method `tell` and `go` calls `Mk.tell(m)` | ran `Mj`'s `tell` ([advisory](advisories/2026-12-24-two-apis-and-shared-cells.md)) | runs `Mk`'s, as written [[OPEN D: yes to C's fix, 7940dea26]] | nothing: what it did was wrong. Where the program came to rely on it, name the other, `Mj.tell(m)` |
 | `a * (0.1 if c else 2.5)` in a generic body, with `a` an `F32` of 3 | `0.30000000000000004`, worked out as a `Float` | `0.3`, as an `F32`; [the section below](#a-literal-that-branches-takes-the-type-beside-it-in-generic-code-0711) has the other forms | call the function with a `Float` |
 
 ## `x =! e` is `x = e`

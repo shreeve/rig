@@ -256,7 +256,8 @@ plain data, and the text is freed twice: 0.7.10 stops with "double free or free 
 memory that was never allocated". With the two questions in the API's order, 0.7.10
 runs it right.
 
-[[OPEN C: what 0.7.11 does with it, and the message if it is an error]]
+0.7.11 accepts the program, and gives each question its own answer: it prints `0 true`.
+[[OPEN D: yes to C's fix, 7940dea26]]
 
 ### 5. A call through an API runs the wrong API's method
 
@@ -318,7 +319,13 @@ its `z` when it returns, and the caller reads the text of a value that is gone.
 
 With the bounds in the API's order, both programs are right in 0.7.10.
 
-[[OPEN C: what 0.7.11 does with it, and the message if it is an error]]
+It is the same where the method is called by its API's name, `A.go(n, ?z)`, in a task or a
+closure, and in an API's default that calls another method of the API.
+
+0.7.11 accepts both programs and runs the method that is named: the first prints
+`direct 1 through the API 1`, and the second `static`. There is no error, so a program
+that ran with the wrong method gives another result after the upgrade.
+[[OPEN D: yes to C's fix, 7940dea26]]
 
 ## What to do
 
@@ -334,8 +341,8 @@ in its place, `obj X: First + Second`: 0.7.10 then checks the method against bot
 and gives the error 0.7.11 gives.
 
 Where a type writes a method that an API declares with two bounds on one type
-parameter, write the bounds in the API's order, and where several APIs declare the
-method, in one order in all of them. Ask `$plain` in the order the API's own body
+parameter, write the bounds in the API's order: in the type's own method, in one an
+`add` gives, and in every API that declares the method. Ask `$plain` in the order the API's own body
 asks, also in what the method calls.
 
 ## How it was found, and what we did
