@@ -266,6 +266,7 @@ test/reject/ownership/generic_held_f10_only_named_capture_own_view.rig f prod-re
 # until then; the oracle takes the body of a bounded `T` to read none.
 test/reject/ownership/generic_again_list_direct_push_K.rig go prod-rejects prod-strict `q = Beside(a: <x, v: ?z3[0].name())`, then `!z3.clear()`, with `q` dropped after
 
-# In a generic body, a bare name in `return a, b` is given away, so a `T`
-# with the bound `Copy` is not returned twice; the oracle copies it.
+# The compiler is too strict: in a generic body, in or out of a type, it
+# gives away a bare `T: Copy` in `return a, b`, where SPEC "Giving them"
+# copies it (docs/internals/backlog.md). The line goes with that.
 test/reject/types/method_bounds_program:_ret_twice.rig Bag.m prod-rejects prod-strict `return x, x` of a parameter `x: T`, under `T: Copy`

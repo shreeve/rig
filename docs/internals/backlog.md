@@ -12,6 +12,12 @@ direction is in [ROADMAP](../ROADMAP.md), where the work stands in
   List rather than copied. The change: where `List(a)`'s argument is an
   array literal (or fill), move each element in, one allocation, and keep
   the copy rule for any other array or slice. Probe: the panel's y.
+- `return x, x` of an `x: T` under `T: Copy` is refused as a use after
+  move, in v0.7.10 and since; `return +x, x` is accepted. SPEC "Giving
+  them" reads a bare name of a value that copies as a copy. The change:
+  the results of a generic body's `return` copy a `T` whose bounds say
+  `Copy`, and the line in `test/oracle/differences` goes. Probe: "method
+  bounds program: ret twice".
 - An optional field whose default is an object held with a niche, `c:
   Own? = Own()` (or `.()`) for an object with a `String` field, fails in
   Zig: the default is a comptime `rig.pack(rig.Opt(Own), Own{})`, and
