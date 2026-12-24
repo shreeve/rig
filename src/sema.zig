@@ -519,6 +519,10 @@ pub const Type = union(enum) {
     api_object: ApiObject,
 };
 
+/// Whether a way out of a function fails it (`SemContext.exitFails`):
+/// `may` where it does on some paths, or cannot be told.
+pub const Fails = enum { no, yes, may };
+
 /// What an API object's braces name: one API of a program's own, and
 /// beside it only the built-in APIs an object serves itself, `Owned`,
 /// `Print`, and `Clone`, and the crossing bounds its form can use,
@@ -7815,6 +7819,48 @@ pub const SemContext = struct {
 
     pub fn isFailingLeaf(self: *const SemContext, node: Sexp) bool {
         return self.facts.failing_leaves.contains(exprKey(node) orelse return false);
+    }
+
+    /// Whether the way out `node` (`return`, `e!`, `e?`, or a jump) fails
+    /// the function, which runs its `errdefer`s: the one answer the
+    /// ownership walk, liveness, and emit go by. `e!` does; a `return` does
+    /// where the branch of its operand it gives is an error value
+    /// (`failing_leaves`); nothing else does.
+    pub fn exitFails(self: *const SemContext, node: Sexp) Fails {
+        if (node.isKind(.propagate)) return .yes;
+        if (!node.isKind(.@"return")) return .no;
+        const value = ir.Return.value(node);
+        // `return a, b` gives no error in the failure's place.
+        if (value == .nil or value.isKind(.results)) return .no;
+        return self.leafFails(value) orelse .no;
+    }
+
+    /// `exitFails` of a `return`'s operand, or a branch of it; null for one
+    /// that gives no value, a jump. What cannot be told may do either.
+    fn leafFails(self: *const SemContext, e: Sexp) ?Fails {
+        if (self.isFailingLeaf(e)) return .yes;
+        if (isNoneLeaf(self, e)) return .no;
+        if (e.kind()) |k| switch (k) {
+            .@"if" => if (ir.If.@"else"(e) != .nil) return eitherFails(self.leafFails(ir.If.then(e)), self.leafFails(ir.If.@"else"(e))),
+            .match => {
+                var out: ?Fails = null;
+                for (ir.Match.arms(e)) |arm| out = eitherFails(out, self.leafFails(ir.Arm.body(arm)));
+                return out;
+            },
+            .@"return", .@"break", .@"continue", .panic => return null,
+            else => {},
+        };
+        const ty = self.typeOf(e) orelse return .may;
+        return switch (self.types.get(ty)) {
+            .fallible, .invalid, .unknown => .may,
+            else => if (isErrorValue(self, ty)) .may else .no,
+        };
+    }
+
+    fn eitherFails(a: ?Fails, b: ?Fails) ?Fails {
+        const x = a orelse return b;
+        const y = b orelse return a;
+        return if (x == y) x else .may;
     }
 
     pub fn isMemberTest(self: *const SemContext, node: Sexp) bool {

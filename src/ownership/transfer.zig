@@ -3808,20 +3808,9 @@ pub fn walkPropagate(self: *Checker, ex: lowered.Expr) Error!Value {
         live.atFailure(self, ex);
         // What `e?` passes on is no error, so one it drops is lost unseen.
         if (node.isKind(.propagate_none)) try exits.checkGivenUp(self, node, "?");
-        _ = try exits.exitTo(self, .{ .exit = .{ .propagate = node.isKind(.propagate) } });
+        _ = try exits.exitTo(self, .{ .exit = .{ .propagate = self.sema.exitFails(node) } });
     }
     return v;
-}
-
-/// Whether returning `e` may make the function fail, which runs its
-/// `errdefer`s: `e` is an error, or may be one.
-pub fn mayFail(self: *const Checker, e: Sexp) bool {
-    const ctx = self.sema;
-    const ty = types.exprType(self, e) orelse return true;
-    return switch (ctx.types.get(ty)) {
-        .fallible, .any_error, .invalid, .unknown => true,
-        else => sema.isErrorSet(ctx, ty),
-    };
 }
 
 /// `(catch expr name? handler)`: the handler runs when `expr` fails.
@@ -3912,7 +3901,7 @@ pub fn walkReturn(self: *Checker, e: lowered.Expr) Error!void {
     } else if (value != .nil) result = try walkReturnValueE(self, value_e, null);
     live.atJump(self, lowered.stepsIn(self, e));
     try exits.checkGivenUp(self, node, "return");
-    _ = try exits.exitTo(self, .{ .exit = .{ .@"return" = value != .nil and mayFail(self, value) }, .result = result.loans });
+    _ = try exits.exitTo(self, .{ .exit = .{ .@"return" = self.sema.exitFails(node) }, .result = result.loans });
     self.reachable = false;
 }
 

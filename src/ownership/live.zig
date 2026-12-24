@@ -319,6 +319,20 @@ const Builder = struct {
         return last;
     }
 
+    /// Leave the function from `from` as `node` does: where it may fail or
+    /// not, on a path each way, which meet past the defers, at `key`'s point.
+    fn leaveAll(bd: *Builder, from: u32, node: Sexp, key: u64) Error!void {
+        const fails = bd.c.sema.exitFails(node);
+        const one_way = try bd.leave(from, 0, fails != .no);
+        const met = try bd.past(one_way, key);
+        if (met) |p| try bd.to_exit.append(bd.a, p);
+        if (fails != .may) return;
+        const other = try bd.leave(from, 0, false) orelse return;
+        if (met) |p| {
+            if (other != one_way.?) try bd.edge(other, p);
+        } else if (try bd.past(other, key)) |p| try bd.to_exit.append(bd.a, p);
+    }
+
     /// Leave the scopes opened since there were `depth`, from `from`.
     fn leave(bd: *Builder, from: u32, depth: usize, fails: bool) Error!?u32 {
         var last: ?u32 = from;
@@ -444,8 +458,7 @@ const Builder = struct {
     fn jump(bd: *Builder, node: Sexp, p: u32, key: u64) Error!void {
         bd.prev = null;
         if (node.isKind(.@"return")) {
-            if (try bd.past(try bd.leave(p, 0, true), key)) |last| try bd.to_exit.append(bd.a, last);
-            return;
+            return bd.leaveAll(p, node, key);
         }
         const dest = bd.c.sema.jumpDestOf(node);
         const target_key = if (dest) |d| sema.decisionKeyOf(d.target) else null;
@@ -623,7 +636,7 @@ const Builder = struct {
         } else for (o.args) |x| try bd.expr(x);
         const p = try bd.new();
         switch (o.kind) {
-            .propagate, .propagate_none => if (try bd.past(try bd.leave(p, 0, true), exit_bit | id)) |last| try bd.to_exit.append(bd.a, last),
+            .propagate, .propagate_none => try bd.leaveAll(p, node, exit_bit | id),
             .panic => bd.prev = null,
             .call => if (bd.c.sema.neverReturns(node)) {
                 bd.prev = null;

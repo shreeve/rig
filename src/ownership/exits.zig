@@ -28,6 +28,7 @@ const Checker = state.Checker;
 const Loan = state.Loan;
 const Point = state.Point;
 const State = state.State;
+const TypeId = sema.TypeId;
 const Value = state.Value;
 const VarId = state.VarId;
 const containsLoan = state.containsLoan;
@@ -40,10 +41,11 @@ pub const Exit = union(enum) {
     scope_end,
     /// `break` / `continue`, leaving the scopes at this index and above.
     jump: usize,
-    /// `return`; it fails when the value may be an error.
-    @"return": bool,
-    /// `e!` (which fails) or `e?`: the path that leaves the function.
-    propagate: bool,
+    /// `return`, and whether it fails the function (`SemContext.exitFails`).
+    @"return": sema.Fails,
+    /// `e!` or `e?`: the path that leaves the function, and whether it
+    /// fails it.
+    propagate: sema.Fails,
 
     /// Whether the path being checked goes on past the exit. Where it
     /// ends, the defers run on it and what they do stays, so a view
@@ -98,7 +100,7 @@ pub fn exitTo(self: *Checker, x: ExitTo) Error!State {
         switch (e) {
             .scope_end => try runDefers(self, top, false, x.result),
             .jump => |depth| try runDefersTo(self, depth, false, x.result),
-            .@"return", .propagate => |fails| try runDefersTo(self, 0, fails, x.result),
+            .@"return", .propagate => |fails| try runEachWay(self, fails, x.result),
         }
         if (held) |h| {
             self.temps.clearRetainingCapacity();
@@ -116,6 +118,33 @@ pub fn exitTo(self: *Checker, x: ExitTo) Error!State {
         s.temps = to.temps;
     };
     return s;
+}
+
+/// Run the defers of an exit that leaves the function. Where it may fail
+/// or not, they run each way from the state here, and what holds after is
+/// what holds on both.
+fn runEachWay(self: *Checker, fails: sema.Fails, result: []const Loan) Error!void {
+    if (fails != .may or !hasErrdefer(self)) return runDefersTo(self, 0, fails != .no, result);
+    const p = try self.here();
+    try runDefersTo(self, 0, true, result);
+    const failed = try self.capture(p);
+    try self.rewind(p);
+    try runDefersTo(self, 0, false, result);
+    const went = try self.capture(p);
+    try self.rewind(p);
+    try self.apply(try self.join(failed, went));
+}
+
+/// Whether an exit from here that leaves the function passes an
+/// `errdefer` (`runDefersTo`).
+fn hasErrdefer(self: *const Checker) bool {
+    var si = self.scopes.items.len;
+    while (si > self.defer_scope) {
+        si -= 1;
+        for (self.scopes.items[si].defers.items) |d| if (d.err_only) return true;
+        if (self.scopes.items[si].kind != .block) break;
+    }
+    return false;
 }
 
 /// Before the defers of an exit that leaves the statement it is in

@@ -2445,7 +2445,9 @@ pub fn checkActual(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Er
     // operand of `return`.
     if (self.ctx.types.get(expected) == .fallible and sema.isErrorValue(self.ctx, actual)) {
         if (StmtCheck.isReturnLeaf(self, e)) return ExprCheck.checkReturnedError(self, e, actual, expected);
-        return self.errAt(e, "an error value meets `{s}` only as the operand of `return`: write `return {s}`", .{ try self.tyName(expected), CallCheck.sourceText(self, e) });
+        const ok = self.ctx.types.get(expected).fallible.ok;
+        const held = if (sema.isErrorValue(self.ctx, sema.unwrapOptionals(self.ctx, ok))) try self.ctx.arena.allocator().print("; to give it as the result, hold it first, `x: {s} = {s}`", .{ try self.tyName(ok), CallCheck.sourceText(self, e) }) else "";
+        return self.errAt(e, "an error value meets `{s}` only as the operand of `return`: write `return {s}`{s}", .{ try self.tyName(expected), CallCheck.sourceText(self, e), held });
     }
     // A fallible call where its value is expected: `synthCall`
     // reported the missing `!` / `catch`.
@@ -4304,6 +4306,14 @@ pub fn checkShortForm(self: *Checker, e: Sexp, expected: TypeId, target: TypeId)
         }
         break :blk target;
     };
+    // `.no` where a `(E?)!` goes names no failure, and an error value is
+    // no result there.
+    if (self.ctx.types.get(expected) == .fallible and sema.isErrorValue(self.ctx, ty)) {
+        const set = try self.tyName(ty);
+        try self.errAt(e, "`{s}` is an error, which meets `{s}` only as the failure, named with its set: write `return {s}{s}`", .{ CallCheck.sourceText(self, e), try self.tyName(expected), set, CallCheck.sourceText(self, e) });
+        if (call) |x| try CallCheck.synthArgs(self, ir.Call.args(x));
+        return self.t().invalid_id;
+    }
     const c = call orelse {
         try BuiltinCheck.checkEnumLit(self, name, ty);
         return ty;

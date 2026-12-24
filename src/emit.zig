@@ -4365,7 +4365,7 @@ pub const Emitter = struct {
             return if (leaves) self.w.writeAll(" }");
         }
         // A return that may fail is a site of a failure's trace.
-        if (self.typeOf(value)) |t| if (self.facts.layout(.isErrorValue, t) or self.facts.types.get(t) == .fallible) try self.markSite(node);
+        if (self.facts.node(.exitFails, node) != .no) try self.markSite(node);
         try self.w.writeAll("return ");
         try self.emitReturnValue(value);
         try self.w.writeAll(if (leaves) "; }" else ";");

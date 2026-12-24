@@ -258,12 +258,11 @@ def replace(line, col, fix, anywhere=False):
     one) replaced by `fix`, and the columns it took. Of the balanced
     spans holding the column with as many `=` as `fix`, whose text gives
     at least half of `fix`, or whose operand `fix` holds (`<r` as
-    `String(r)`), the one that leaves no name twice (`(<c).push(1)` as
-    `!c.push(1)`, not `(<c)!c.push(1)`), then one that starts at the
-    column, then the one `fix` keeps most of and changes least, then the
-    shortest. A fix
-    that starts as the statement does replaces all of it. None if no
-    span is like it."""
+    `String(r)`, `.no` as `return Bad.no`), the one that leaves no name
+    twice (`(<c).push(1)` as `!c.push(1)`, not `(<c)!c.push(1)`), then
+    one that starts at the column, then the one `fix` keeps most of and
+    changes least, then the shortest. A fix that starts as the statement
+    does replaces all of it. None if no span is like it."""
     body = len(line) - len(line.lstrip())
     first = TOKEN.match(line, body)
     if anywhere and first and fix.split()[0] == first.group() and line.strip() != fix:
@@ -276,6 +275,8 @@ def replace(line, col, fix, anywhere=False):
         kept = sum(b.size for b in difflib.SequenceMatcher(None, old, fix, autojunk=False).get_matching_blocks())
         core = old.lstrip('?!<+~*^>&')
         held = re.match(r'[A-Za-z_@(]', core) is not None and re.search(r'(?<![\w.])' + re.escape(core) + r'(?!\w)', fix) is not None
+        # A bare member, `.no`, whose set `fix` names (`return Bad.no`).
+        held = held or old[0] == '.' and re.search(r'\w' + re.escape(old) + '$', fix) is not None
         if 2 * kept < len(fix) and not held:
             continue
         # A name the line holds no more of than before, or than `fix` does.
