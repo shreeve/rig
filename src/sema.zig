@@ -7228,8 +7228,10 @@ pub const SemContext = struct {
     pub fn ownerTreeOf(self: *SemContext, root: Sexp) std.mem.Allocator.Error!struct { owners: []const FrameOwner, from: u32 } {
         const all = self.frame_owners.items;
         if (self.owner_at.count() != all.len) {
-            try self.owner_at.ensureTotalCapacity(self.allocator, @intCast(all.len));
-            for (all, 0..) |o, i| self.owner_at.putAssumeCapacity(decisionKeyOf(o.root).?, @intCast(i));
+            // `put`, as the other maps of this type are filled: a caller of
+            // `putAssumeCapacity` too would leave `put` a call inside it,
+            // for each of them.
+            for (all, 0..) |o, i| try self.owner_at.put(self.allocator, decisionKeyOf(o.root).?, @intCast(i));
         }
         const from = self.owner_at.get(decisionKeyOf(root).?) orelse return .{ .owners = &.{}, .from = 0 };
         var end = from + 1;
