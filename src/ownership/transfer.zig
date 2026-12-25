@@ -2547,7 +2547,9 @@ pub fn walkCall(self: *Checker, call: lowered.Expr) Error!Value {
     self.waits = saved_waits;
     // The tasks it was given have ended, however it returns: what the
     // statement still holds of them is what its value holds, which a
-    // `catch` ends where the wait failed (`endCarried`).
+    // `catch` ends where the wait failed (`endCarried`). They stay in
+    // `temps`: `print(>t, more(!xs))` reads what `t` gave after `more`
+    // has run, so ending them here would let it read freed memory.
     if (waits) for (self.temps.items[@min(temps_start, self.temps.items.len)..]) |*l| {
         l.running = false;
     };
@@ -3889,7 +3891,13 @@ pub const Carried = struct {
 /// End the temporaries `c` names that its value held: on a path where
 /// the value holds nothing (Core §4, `a ?? b` and `a catch b`). Only
 /// those: an equal view another part of the statement holds stays in
-/// use.
+/// use, and so does a view of `c`'s part that its value did not hold.
+/// Without that last one no program was found that goes wrong: every
+/// call of the part has returned, and what outlives it with views of
+/// its own (a temporary with a task or a `drop` body, a holder a call
+/// stored one in) is a var, whose loans are not in `temps`. It is the
+/// rule's word, and a test holds it (concurrency-gives, "gives a value
+/// that holds a read view, beside a place its task wrote").
 fn endCarried(self: *Checker, c: Carried) void {
     const to = @min(c.to, self.temps.items.len);
     if (c.loans.len == 0 or c.from >= to) return;
