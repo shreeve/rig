@@ -16,7 +16,7 @@ const split = rt.split;
 // (`split.cell`).
 comptime {
     if (split.on and split.main) _ = .{
-        select_turn,
+        orders_made,
     };
 }
 
@@ -2067,7 +2067,7 @@ pub fn Chan(comptime T: type) type {
         /// `!ch.send(<v)!`: wait for room, and send `v`.
         pub fn send(self: *Self, v: T) anyerror!void {
             var arms = .{SendArm(T){ .chan = self, .value = v }};
-            _ = try selectArms(&arms);
+            _ = try selectArms(0, &arms);
         }
 
         /// `(!ch).recv()!`: wait for a value, or none once the channel is
@@ -2075,7 +2075,7 @@ pub fn Chan(comptime T: type) type {
         /// in a niche of `T` where it has one.
         pub fn recv(self: *Self) anyerror!rt.Opt(T) {
             var arms = .{RecvArm(T){ .chan = self }};
-            _ = try selectArms(&arms);
+            _ = try selectArms(0, &arms);
             return arms[0].got;
         }
 
@@ -2103,25 +2103,7 @@ pub fn chan(comptime T: type, capacity: Int) *rt.Shared(Chan(T)) {
     return rt.shared(Chan(T).make(capacity));
 }
 
-/// What a select waits on: claimed by the first arm that completes
-/// (`state` is its index plus one), and the fiber to wake then.
-const Sel = struct {
-    state: std.atomic.Value(u32) = .init(open),
-    fiber: *rt.sched.Fiber,
-    epoch: std.atomic.Value(u32) = .init(0),
-
-    const open = 0;
-    /// Claimed by the select itself, as it gives up.
-    const gave_up = std.math.maxInt(u32);
-
-    fn claim(sel: *Sel, arm: u32) bool {
-        return sel.state.cmpxchgStrong(open, arm + 1, .seq_cst, .seq_cst) == null;
-    }
-
-    fn wake(sel: *Sel) void {
-        _ = rt.sched.interrupt(sel.fiber, sel.epoch.load(.seq_cst), false);
-    }
-};
+const Sel = rt.sched.Select;
 
 /// A receiving arm: `!ch.on_recv()`, or `recv` alone.
 pub fn RecvArm(comptime T: type) type {
@@ -2140,6 +2122,12 @@ pub fn RecvArm(comptime T: type) type {
 
         fn now(a: *@This()) bool {
             return a.chan.recvNow(&a.got);
+        }
+
+        /// Whether `now` may succeed: false only where it can't. A sender
+        /// it finds waiting may be one whose select is over.
+        fn may(a: *@This()) bool {
+            return a.chan.len > 0 or a.chan.closed or a.chan.senders.first != null;
         }
 
         fn wait(a: *@This(), sel: *Sel, arm: u32) void {
@@ -2179,6 +2167,11 @@ pub fn SendArm(comptime T: type) type {
         fn now(a: *@This()) bool {
             a.closed = a.chan.closed;
             return a.closed or a.chan.sendNow(a.value);
+        }
+
+        /// Whether `now` may succeed, as a receiving arm's `may`.
+        fn may(a: *@This()) bool {
+            return a.chan.len < a.chan.buf.len or a.chan.closed or a.chan.receivers.first != null;
         }
 
         fn wait(a: *@This(), sel: *Sel, arm: u32) void {
@@ -2231,9 +2224,10 @@ pub const AfterArm = struct {
 /// A task's end: `?t.on_end()`, which completes once the task has
 /// ended, and carries nothing: the select views the task, whose holder
 /// takes its result with `>t`. It holds no channel (`key` 0) and waits
-/// on the task's `Done`, as `>t` does, and takes its watch back when the
-/// select returns, so a task that ends later, wherever it was moved,
-/// wakes no fiber of this select's.
+/// on the task's `Done`, as `>t` does: the end claims the select, as a
+/// channel's sender does, so of the tasks it waits for the first to end
+/// wins. It takes its watch back when the select returns, so a task that
+/// ends later, wherever it was moved, touches nothing of this select's.
 pub const EndArm = struct {
     done: *rt.sched.Done,
 
@@ -2246,9 +2240,9 @@ pub const EndArm = struct {
     }
 
     /// A task that ended since `now` looked claims the select here, for
-    /// its end will wake no one.
+    /// its end claimed nothing.
     fn wait(a: *EndArm, sel: *Sel, arm: u32) void {
-        if (a.done.watch(sel.fiber, sel.epoch.load(.seq_cst))) _ = sel.claim(arm);
+        if (a.done.watch(sel, arm)) _ = sel.claim(arm);
     }
 
     fn unwait(a: *EndArm) void {
@@ -2270,21 +2264,6 @@ fn endDone(t: anytype) *rt.sched.Done {
     const T = @TypeOf(t);
     if (@typeInfo(T) == .pointer and @typeInfo(@typeInfo(T).pointer.child) == .pointer) return endDone(t.*);
     return &t.job.header.done;
-}
-
-/// The first of `arms`' task arms whose task has ended, if any.
-fn endDue(arms: anytype) ?u32 {
-    const n = @typeInfo(@TypeOf(arms.*)).@"struct".field_types.len;
-    inline for (0..n) |k| if (comptime @TypeOf(arms[k]) == EndArm) {
-        if (arms[k].now()) return k;
-    };
-    return null;
-}
-
-/// The select begins wait `e`: its task arms' ends wake that one.
-fn endRewatch(arms: anytype, e: u32) void {
-    const n = @typeInfo(@TypeOf(arms.*)).@"struct".field_types.len;
-    inline for (0..n) |k| if (comptime @TypeOf(arms[k]) == EndArm) arms[k].done.rewatch(e);
 }
 
 /// `rig.afterArm(ns)`: the arm of `time.after(...)`, whose time is `ns`
@@ -2336,19 +2315,19 @@ fn ChanItem(comptime H: type) type {
 }
 
 /// Wait until one of `arms` (a tuple, behind a pointer) completes, and
-/// give its index: at once when one can, trying them from a place the
-/// scheduler's random choice or a counter picks, so none starves; else
-/// each waits on its channel, and the first to complete claims the
-/// select, which wakes and takes the others back. A fallible waiting
+/// give its index: at once when one can, by turns when several can
+/// (`armNow`); else each waits on its channel or task, and the first to
+/// complete claims the select, which wakes and takes the others back.
+/// `place` is the select in the program, `rt.placeOf`. A fallible waiting
 /// point: a cancel or the deadline ends it, unless an arm won first.
 /// Every arm but the winner is `lost`, and the winner `finish`es outside
 /// the locks, so a panic there leaves no channel locked.
-fn selectArms(arms: anytype) anyerror!u32 {
+fn selectArms(place: u64, arms: anytype) anyerror!u32 {
     const n = @typeInfo(@TypeOf(arms.*)).@"struct".field_types.len;
     if (canceledHere()) return dropAll(arms, canceled_error);
     if (pastDeadline()) return dropAll(arms, timeout_error);
     lockAll(arms);
-    if (armNow(arms)) |winner| return winner;
+    if (armNow(place, arms)) |winner| return winner;
     const f = rt.sched.current() orelse {
         unlockAll(arms);
         @panic("a channel waited outside a task");
@@ -2368,12 +2347,10 @@ fn selectArms(arms: anytype) anyerror!u32 {
             break;
         }
         if (afterDue(arms)) |k| if (sel.claim(k)) break;
-        if (endDue(arms)) |k| if (sel.claim(k)) break;
         rt.sched.commitWait(e, wake_at);
         if (sel.state.load(.seq_cst) != Sel.open) break;
         e = rt.sched.beginWait(true);
         sel.epoch.store(e, .seq_cst);
-        endRewatch(arms, e);
     }
     // Take back the arms still waiting; the winner's claimer is done with
     // it, since it held that channel's lock.
@@ -2390,33 +2367,197 @@ fn selectArms(arms: anytype) anyerror!u32 {
     return finishAll(arms, winner);
 }
 
-/// With every channel of `arms` locked, the one that completes now,
-/// tried from a place that turns, so none starves: its index, the locks
-/// let go and every other arm lost (`finishAll`). Null, still locked,
-/// when none can.
-inline fn armNow(arms: anytype) ?u32 {
+/// With every channel of `arms` locked, the one that completes now: its
+/// index, the locks let go and every other arm lost (`finishAll`). Null,
+/// still locked, when none can. Where several may, they are tried in this
+/// task's order for this select (`Turns`), and the one taken goes to its
+/// end: so between two times an arm is taken, each other arm is taken
+/// before it at most once. Where one may, there is nothing to choose, and
+/// the order stays as it is.
+inline fn armNow(place: u64, arms: anytype) ?u32 {
     const n = @typeInfo(@TypeOf(arms.*)).@"struct".field_types.len;
-    const start = rotation() % n;
-    var i: usize = 0;
-    while (i < n) : (i += 1) {
-        const at = (start + i) % n;
-        var done = false;
-        inline for (0..n) |k| if (k == at) {
-            done = arms[k].now();
-        };
-        if (done) {
-            unlockAll(arms);
-            return finishAll(arms, @intCast(at));
+    if (n == 1) {
+        if (!arms[0].now()) return null;
+        unlockAll(arms);
+        return finishAll(arms, 0);
+    }
+    var may: [n]bool = undefined;
+    var count: usize = 0;
+    var winner: u32 = 0;
+    inline for (0..n) |k| {
+        // A channel's `now` commits; a deadline's or a task's only looks.
+        may[k] = if (comptime @hasField(@TypeOf(arms[k]), "chan")) arms[k].may() else arms[k].now();
+        if (may[k]) {
+            count += 1;
+            winner = k;
         }
     }
-    return null;
+    if (count == 0) return null;
+    if (count == 1) {
+        if (!nowAt(arms, winner)) return null;
+    } else {
+        const order = turnsOf(place, turnsKey(place, arms), n).order(n);
+        winner = for (0..n) |i| {
+            const k = order.at(i);
+            if (may[k] and nowAt(arms, k)) {
+                order.toEnd(i, k);
+                break k;
+            }
+        } else return null;
+    }
+    unlockAll(arms);
+    return finishAll(arms, winner);
 }
 
-var select_turn_var: std.atomic.Value(u32) = .init(0);
-const select_turn = split.cell(&select_turn_var, "tasks.select_turn");
+fn nowAt(arms: anytype, at: usize) bool {
+    const n = @typeInfo(@TypeOf(arms.*)).@"struct".field_types.len;
+    inline for (0..n) |k| if (k == at) return arms[k].now();
+    unreachable;
+}
 
-fn rotation() usize {
-    return select_turn.fetchAdd(1, .monotonic);
+/// How many orders (`Turns`) the program has made.
+var orders_made_var: std.atomic.Value(u64) = .init(0);
+const orders_made = split.cell(&orders_made_var, "tasks.orders_made");
+
+/// The order in which one task's next choice in one select tries the
+/// arms: the one taken longest ago first. A task has a list of them
+/// (`rt.TaskState.turns`), the one used last first, each made when a
+/// select first finds several arms ready, and freed as the task ends
+/// (`endTurns`).
+pub const Turns = struct {
+    next: ?*Turns,
+    /// The select (`placeOf`), and what its arms wait on (`turnsKey`).
+    place: u64,
+    key: u64,
+    /// How many arms, whose `ArmOrder` lies behind this.
+    n: u32,
+
+    /// So many a task keeps for one select, each for other channels or
+    /// tasks: one run on new ones each time would otherwise keep one a
+    /// run. Of its selects, it keeps every one.
+    const max = 32;
+
+    fn order(t: *Turns, comptime n: usize) *ArmOrder(n) {
+        std.debug.assert(t.n == n);
+        return @ptrCast(@alignCast(@as([*]u8, @ptrCast(t)) + @sizeOf(Turns)));
+    }
+
+    /// A block of 8-byte words, as `bytes` gives it back.
+    fn make(place: u64, key: u64, comptime n: usize) *Turns {
+        const words = std.heap.smp_allocator.alloc(u64, (@sizeOf(Turns) + @sizeOf(ArmOrder(n))) / 8) catch oom();
+        const t: *Turns = @ptrCast(words.ptr);
+        t.* = .{ .next = null, .place = place, .key = key, .n = n };
+        // The program's first starts at the first arm, and each other one
+        // at an arm the number made so far picks, scrambled, for a program
+        // may start a task for each select it runs, and nothing else tells
+        // their choices apart. A seeded run makes the same ones again.
+        var h: u64 = orders_made.fetchAdd(1, .monotonic);
+        h = (h ^ (h >> 33)) *% 0xff51afd7ed558ccd;
+        h = (h ^ (h >> 33)) *% 0xc4ceb9fe1a85ec53;
+        t.order(n).start((h ^ (h >> 33)) % n);
+        return t;
+    }
+
+    fn free(t: *Turns) void {
+        const words: [*]u64 = @ptrCast(t);
+        const bits = @as(usize, t.n) * armBits(t.n);
+        std.heap.smp_allocator.free(words[0 .. @sizeOf(Turns) / 8 + (bits + 63) / 64]);
+    }
+};
+
+/// The bits an arm's index takes in the order of `n` arms: up to 16 arms
+/// fit one word.
+fn armBits(n: usize) usize {
+    return if (n <= 16) 4 else 16;
+}
+
+/// The indexes of `n` arms, in the order they are tried.
+fn ArmOrder(comptime n: usize) type {
+    return struct {
+        words: [(n * bits + 63) / 64]u64,
+
+        const bits = armBits(n);
+        const All = @Int(.unsigned, 64 * ((n * bits + 63) / 64));
+        const Shift = std.math.Log2Int(All);
+
+        fn at(o: *const @This(), i: usize) u32 {
+            const all: All = @bitCast(o.words);
+            return @intCast((all >> @as(Shift, @intCast(i * bits))) & ((1 << bits) - 1));
+        }
+
+        /// Arm `k`, at `i`, goes to the end; those behind it move up.
+        fn toEnd(o: *@This(), i: usize, k: u32) void {
+            const all: All = @bitCast(o.words);
+            const from: Shift = @intCast(i * bits);
+            const before = all & ((@as(All, 1) << from) - 1);
+            const behind = (all >> from) >> bits;
+            o.words = @bitCast(before | (behind << from) | (@as(All, k) << (n - 1) * bits));
+        }
+
+        /// The arms as written, from `first`, around.
+        fn start(o: *@This(), first: usize) void {
+            var all: All = 0;
+            for (0..n) |i| all |= @as(All, (first + i) % n) << @as(Shift, @intCast(i * bits));
+            o.words = @bitCast(all);
+        }
+    };
+}
+
+/// Which select this is, and on what: `place`, and the channel or the
+/// task of each arm, so a function called for other channels in turn
+/// keeps an order for each. Two that share a key share an order.
+inline fn turnsKey(place: u64, arms: anytype) u64 {
+    const n = @typeInfo(@TypeOf(arms.*)).@"struct".field_types.len;
+    var key = place;
+    inline for (0..n) |k| {
+        const on = if (comptime @TypeOf(arms[k]) == EndArm) @intFromPtr(arms[k].done) else arms[k].key();
+        key = (key ^ on) *% 0x9e3779b97f4a7c15;
+    }
+    return key;
+}
+
+/// The running task's order for `key`, a select at `place`, moved to the
+/// front of its list, or a new one, in place of the one of that select
+/// used longest ago when it has `Turns.max`.
+inline fn turnsOf(place: u64, key: u64, comptime n: usize) *Turns {
+    const state = task();
+    if (state.turns) |t| if (t.key == key and t.n == n) return t;
+    return findTurns(state, place, key, n);
+}
+
+noinline fn findTurns(state: *rt.TaskState, place: u64, key: u64, comptime n: usize) *Turns {
+    var link = &state.turns;
+    var seen: usize = 0;
+    var oldest = link;
+    const found = while (link.*) |t| : (link = &t.next) {
+        if (t.key == key and t.n == n) break t;
+        if (t.place == place) {
+            seen += 1;
+            oldest = link;
+        }
+    } else null;
+    if (found) |t| link.* = t.next;
+    const t = found orelse new: {
+        if (seen == Turns.max) {
+            const old = oldest.*.?;
+            oldest.* = old.next;
+            old.free();
+        }
+        break :new Turns.make(place, key, n);
+    };
+    t.next = state.turns;
+    state.turns = t;
+    return t;
+}
+
+/// The task whose state this is has ended: free its orders.
+pub noinline fn endTurns(state: *rt.TaskState) void {
+    var at = state.turns;
+    state.turns = null;
+    while (at) |t| {
+        at = t.next;
+        t.free();
+    }
 }
 
 fn dropAll(arms: anytype, err: anyerror) anyerror!u32 {
@@ -2437,39 +2578,36 @@ fn finishAll(arms: anytype, winner: u32) u32 {
 /// two selects never wait on each other's locks.
 fn lockAll(arms: anytype) void {
     var keys = chanKeys(arms);
-    std.mem.sort(usize, keys.slice(), {}, std.sort.asc(usize));
+    // A select has few arms: put each in its place among those before it.
+    for (1..keys.len) |i| {
+        const k = keys[i];
+        var at = i;
+        while (at > 0 and keys[at - 1] > k) : (at -= 1) keys[at] = keys[at - 1];
+        keys[at] = k;
+    }
     var last: usize = 0;
-    for (keys.slice()) |k| {
+    for (keys) |k| {
         if (k == last) continue;
         last = k;
         lockAt(arms, k);
     }
 }
 
+/// Let each channel of `arms` go, once, in any order.
 fn unlockAll(arms: anytype) void {
-    var keys = chanKeys(arms);
-    std.mem.sort(usize, keys.slice(), {}, std.sort.asc(usize));
-    var last: usize = 0;
-    for (keys.slice()) |k| {
-        if (k == last) continue;
-        last = k;
-        unlockAt(arms, k);
-    }
-}
-
-fn ChanKeys(comptime n: usize) type {
-    return struct {
-        items: [n]usize,
-        fn slice(k: *@This()) []usize {
-            return &k.items;
-        }
+    const keys = chanKeys(arms);
+    inline for (0..keys.len) |k| if (comptime @hasField(@TypeOf(arms[k]), "chan")) {
+        const again = for (keys[0..k]) |before| {
+            if (before == keys[k]) break true;
+        } else false;
+        if (!again) arms[k].chan.lock.unlock();
     };
 }
 
-fn chanKeys(arms: anytype) ChanKeys(@typeInfo(@TypeOf(arms.*)).@"struct".field_types.len) {
+fn chanKeys(arms: anytype) [@typeInfo(@TypeOf(arms.*)).@"struct".field_types.len]usize {
     const n = @typeInfo(@TypeOf(arms.*)).@"struct".field_types.len;
-    var keys: ChanKeys(n) = undefined;
-    inline for (0..n) |k| keys.items[k] = arms[k].key();
+    var keys: [n]usize = undefined;
+    inline for (0..n) |k| keys[k] = arms[k].key();
     return keys;
 }
 
@@ -2481,25 +2619,17 @@ fn lockAt(arms: anytype, key: usize) void {
     };
 }
 
-fn unlockAt(arms: anytype, key: usize) void {
-    const n = @typeInfo(@TypeOf(arms.*)).@"struct".field_types.len;
-    inline for (0..n) |k| if (comptime @hasField(@TypeOf(arms[k]), "chan")) if (arms[k].key() == key) {
-        arms[k].chan.lock.unlock();
-        return;
-    };
-}
-
 /// `task.select(name: arm, ...)`: wait until one of `arms_in`
 /// completes, commit it alone, and give the value of `U`, the select's
 /// union (`Select`), whose variant is the winner's: a receive's value,
 /// or none once its channel is closed and empty; a send or a deadline
 /// carries nothing. The values of the sending arms that lose are
-/// dropped.
-pub fn selectValue(comptime U: type, arms_in: anytype) anyerror!U {
+/// dropped. `place` is the call's own, `rt.placeOf(@src())`.
+pub fn selectValue(comptime U: type, place: u64, arms_in: anytype) anyerror!U {
     var arms = arms_in;
     const n = @typeInfo(@TypeOf(arms)).@"struct".field_types.len;
     const names = @typeInfo(U).@"union".field_names;
-    const winner = try selectArms(&arms);
+    const winner = try selectArms(place, &arms);
     inline for (0..n) |k| if (k == winner) {
         if (@hasDecl(@TypeOf(arms[k]), "Value")) return @unionInit(U, names[k], .{ .value = arms[k].got });
         return @unionInit(U, names[k], {});
@@ -2508,15 +2638,15 @@ pub fn selectValue(comptime U: type, arms_in: anytype) anyerror!U {
 }
 
 /// `task.poll(name: arm, ...)`: commit whichever of `arms_in` can
-/// complete now, trying them from a place that turns, as a select does,
+/// complete now, by turns when several can, as a select does,
 /// and give the value of `U` (`Select`) whose variant is that arm's; or
 /// none, every arm lost, when none can. It never parks the task, so it
 /// is no waiting point: a canceled task polls as any other.
-pub fn pollValue(comptime U: type, arms_in: anytype) rt.Opt(U) {
+pub fn pollValue(comptime U: type, place: u64, arms_in: anytype) rt.Opt(U) {
     var arms = arms_in;
     const n = @typeInfo(@TypeOf(arms)).@"struct".field_types.len;
     const names = @typeInfo(U).@"union".field_names;
-    const winner = pollArms(&arms) orelse return rt.pack(rt.Opt(U), null);
+    const winner = pollArms(place, &arms) orelse return rt.pack(rt.Opt(U), null);
     inline for (0..n) |k| if (k == winner) {
         if (@hasDecl(@TypeOf(arms[k]), "Value")) return rt.pack(rt.Opt(U), @unionInit(U, names[k], .{ .value = arms[k].got }));
         return rt.pack(rt.Opt(U), @unionInit(U, names[k], {}));
@@ -2526,13 +2656,26 @@ pub fn pollValue(comptime U: type, arms_in: anytype) rt.Opt(U) {
 
 /// The index of the one of `arms` that completes now, as `selectArms`
 /// finds it before it would wait, or null, every arm lost.
-fn pollArms(arms: anytype) ?u32 {
+fn pollArms(place: u64, arms: anytype) ?u32 {
     const n = @typeInfo(@TypeOf(arms.*)).@"struct".field_types.len;
     lockAll(arms);
-    if (armNow(arms)) |winner| return winner;
+    if (armNow(place, arms)) |winner| return winner;
     unlockAll(arms);
     inline for (0..n) |k| arms[k].lost();
     return null;
+}
+
+/// `rig.placeOf(@src())`: which select or poll of the program this is.
+pub fn placeOf(comptime src: std.lang.SourceLocation) u64 {
+    return comptime at: {
+        @setEvalBranchQuota(100_000);
+        var h: std.hash.Fnv1a_64 = .init();
+        h.update(src.module);
+        h.update("\x00");
+        h.update(src.file);
+        h.update(std.mem.asBytes(&[_]u32{ src.line, src.column }));
+        break :at h.final();
+    };
 }
 
 /// The value `task.select(name: arm, ...)` gives: a tagged union whose
@@ -3213,7 +3356,7 @@ fn roomInline(t: *rt.TaskState, comptime depth: u64) bool {
     const need: usize = (if (depth > 0) @as(usize, @intCast(depth)) else rt.task_stack_promise) + inline_slack;
     const g = t.stack_guard;
     const at = @frameAddress();
-    if (g.hi == 0 or at < g.hi or at - g.hi > g.len) return false;
+    if (g.hi == 0 or at < g.hi or at - g.hi > g.len()) return false;
     return at - g.hi >= need;
 }
 
@@ -3618,4 +3761,52 @@ test "a par run keeps its first chunk's failure data and drops every later one's
     try std.testing.expect(Run.kept >= 1);
     // Every chunk that ran failed: one was kept, the rest dropped.
     try std.testing.expectEqual(Run.calls.load(.seq_cst) - 1, Run.drops);
+}
+
+test "an arm taken goes behind every other, whose order stays, in one word or several" {
+    inline for (.{ 2, 3, 5, 16, 17, 40 }) |n| {
+        for (0..n) |first| {
+            var o: ArmOrder(n) = undefined;
+            o.start(first);
+            var want: [n]u32 = undefined;
+            for (&want, 0..) |*w, i| w.* = @intCast((first + i) % n);
+            for (0..3 * n) |step| {
+                const i = (step * 7 + first) % n;
+                for (want, 0..) |w, at| try std.testing.expectEqual(w, o.at(at));
+                const k = want[i];
+                std.mem.copyForwards(u32, want[i .. n - 1], want[i + 1 ..]);
+                want[n - 1] = k;
+                o.toEnd(i, k);
+            }
+        }
+    }
+}
+
+test "a task keeps the order of every select it runs, and of one select the 32 used last" {
+    var state: rt.TaskState = .{};
+    defer endTurns(&state);
+    const one = findTurns(&state, 1, 1, 2);
+    one.order(2).start(0);
+    one.order(2).toEnd(0, 0);
+    // A hundred other selects push out nothing.
+    for (100..200) |p| _ = findTurns(&state, p, p, 3);
+    try std.testing.expectEqual(one, findTurns(&state, 1, 1, 2));
+    try std.testing.expectEqual(@as(u32, 1), one.order(2).at(0));
+    // The same select on other channels: the 31 after it stay beside it.
+    for (0..31) |k| _ = findTurns(&state, 1, 1000 + k, 2);
+    try std.testing.expectEqual(one, findTurns(&state, 1, 1, 2));
+    for (0..500) |k| _ = findTurns(&state, 1, 2000 + k, 2);
+    var kept: usize = 0;
+    var others: usize = 0;
+    var at = state.turns;
+    while (at) |t| : (at = t.next) if (t.place == 1) {
+        kept += 1;
+    } else {
+        others += 1;
+    };
+    try std.testing.expectEqual(@as(usize, Turns.max), kept);
+    try std.testing.expectEqual(@as(usize, 100), others);
+    // Two selects of different sizes that shared a key would not share one.
+    const wide = findTurns(&state, 1, 1, 20);
+    try std.testing.expectEqual(@as(u32, 20), wide.n);
 }

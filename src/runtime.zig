@@ -115,6 +115,8 @@ pub const afterArm = tasks.afterArm;
 pub const endArm = tasks.endArm;
 pub const selectValue = tasks.selectValue;
 pub const pollValue = tasks.pollValue;
+pub const placeOf = tasks.placeOf;
+pub const endTurns = tasks.endTurns;
 pub const Select = tasks.Select;
 pub const actorSupervised = tasks.actorSupervised;
 pub const actorCall = tasks.actorCall;
@@ -7300,7 +7302,7 @@ fn inCode(comptime R: type, comptime f: anytype, args: anytype) linksection(pree
 /// points fail after (`time.within`), on the monotonic clock in
 /// nanoseconds.
 pub const TaskState = struct {
-    /// Narrow, so the state and `resets` fit a fiber's 304 bytes: the
+    /// Narrow, so the state and `turns` fit a fiber's 304 bytes: the
     /// depths stop at `max_drop_depth` and `max_print_depth`.
     drop_depth: u16 = 0,
     drop_queue: std.ArrayList(PendingDrop) = .empty,
@@ -7324,6 +7326,8 @@ pub const TaskState = struct {
     /// The newest of the steps its frames would run on the way out, which
     /// a panic that abandons them runs instead (`Reset`).
     resets: ?*Reset = null,
+    /// The orders in which its selects take ready arms (`tasks.Turns`).
+    turns: ?*tasks.Turns = null,
 };
 
 /// A step a frame runs on its way out, to end what it began on a value
@@ -8611,7 +8615,7 @@ pub fn leaveFrames() void {
     const g = task().stack_guard;
     if (g.hi == 0) return;
     const from = @frameAddress();
-    const top = g.hi + g.len - unwind_headroom;
+    const top = g.hi + g.len() - unwind_headroom;
     if (from < g.hi or from >= top) return;
     LeakChecker.lock();
     defer LeakChecker.unlock();
@@ -8675,8 +8679,31 @@ comptime {
 }
 
 /// The guard below a stack, once it is mapped: an access in it is a
-/// stack overflow. Each task has its own (`TaskState`).
-pub const StackGuard = struct { lo: usize = 0, hi: usize = 0, len: usize = 0 };
+/// stack overflow. Each task has its own (`TaskState`), so the sizes of
+/// the guard and of the stack above it are kept narrow, in units of 4 KiB,
+/// of which every page is made.
+pub const StackGuard = struct {
+    /// Where the guard ends and the stack begins; 0 for none.
+    hi: usize = 0,
+    guard: u32 = 0,
+    room: u32 = 0,
+
+    const unit = 4096;
+
+    /// The guard of `size` bytes at `base`, with `room` bytes of stack above.
+    pub inline fn at(base: usize, size: usize, room: usize) StackGuard {
+        return .{ .hi = base + size, .guard = @intCast(@divExact(size, unit)), .room = @intCast(@divExact(room, unit)) };
+    }
+
+    pub inline fn lo(g: StackGuard) usize {
+        return g.hi - @as(usize, g.guard) * unit;
+    }
+
+    /// The bytes of stack above the guard.
+    pub inline fn len(g: StackGuard) usize {
+        return @as(usize, g.room) * unit;
+    }
+};
 
 /// Map a stack, read-write, above its guard and below one inaccessible
 /// page, so a read past its top faults whatever else is mapped, and make
@@ -8691,7 +8718,7 @@ fn mapStack(guards: []const usize) ?usize {
             std.posix.munmap(got);
             continue;
         }
-        task().stack_guard = .{ .lo = base, .hi = base + size, .len = task_stack_size };
+        task().stack_guard = .at(base, size, task_stack_size);
         return base + size + task_stack_size;
     }
     return null;
@@ -8984,7 +9011,7 @@ fn onOverflow(sig: std.posix.SIG, info: *const std.posix.siginfo_t, ctx: ?*anyop
     // The fault is the faulting thread's, which runs this handler, so the
     // guard to check is the task's it runs.
     const guard = task().stack_guard;
-    if (addr < guard.lo or addr >= guard.hi) {
+    if (addr < guard.lo() or addr >= guard.hi) {
         for (Sanitizer.signals, overflow_previous) |s, *old| std.posix.sigaction(s, old, null);
         return;
     }
@@ -13666,13 +13693,13 @@ fn readByte(addr: usize) void {
 test "the program's stack is writable, and the guard below it and the page above it fault" {
     if (!own_stack) return error.SkipZigTest;
     const top = mapStack(&guard_sizes) orelse return error.TestUnexpectedResult;
-    defer std.posix.munmap(@as([*]align(std.heap.page_size_min) u8, @ptrFromInt(task().stack_guard.lo))[0 .. top + std.heap.pageSize() - task().stack_guard.lo]);
+    defer std.posix.munmap(@as([*]align(std.heap.page_size_min) u8, @ptrFromInt(task().stack_guard.lo()))[0 .. top + std.heap.pageSize() - task().stack_guard.lo()]);
     try std.testing.expectEqual(top - task_stack_size, task().stack_guard.hi);
-    try std.testing.expect(task().stack_guard.hi - task().stack_guard.lo >= guard_sizes[guard_sizes.len - 1]);
+    try std.testing.expect(task().stack_guard.hi - task().stack_guard.lo() >= guard_sizes[guard_sizes.len - 1]);
     writeByte(top - 1);
     writeByte(task().stack_guard.hi);
     try std.testing.expect(try faults(task().stack_guard.hi - 1, writeByte));
-    try std.testing.expect(try faults(task().stack_guard.lo, readByte));
+    try std.testing.expect(try faults(task().stack_guard.lo(), readByte));
     try std.testing.expect(try faults(top, readByte));
 }
 

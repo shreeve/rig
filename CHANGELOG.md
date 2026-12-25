@@ -31,6 +31,8 @@ the `rig` to check with).
 ### Fixed
 
 - A `defer` or `errdefer` refused for moving a name is one error. Where the name was moved by the end of the scope too, a second one said that it "was moved" there.
+- **`task.select` and `task.poll` take ready arms by turns, whatever else the program does.** One counter picked the arm to try first, and every send, receive, and other select of the program moved it on too. In a loop that also sends once a round, one of two arms that were always ready could win every time, and the other was never taken. Now each task keeps the turn of each of its selects: an arm that is ready is passed over at most once for each other arm before it is taken. A task that runs a select for the first time starts at any of its arms.
+- **Of the tasks a `task.select` waits for, the first to end wins**, as SPEC says. Where several had ended before the selecting task ran again, the arm named first won.
 
 ## v0.7.12 (2026-12-25)
 
