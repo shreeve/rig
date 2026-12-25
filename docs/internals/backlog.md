@@ -18,6 +18,13 @@ direction is in [ROADMAP](../ROADMAP.md), where the work stands in
   the results of a generic body's `return` copy a `T` whose bounds say
   `Copy`, and the line in `test/oracle/differences` goes. Probe: "method
   bounds program: ret twice".
+- A generic body that waits for a write view of a `T` is asked for a
+  `keeps` though nothing is stored: `fun go[T](x: !T, y: ?Int) -> !T` with
+  `t = gen(!x, y)&`, `a = >t`, `return a` gives "`go` stores a view of `y`
+  in `x`". The same call with no task, and the same body at `!Int`, are
+  accepted. Too strict and safe; the same in 0.7.12. The change: what a
+  wait gives in a generic body keeps its task's views as what a call gives
+  does, and is no store in what the task writes. Probe: the program above.
 - A `defer` that changes what a later name viewed is refused where that
   name's type has a `drop` body, though it is right: `defer b.t = none`,
   then `h = H(v: ?b)`, with an `H` that has a `drop` body. `h` is dropped
