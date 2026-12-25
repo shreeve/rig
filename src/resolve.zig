@@ -52,17 +52,18 @@ const srcPos = sema.srcPos;
 
 pub fn resolveSymbols(ctx: *SemContext, tree: Sexp, module_scope: ScopeId) Error!void {
     var r: SymbolResolver = .{ .ctx = ctx, .scope = module_scope, .module_scope = module_scope };
-    defer r.pending_shadows.deinit(ctx.allocator);
+    defer r.pending.deinit(ctx.allocator);
     try r.walk(tree);
     try recordHeaderConformances(ctx);
     // Module-level names are visible throughout the module, so the
-    // clash with them is judged once all are declared.
+    // clash with them, and an `errdefer <u` whose name the walk had not
+    // met, are judged once all are declared.
     // Each lands where the walk met it, so diagnostics stay in the
     // order a one-pass check would give.
     var inserted: usize = 0;
-    for (r.pending_shadows.items) |p| {
+    for (r.pending.items) |p| {
         const start = ctx.diagnostics.items.len;
-        try r.reportShadowsDeclaration(p.name_node, p.what);
+        if (p.later) |later| try r.reportNothingGivenUp(p.node, p.scope, later) else try r.reportShadowsDeclaration(p.node, p.what);
         const n = ctx.diagnostics.items.len - start;
         if (n == 0) continue;
         const group = try ctx.allocator.dupe(sema.Diagnostic, ctx.diagnostics.items[start..]);
@@ -116,7 +117,7 @@ pub fn resolveIterWhile(ctx: *SemContext, loop: Sexp, w: rig.Parser.IterWhile) E
 pub fn resolveFlattened(ctx: *SemContext, def: Sexp, nominal_sym: SymbolId, flats: []const rig.Parser.Flattened) Error!void {
     const scope = ctx.scopeOf(def) orelse return;
     var r: SymbolResolver = .{ .ctx = ctx, .scope = scope, .module_scope = sema.module_scope };
-    defer r.pending_shadows.deinit(ctx.allocator);
+    defer r.pending.deinit(ctx.allocator);
     for (flats) |f| for (f.params) |leaf| {
         _ = try r.declare(leaf, .param, .{ .group_field = true });
     };
@@ -168,7 +169,7 @@ pub fn bindGroup(ctx: *SemContext, f: rig.Parser.Flattened) Error!void {
 /// body's block, as the loop's `new x = item` binds them.
 pub fn resolveChains(ctx: *SemContext, chains: []const rig.Chain, loops: []const rig.Parser.ChainLoop, fresh: parser.NodeId) Error!void {
     var r: SymbolResolver = .{ .ctx = ctx, .scope = sema.module_scope, .module_scope = sema.module_scope, .fresh = fresh, .loops = loops, .chains = chains };
-    defer r.pending_shadows.deinit(ctx.allocator);
+    defer r.pending.deinit(ctx.allocator);
     r.walked = try ctx.allocator.alloc(bool, loops.len);
     defer ctx.allocator.free(r.walked);
     @memset(r.walked, false);
@@ -199,9 +200,10 @@ const SymbolResolver = struct {
     misplaced: sema.FastMap(u32, void) = .empty,
     /// The type whose method is about to be walked (`ownerBounds`).
     owner: Sexp = .nil,
-    /// Parameters and locals whose clash with a module-level
-    /// declaration is checked after the whole module is walked.
-    pending_shadows: std.ArrayList(PendingShadow) = .empty,
+    /// What is judged after the whole module is walked: parameters and
+    /// locals whose clash with a module-level declaration is checked, and
+    /// each `errdefer <u` whose name none before it declares.
+    pending: std.ArrayList(Pending) = .empty,
     /// The declaration about to be walked is `pub` (a function, a type,
     /// or a `pub` method of a `pub` type), as the error that its type
     /// parameters state their bounds names it (`markStated`). The walk
@@ -220,7 +222,10 @@ const SymbolResolver = struct {
     headed: Sexp = .nil,
     heads: ScopeId = 0,
 
-    const PendingShadow = struct { name_node: Sexp, what: []const u8, at: usize };
+    /// `node` is the name that may clash, called `what`, or, with `later`,
+    /// the `errdefer <u` written in `scope`, and the statements after it.
+    /// `at` is where its diagnostics go.
+    const Pending = struct { node: Sexp, what: []const u8 = "", scope: ScopeId = 0, later: ?[]const Sexp = null, at: usize };
 
     fn walk(self: *SymbolResolver, sexp: Sexp) Error!void {
         if (self.fresh != 0 and sexp == .list) {
@@ -383,18 +388,11 @@ const SymbolResolver = struct {
         for (stmts[first..i]) |e| if (std.mem.eql(u8, identAt(ctx.source, ir.GivesUp.name(e)) orelse "", name)) {
             return ctx.errAt(node, "`errdefer <{s}` is written twice: one line covers every error that leaves the function", .{name});
         };
-        const id = ctx.lookupBefore(self.scope, name, leaf.src.pos) orelse {
-            // Written before the name exists.
-            for (stmts[i + 1 ..]) |s| if (declaredIn(ctx, s, name)) |at| {
-                return ctx.errAt(node, "`errdefer <{s}` is written before `{s}` is declared, on line {d}, so there is no `{s}` to give up here: move it to the line after that", .{ name, name, ctx.lineOf(at), name });
-            };
-            return ctx.errAt(node, "use of unbound name `{s}`", .{name});
-        };
+        // A name not met yet may be the module's, declared further down.
+        const id = ctx.lookupBefore(self.scope, name, leaf.src.pos) orelse
+            return self.pending.append(ctx.allocator, .{ .node = node, .scope = self.scope, .later = stmts[i + 1 ..], .at = ctx.diagnostics.items.len });
         const sym = ctx.symbols.items[id];
-        switch (sym.kind) {
-            .local, .param, .capture => if (sym.scope != self.module_scope) {} else return ctx.errAt(node, "`errdefer <{s}` gives up nothing: `{s}` is the module's, not the function's", .{ name, name }),
-            else => return ctx.errAt(node, "`{s}` names no value, so there is nothing to give up", .{name}),
-        }
+        if (try self.notTheFunctions(node, name, sym)) return;
         try ctx.record(.given_up, node, id);
         const placed = if (first == 0 or (first == 1 and stmts[0].isKind(.rarely)))
             self.headed == .list and self.headed.list.id == self.block.list.id and sym.scope >= self.heads and sym.scope != self.scope
@@ -407,6 +405,30 @@ const SymbolResolver = struct {
         if (sym.kind == .local and !sym.flags.pattern_bound and !sym.flags.as_bound) {
             try ctx.errAt(node, "`errdefer <{s}` stands straight after `{s}` is declared, and from there covers every error that leaves the function: write it on the line after that, line {d}", .{ name, name, line });
         } else try ctx.errAt(node, "`errdefer <{s}` stands first where `{s}` is known, and from there covers every error that leaves the function: write it as the first line of the block that `{s}`, on line {d}, heads", .{ name, name, name, line });
+    }
+
+    /// Whether `sym`, which `errdefer <{name}` (`node`) names, is no value
+    /// of the function's, after saying so.
+    fn notTheFunctions(self: *SymbolResolver, node: Sexp, name: []const u8, sym: Symbol) Error!bool {
+        switch (sym.kind) {
+            .local, .param, .capture => if (sym.scope != self.module_scope) return false else try self.ctx.errAt(node, "`errdefer <{s}` gives up nothing: `{s}` is the module's, not the function's", .{ name, name }),
+            else => try self.ctx.errAt(node, "`{s}` names no value, so there is nothing to give up", .{name}),
+        }
+        return true;
+    }
+
+    /// `errdefer <u` (`node`), written in `scope` before `later`, names
+    /// nothing the walk had met there: now that the module is walked, `u` is
+    /// the module's, or declared by a statement of `later`, or nothing.
+    fn reportNothingGivenUp(self: *SymbolResolver, node: Sexp, scope: ScopeId, later: []const Sexp) Error!void {
+        const ctx = self.ctx;
+        const leaf = ir.GivesUp.name(node);
+        const name = identAt(ctx.source, leaf).?;
+        if (ctx.lookupBefore(scope, name, leaf.src.pos)) |id| if (try self.notTheFunctions(node, name, ctx.symbols.items[id])) return;
+        for (later) |s| if (declaredIn(ctx, s, name)) |at| {
+            return ctx.errAt(node, "`errdefer <{s}` is written before `{s}` is declared, on line {d}, so there is no `{s}` to give up here: move it to the line after that", .{ name, name, ctx.lineOf(at), name });
+        };
+        try ctx.errAt(node, "use of unbound name `{s}`", .{name});
     }
 
     /// Where `stmt` binds `name`, by the name's own leaf, if it does.
@@ -623,7 +645,7 @@ const SymbolResolver = struct {
             return;
         }
         if (self.ctx.fileModule(name, srcPos(name_node, 0))) |module| return self.shadowsModule(name_node, what, module);
-        try self.pending_shadows.append(self.ctx.allocator, .{ .name_node = name_node, .what = what, .at = self.ctx.diagnostics.items.len });
+        try self.pending.append(self.ctx.allocator, .{ .node = name_node, .what = what, .at = self.ctx.diagnostics.items.len });
     }
 
     fn reportShadowsDeclaration(self: *SymbolResolver, name_node: Sexp, what: []const u8) Error!void {

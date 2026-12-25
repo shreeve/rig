@@ -3050,6 +3050,390 @@ fail "errdefer drop, unbound", "9:3: use of unbound name `nope`", errors: 1
       -1
     print(r)
 
+fail "errdefer drop, what gives up nothing, declared above", "29:3: `Thing` names no value, so there is nothing to give up", "34:3: `Color` names no value, so there is nothing to give up", "39:3: `Box` names no value, so there is nothing to give up", "44:3: `Shape` names no value, so there is nothing to give up", "49:3: `helper` names no value, so there is nothing to give up", "54:3: `same` names no value, so there is nothing to give up", "59:3: `errdefer <limit` gives up nothing: `limit` is the module's, not the function's", "64:3: use of unbound name `nope`", "70:5: `Thing` names no value, so there is nothing to give up", "76:5: `helper` names no value, so there is nothing to give up", "85:5: `Color` names no value, so there is nothing to give up", "90:3: `helper` names no value, so there is nothing to give up", "101:3: `helper` names no value, so there is nothing to give up", errors: 13
+  error Bad
+    no
+
+  sub bad()!
+    return Bad.no
+
+  obj Thing
+    n: Int
+
+  enum Color
+    red
+    blue
+
+  obj Box[T]
+    item: T
+
+  api Shape
+    fun area(?@) -> Int
+
+  fun helper() -> Int
+    3
+
+  fun same[T](x: T) -> T
+    x
+
+  limit = 5
+
+  fun a_type() -> Int!
+    errdefer <Thing
+    bad()!
+    1
+
+  fun an_enum() -> Int!
+    errdefer <Color
+    bad()!
+    1
+
+  fun a_generic() -> Int!
+    errdefer <Box
+    bad()!
+    1
+
+  fun an_api() -> Int!
+    errdefer <Shape
+    bad()!
+    1
+
+  fun a_function() -> Int!
+    errdefer <helper
+    bad()!
+    1
+
+  fun a_generic_function() -> Int!
+    errdefer <same
+    bad()!
+    1
+
+  fun a_constant() -> Int!
+    errdefer <limit
+    bad()!
+    1
+
+  fun unknown() -> Int!
+    errdefer <nope
+    bad()!
+    1
+
+  fun nested(n: Int) -> Int!
+    if n > 0
+      errdefer <Thing
+      bad()!
+    n
+
+  fun closure() -> Int!
+    g: fun() -> Int! = ||
+      errdefer <helper
+      bad()!
+      1
+    g()!
+
+  obj Holder
+    n: Int
+
+    fun go(?@) -> Int!
+      errdefer <Color
+      bad()!
+      @n
+
+  fun too_soon() -> Int!
+    errdefer <helper
+    new helper = String("x")
+    bad()!
+    helper.len
+
+  fun inner(n: Int) -> Int!
+    if n > 0
+      new helper = String("x")
+      errdefer <helper
+      bad()!
+      print(helper)
+    errdefer <helper
+    bad()!
+    n
+
+  sub main()
+    print("unreached")
+
+fail "errdefer drop, what gives up nothing, declared below", "8:3: `Thing` names no value, so there is nothing to give up", "13:3: `Color` names no value, so there is nothing to give up", "18:3: `Box` names no value, so there is nothing to give up", "23:3: `Shape` names no value, so there is nothing to give up", "28:3: `helper` names no value, so there is nothing to give up", "33:3: `same` names no value, so there is nothing to give up", "38:3: `errdefer <limit` gives up nothing: `limit` is the module's, not the function's", "43:3: use of unbound name `nope`", "49:5: `Thing` names no value, so there is nothing to give up", "55:5: `helper` names no value, so there is nothing to give up", "64:5: `Color` names no value, so there is nothing to give up", "69:3: `helper` names no value, so there is nothing to give up", "80:3: `helper` names no value, so there is nothing to give up", errors: 13
+  error Bad
+    no
+
+  sub bad()!
+    return Bad.no
+
+  fun a_type() -> Int!
+    errdefer <Thing
+    bad()!
+    1
+
+  fun an_enum() -> Int!
+    errdefer <Color
+    bad()!
+    1
+
+  fun a_generic() -> Int!
+    errdefer <Box
+    bad()!
+    1
+
+  fun an_api() -> Int!
+    errdefer <Shape
+    bad()!
+    1
+
+  fun a_function() -> Int!
+    errdefer <helper
+    bad()!
+    1
+
+  fun a_generic_function() -> Int!
+    errdefer <same
+    bad()!
+    1
+
+  fun a_constant() -> Int!
+    errdefer <limit
+    bad()!
+    1
+
+  fun unknown() -> Int!
+    errdefer <nope
+    bad()!
+    1
+
+  fun nested(n: Int) -> Int!
+    if n > 0
+      errdefer <Thing
+      bad()!
+    n
+
+  fun closure() -> Int!
+    g: fun() -> Int! = ||
+      errdefer <helper
+      bad()!
+      1
+    g()!
+
+  obj Holder
+    n: Int
+
+    fun go(?@) -> Int!
+      errdefer <Color
+      bad()!
+      @n
+
+  fun too_soon() -> Int!
+    errdefer <helper
+    new helper = String("x")
+    bad()!
+    helper.len
+
+  fun inner(n: Int) -> Int!
+    if n > 0
+      new helper = String("x")
+      errdefer <helper
+      bad()!
+      print(helper)
+    errdefer <helper
+    bad()!
+    n
+
+  sub main()
+    print("unreached")
+
+  obj Thing
+    n: Int
+
+  enum Color
+    red
+    blue
+
+  obj Box[T]
+    item: T
+
+  api Shape
+    fun area(?@) -> Int
+
+  fun helper() -> Int
+    3
+
+  fun same[T](x: T) -> T
+    x
+
+  limit = 5
+
+fail "errdefer drop, a drop of what is declared above", "29:10: `Thing` is a type, not a value", "33:4: `Color` is a type, not a value", "37:9: `Box` is a type, not a value", "41:4: use of unbound name `nope`", errors: 4
+  error Bad
+    no
+
+  sub bad()!
+    return Bad.no
+
+  obj Thing
+    n: Int
+
+  enum Color
+    red
+    blue
+
+  obj Box[T]
+    item: T
+
+  api Shape
+    fun area(?@) -> Int
+
+  fun helper() -> Int
+    3
+
+  fun same[T](x: T) -> T
+    x
+
+  limit = 5
+
+  sub at_exit()!
+    defer <Thing
+    bad()!
+
+  sub at_once()!
+    <Color
+    bad()!
+
+  sub given()!
+    take(<Box)
+    bad()!
+
+  sub told(x: Int)!
+    <nope
+    bad()!
+
+  sub take(s: String)
+    print(s)
+
+  sub main()
+    print("unreached")
+
+fail "errdefer drop, a drop of what is declared below", "8:10: `Thing` is a type, not a value", "12:4: `Color` is a type, not a value", "16:9: `Box` is a type, not a value", "20:4: use of unbound name `nope`", errors: 4
+  error Bad
+    no
+
+  sub bad()!
+    return Bad.no
+
+  sub at_exit()!
+    defer <Thing
+    bad()!
+
+  sub at_once()!
+    <Color
+    bad()!
+
+  sub given()!
+    take(<Box)
+    bad()!
+
+  sub told(x: Int)!
+    <nope
+    bad()!
+
+  sub take(s: String)
+    print(s)
+
+  sub main()
+    print("unreached")
+
+  obj Thing
+    n: Int
+
+  enum Color
+    red
+    blue
+
+  obj Box[T]
+    item: T
+
+  api Shape
+    fun area(?@) -> Int
+
+  fun helper() -> Int
+    3
+
+  fun same[T](x: T) -> T
+    x
+
+  limit = 5
+
+test "errdefer drop, a name that hides one declared above", "drop 1\ndrop 2\n-1 -2 3"
+  error Bad
+    no
+
+  sub bad()!
+    return Bad.no
+
+  fun helper() -> Int
+    3
+
+  obj Noisy2
+    n: Int
+
+  obj Noisy
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  fun hidden() -> Int!
+    new helper = Noisy(n: 1)
+    errdefer <helper
+    bad()!
+    helper.n
+
+  fun hidden_type() -> Int!
+    new Noisy2 = Noisy(n: 2)
+    errdefer <Noisy2
+    bad()!
+    Noisy2.n
+
+  sub main()
+    print(hidden() catch -1, hidden_type() catch -2, helper())
+
+test "errdefer drop, a name that hides one declared below", "drop 1\ndrop 2\n-1 -2 3"
+  error Bad
+    no
+
+  sub bad()!
+    return Bad.no
+
+  fun hidden() -> Int!
+    new helper = Noisy(n: 1)
+    errdefer <helper
+    bad()!
+    helper.n
+
+  fun hidden_type() -> Int!
+    new Noisy2 = Noisy(n: 2)
+    errdefer <Noisy2
+    bad()!
+    Noisy2.n
+
+  sub main()
+    print(hidden() catch -1, hidden_type() catch -2, helper())
+
+  fun helper() -> Int
+    3
+
+  obj Noisy2
+    n: Int
+
+  obj Noisy
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
 fail "errdefer drop, plain data", "10:3: `errdefer <k` gives up nothing: `k` is plain data", errors: 1
   error Bad
     no
