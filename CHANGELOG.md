@@ -18,7 +18,7 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
-## v0.7.13 (unreleased)
+## v0.7.13 (2026-12-25)
 
 ### Breaking
 
