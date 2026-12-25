@@ -18,6 +18,17 @@ direction is in [ROADMAP](../ROADMAP.md), where the work stands in
   the results of a generic body's `return` copy a `T` whose bounds say
   `Copy`, and the line in `test/oracle/differences` goes. Probe: "method
   bounds program: ret twice".
+- A `defer` that changes what a later name viewed is refused where that
+  name's type has a `drop` body, though it is right: `defer b.t = none`,
+  then `h = H(v: ?b)`, with an `H` that has a `drop` body. `h` is dropped
+  before the deferred body runs, so nothing views `b` by then. The
+  compiler says "cannot assign to `b.t` while a read view of `b` is still
+  in use", and the same of `defer <b.t`; the reference checker accepts
+  both. Without the `drop` body the compiler accepts it too, and with `h`
+  declared before the `defer` both refuse, rightly. The same in 0.7.12.
+  The change: a deferred body is judged after the drops of the names
+  declared after it. Probe: the program above, `b: !B` a parameter, with
+  a call that can fail after `h`.
 - An optional field whose default is an object held with a niche, `c:
   Own? = Own()` (or `.()`) for an object with a `String` field, fails in
   Zig: the default is a comptime `rig.pack(rig.Opt(Own), Own{})`, and
