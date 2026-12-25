@@ -1436,35 +1436,7 @@ fun none_leaves(n: Int?) -> Int?
 ```
 
 **A set that is empty on one path.** The compiler asks about a set as it asks about a task, and it does not know that no task was added.
-Our line counter loco had this one place.
-
-```rig reject
-error E
-  bad
-
-fun f(n: Int) -> Int!
-  return E.bad if n > 0
-  n
-
-sub go(n: Int)!
-  kids = Tasks[Int!]()
-  spawned = false
-  for _ in 0..n
-    !kids.add(f(0)&)
-    spawned = true
-  return if not spawned
-  got = (>kids)!
-  print("waited for", got.len)
-
-sub main()!
-  go(0)!
-  go(2)!
-```
-
-```error
-the tasks of `kids` can fail, and this `return` drops them without waiting for them, so their errors would be lost: before the `return`, wait for them, `>kids!`, or throw them away, `<kids`
-```
-
+So `return if not spawned`, with the set still held, is refused as the `return` of `early` above is. Our line counter loco had this one place.
 Throw the empty set away before the `return`:
 
 ```rig
