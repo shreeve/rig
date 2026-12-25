@@ -715,8 +715,8 @@ that is a place, a made value, a part of one, a view of one, or a
 branching value) has tests that state its verdict, so the change that
 builds a planned rule can rely on the oracle to catch what it gets
 wrong. Valid programs of a task that can fail, or that is taken out of a
-List, which the oracle doesn't accept, are kept one by one in
-`test/oracle/accounted`, each undecided or refused with its reason;
+List, which the oracle doesn't accept or once didn't, are kept one by one in
+`test/oracle/accounted`, each with its verdict and the reason;
 `test/cli/oracle_accounted.sh` fails where one decides otherwise, or gives
 another reason. By hand:
 

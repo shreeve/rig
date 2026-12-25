@@ -84,36 +84,11 @@ fun last_wait_no() -> Int!
   a = >t!
   a + >u!
 
-# oracle: too_late reject B2
-fun too_late(n: Int) -> Int!
-  t = f(1)&
-  print(n)
-  errdefer <t
-  k = f(n)!
-  k + >t!
-
-# oracle: after_other reject B2
-fun after_other(n: Int) -> Int!
-  t = f(1)&
-  errdefer print("x")
-  errdefer <t
-  k = f(n)!
-  k + >t!
-
 # oracle: before_other accept
 fun before_other(n: Int) -> Int!
   t = f(1)&
   errdefer <t
   errdefer print("x")
-  k = f(n)!
-  k + >t!
-
-# oracle: in_a_branch reject B2
-fun in_a_branch(n: Int) -> Int!
-  t = f(1)&
-  if n > 0
-    errdefer <t
-    print(n)
   k = f(n)!
   k + >t!
 
@@ -125,13 +100,6 @@ fun parameter(t: Task[Int!], n: Int) -> Int!
 
 # oracle: parameter_no reject T3
 fun parameter_no(t: Task[Int!], n: Int) -> Int!
-  k = f(n)!
-  k + >t!
-
-# oracle: parameter_late reject B2
-fun parameter_late(t: Task[Int!], n: Int) -> Int!
-  print(n)
-  errdefer <t
   k = f(n)!
   k + >t!
 
@@ -212,15 +180,6 @@ fun arm_guard_pure(h: Held, k: Int) -> Int!
 fun from_optional(o: Task[Int!]?, n: Int) -> Int!
   if <o as t
     errdefer <t
-    return f(n)! + >t!
-  0
-
-# oracle: nested_name reject B2
-fun nested_name(o: Task[Int!]?, n: Int) -> Int!
-  if <o as t
-    if n > 0
-      errdefer <t
-      print(n)
     return f(n)! + >t!
   0
 
@@ -374,16 +333,6 @@ fun written_again(n: Int) -> Int!
   b = f(n)!
   a + b + >t!
 
-# oracle: written_again_line reject B2
-fun written_again_line(n: Int) -> Int!
-  t = f(1)&
-  errdefer <t
-  a = >t!
-  t = f(2)&
-  errdefer <t
-  b = f(n)!
-  a + b + >t!
-
 # oracle: taken_from_list reject T3
 fun taken_from_list(n: Int) -> Int!
   l = List[Task[Int!]]()
@@ -474,28 +423,6 @@ fun guard_group(n: Int) -> Int!
     return >t!
   0
 
-# oracle: ternary_line reject B2
-fun ternary_line(n: Int) -> Int!
-  t = f(1)&
-  errdefer <t if n > 0
-  k = f(n)!
-  k + >t!
-
-# oracle: a_block reject B2
-fun a_block(n: Int) -> Int!
-  t = f(1)&
-  errdefer
-    <t
-  k = f(n)!
-  k + >t!
-
-# oracle: a_defer reject B2
-fun a_defer(n: Int) -> Int!
-  t = f(1)&
-  defer <t
-  k = f(n)!
-  k
-
 # oracle: a_view accept
 fun a_view(t: ?Task[Int!], n: Int) -> Int!
   _ = t
@@ -538,7 +465,147 @@ fun on_some_paths(n: Int) -> Int!
     <t
   f(n)!
 
-# The line names, once, what the body owns and may drop.
+# oracle: line_of_a_type_parameter accept
+fun line_of_a_type_parameter[T](u: T, n: Int) -> Int!
+  errdefer <u
+  f(n)!
+
+# oracle: payload_passed_over accept
+sub payload_passed_over(h: Held)
+  match <h
+    .one(:n) => print(n)
+    .two => print(2)
+
+# oracle: element_view_over reject T3
+sub element_view_over(l: !List[Task[Int!]])
+  for w in !l
+    w = f(1)&
+
+# oracle: field_over accept
+sub field_over()
+  b = Box(t: f(1)&)
+  b.t = f(2)&
+
+# oracle: joined_lost reject T3
+sub joined_lost(n: Int)
+  t = f(1)& if n > 0 else f(2)&
+  print(n)
+
+# oracle: after_rarely accept
+fun after_rarely(t: Task[Int!], n: Int) -> Int!
+  rarely
+  errdefer <t
+  k = f(n)!
+  k + >t!
+
+# oracle: beside_a_type accept
+sub beside_a_type()
+  t = f(1)&
+  print($size(Int?), $align(Task[Int!]), $size(List[Int?]))
+  print(>t catch 0)
+
+# oracle: beside_a_cast reject T3
+fun beside_a_cast(x: Int?) -> Int?
+  t = f(1)&
+  k: I32 = 0
+  raw
+    k = $intCast(x?)
+  print(>t catch 0, k)
+  1
+
+sub main()
+  print(named(0) catch -1)
+RIG
+out=$("$ORACLE" lost.rig 2>&1)
+wrong=$(grep '^FAIL' <<<"$out")
+[[ -z $wrong ]] || fail "verdicts that differ: $wrong"
+expect_has "$out" "not judged: 0 functions of modules with type errors" "lost.rig"
+expect_eq "$(grep -c '^# oracle: .* accept$' lost.rig) $(grep -c '^# oracle: .* reject T3$' lost.rig)" "34 31" "functions accepted, and refused for a lost error"
+
+# The line stands straight after its name, in one form, once, for what the body
+# owns and may drop: refused where it is written, though no error leaves after
+# it. The compiler refuses most by the text, before it asks about ownership.
+cat >line.rig <<'RIG'
+error E
+  bad
+
+fun f(n: Int) -> Int!
+  return E.bad if n > 0
+  n
+
+# oracle: too_late reject B2
+fun too_late(n: Int) -> Int!
+  t = f(1)&
+  print(n)
+  errdefer <t
+  k = f(n)!
+  k + >t!
+
+# oracle: after_other reject B2
+fun after_other(n: Int) -> Int!
+  t = f(1)&
+  errdefer print("x")
+  errdefer <t
+  k = f(n)!
+  k + >t!
+
+# oracle: in_a_branch reject B2
+fun in_a_branch(n: Int) -> Int!
+  t = f(1)&
+  if n > 0
+    errdefer <t
+    print(n)
+  k = f(n)!
+  k + >t!
+
+# oracle: parameter_late reject B2
+fun parameter_late(t: Task[Int!], n: Int) -> Int!
+  print(n)
+  errdefer <t
+  k = f(n)!
+  k + >t!
+
+# oracle: nested_name reject B2
+fun nested_name(o: Task[Int!]?, n: Int) -> Int!
+  if <o as t
+    if n > 0
+      errdefer <t
+      print(n)
+    return f(n)! + >t!
+  0
+
+# oracle: written_again_line reject B2
+fun written_again_line(n: Int) -> Int!
+  t = f(1)&
+  errdefer <t
+  a = >t!
+  t = f(2)&
+  errdefer <t
+  b = f(n)!
+  a + b + >t!
+
+# oracle: ternary_line reject B2
+fun ternary_line(n: Int) -> Int!
+  t = f(1)&
+  errdefer <t if n > 0
+  k = f(n)!
+  k + >t!
+
+# oracle: a_block reject B2
+fun a_block(n: Int) -> Int!
+  t = f(1)&
+  errdefer
+    <t
+  k = f(n)!
+  k + >t!
+
+# oracle: a_defer reject B2
+fun a_defer(n: Int) -> Int!
+  t = f(1)&
+  defer <t
+  k = f(n)!
+  k
+
 # oracle: line_of_a_view reject B2
 fun line_of_a_view(n: Int) -> Int!
   s = String("a")
@@ -571,11 +638,6 @@ fun line_of_an_element(n: Int) -> Int!
     k += f(n)! + u.len
   k
 
-# oracle: line_of_a_type_parameter accept
-fun line_of_a_type_parameter[T](u: T, n: Int) -> Int!
-  errdefer <u
-  f(n)!
-
 # oracle: line_twice reject B2
 fun line_twice(n: Int) -> Int!
   t = f(1)&
@@ -591,7 +653,6 @@ fun line_in_parentheses(n: Int) -> Int!
   k = f(n)!
   k + >t!
 
-# Refused where they are written, though no error leaves after them.
 # oracle: block_before_no_error reject B2
 fun block_before_no_error(n: Int) -> Int!
   k = f(n)!
@@ -608,35 +669,13 @@ fun late_before_no_error(n: Int) -> Int!
   errdefer <s
   k
 
-# oracle: payload_passed_over accept
-sub payload_passed_over(h: Held)
-  match <h
-    .one(:n) => print(n)
-    .two => print(2)
-
-# oracle: element_view_over reject T3
-sub element_view_over(l: !List[Task[Int!]])
-  for w in !l
-    w = f(1)&
-
-# oracle: field_over accept
-sub field_over()
-  b = Box(t: f(1)&)
-  b.t = f(2)&
-
-# oracle: joined_lost reject T3
-sub joined_lost(n: Int)
-  t = f(1)& if n > 0 else f(2)&
-  print(n)
-
 sub main()
-  print(named(0) catch -1)
+  print(too_late(0) catch -1)
 RIG
-out=$("$ORACLE" lost.rig 2>&1)
+out=$("$ORACLE" --sema line.rig 2>&1)
 wrong=$(grep '^FAIL' <<<"$out")
 [[ -z $wrong ]] || fail "verdicts that differ: $wrong"
-expect_has "$out" "not judged: 0 functions of modules with type errors" "lost.rig"
-expect_eq "$(grep -c '^# oracle: .* accept$' lost.rig) $(grep -c '^# oracle: .* reject T3$' lost.rig) $(grep -c '^# oracle: .* reject [BC][0-9]$' lost.rig)" "32 30 17" "functions accepted, refused for a lost error, and refused for the line"
+expect_eq "$(grep -c '^# oracle: .* reject [BC][0-9]$' line.rig)" 17 "functions refused for the line"
 
 # A generic body loses an error where it is called with such a task as its `T`:
 # a method that nothing calls is not asked about, nor one that only such a

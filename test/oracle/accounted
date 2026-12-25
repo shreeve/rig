@@ -1,15 +1,17 @@
-# Valid programs that the reference checker does not accept, each with its
-# reason: undecided, or refused though sound. test/cli/oracle_accounted.sh
-# writes each program out, asks bin/rig-oracle, and fails where one decides
-# otherwise, gives another reason, or has a function not accepted that is not
-# said here. An entry leaves this file when its program is accepted, and then
-# goes into test/cli/oracle_lost.sh or oracle_item_views.sh as `accept`.
+# Valid programs that the reference checker does not accept, or did not once,
+# each with its reason: undecided, or refused though sound.
+# test/cli/oracle_accounted.sh writes each program out, asks bin/rig-oracle, and
+# fails where one decides otherwise, gives another reason, or has a function not
+# accepted that is not said here. Where one is accepted at last, its entry says
+# `accept` and stays, or its program goes into test/cli/oracle_lost.sh or
+# oracle_item_views.sh as `accept`.
 #
 #   --- NAME                              a beginning that programs share
 #   === PROGRAM NAME                      a program: that beginning, then its text
 #   ref FUNCTION incomplete REASON        an accept with an instance undecided,
 #                                         and the reason the reference gives
 #   ref FUNCTION reject RULE              a refusal
+#   ref FUNCTION accept                   accepted now, and held to it
 #   why TEXT                              what keeps it from being accepted
 --- gen
 error Bad
@@ -306,8 +308,8 @@ sub main()
   q = X(s: String("text"), n: 1)
   way(!q, 1)
 === gen-11-10 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go9` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go9[T](k: Int, g9: *Chan[Int], t9: Task[Int!], z: T) -> Int!
   errdefer <t9
   g10 = *Chan[Int](1)
@@ -360,8 +362,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1000 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
   errdefer <t1
   g2 = *Chan[Int](1)
@@ -410,8 +412,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1023 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go10` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go10[T](k: Int, g10: *Chan[Int], t10: Task[Int!], z: T) -> Int!
   errdefer <t10
   _ = num(k, 11) catch return Bad.no
@@ -473,8 +475,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1069 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   g4 = *Chan[Int](1)
@@ -549,8 +551,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1073 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
   errdefer <t1
   print("num", num(k, 2)!)
@@ -576,8 +578,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1100 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
   errdefer <t2
   return Bad.no if k == 3
@@ -639,8 +641,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-112 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
   errdefer <t5
   o6 = Ob(id: 6)
@@ -711,8 +713,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1183 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
   errdefer <t2
   _ = num(k, 3) catch |e| return e
@@ -748,8 +750,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1204 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
   errdefer <t2
   return Bad.no if k == 3
@@ -780,8 +782,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1208 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
   errdefer <t1
   g2 = *Chan[Int](1)
@@ -809,8 +811,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1248 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
   errdefer <t1
   g2 = *Chan[Int](2)
@@ -838,8 +840,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1269 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
   errdefer <t1
   <t1
@@ -870,8 +872,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1303 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 obj Me2
   id: Int
 
@@ -911,8 +913,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1348 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go2` and `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
   errdefer <t2
   !g2.send(0) catch print("full")
@@ -941,8 +943,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-138 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
   errdefer <t5
   defer print("defer", 6)
@@ -976,8 +978,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1390 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
   errdefer <t5
   _ = num(k, 6) catch |e| return e
@@ -1016,8 +1018,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1402 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
   errdefer <t5
   g6 = *Chan[Int](1)
@@ -1052,8 +1054,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1411 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
   errdefer <t1
   for i2 in 0..2
@@ -1105,8 +1107,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1423 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
   errdefer <t2
   defer print("defer", 3)
@@ -1135,8 +1137,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1433 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
   errdefer <t5
   g6 = *Chan[Int](1)
@@ -1183,8 +1185,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1447 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
   errdefer <t5
   if k == 6 or k == -6
@@ -1216,8 +1218,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1451 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   g4 = *Chan[Int](1)
@@ -1249,8 +1251,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1457 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
   errdefer <t2
   <t2
@@ -1319,8 +1321,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1473 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go7` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go7[T](k: Int, g7: *Chan[Int], t7: Task[Int!], z: T) -> Int!
   errdefer <t7
   <t7
@@ -1369,8 +1371,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1496 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
   errdefer <t1
   g2 = *Chan[Int](1)
@@ -1419,8 +1421,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1532 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go9` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go1(k: Int, g1: *Chan[Int], t1: Task[Int!]) -> Int!
   errdefer <t1
   if k == 2
@@ -1483,8 +1485,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-16 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
   errdefer <t1
   if k == 2
@@ -1519,8 +1521,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1635 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   for i4 in 0..2
@@ -1577,8 +1579,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1640 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
   errdefer <t1
   !g1.send(1) catch print("full")
@@ -1620,8 +1622,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1680 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   print("num", num(k, 4)!)
@@ -1698,8 +1700,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1687 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
   errdefer <t2
   g3 = *Chan[Int](1)
@@ -1755,8 +1757,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1689 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   g4 = *Chan[Int](2)
@@ -1808,8 +1810,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1737 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   !g3.send(0) catch print("full")
@@ -1859,8 +1861,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1785 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
   errdefer <t2
   if k == 3
@@ -1895,8 +1897,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1788 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go7` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go7[T](k: Int, g7: *Chan[Int], t7: Task[Int!], z: T) -> Int!
   errdefer <t7
   if k == 8
@@ -1970,8 +1972,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-18 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go9` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go9[T](k: Int, g9: *Chan[Int], t9: Task[Int!], z: T) -> Int!
   errdefer <t9
   defer print("defer", 10)
@@ -2022,8 +2024,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1801 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
   errdefer <t2
   <t2
@@ -2075,8 +2077,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1843 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   _ = num(k, 4) catch return Bad.no
@@ -2124,8 +2126,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-193 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   g4 = *Chan[Int](1)
@@ -2167,8 +2169,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1962 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   g4 = *Chan[Int](1)
@@ -2218,8 +2220,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1974 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go7` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go7[T](k: Int, g7: *Chan[Int], t7: Task[Int!], z: T) -> Int!
   errdefer <t7
   if k == 8 or k == -8
@@ -2264,8 +2266,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-1985 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go6` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go6[T](k: Int, g6: *Chan[Int], t6: Task[Int!], z: T) -> Int!
   errdefer <t6
   g7 = *Chan[Int](1)
@@ -2302,8 +2304,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-2020 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
   errdefer <t1
   g2 = *Chan[Int](1)
@@ -2337,8 +2339,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-2090 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go7` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go7[T](k: Int, g7: *Chan[Int], t7: Task[Int!], z: T) -> Int!
   errdefer <t7
   _ = num(k, 8) catch |e| return e
@@ -2374,8 +2376,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-2154 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` and `go11` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   g4 = *Chan[Int](1)
@@ -2453,8 +2455,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-216 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
   errdefer <t1
   return Bad.no if k == 2
@@ -2480,8 +2482,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-2185 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go4` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go4[T](k: Int, g4: *Chan[Int], t4: Task[Int!], z: T) -> Int!
   errdefer <t4
   !g4.send(1) catch print("full")
@@ -2523,8 +2525,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-2197 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
   errdefer <t5
   !g5.send(0) catch print("full")
@@ -2551,8 +2553,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-2241 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
   errdefer <t2
   <t2
@@ -2576,8 +2578,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-2313 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go4` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go4[T](k: Int, g4: *Chan[Int], t4: Task[Int!], z: T) -> Int!
   errdefer <t4
   g5 = *Chan[Int](1)
@@ -2620,8 +2622,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-2357 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   g4 = *Chan[Int](1)
@@ -2667,8 +2669,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-2393 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   g4 = *Chan[Int](1)
@@ -2716,8 +2718,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-2410 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
   errdefer <t2
   g3 = *Chan[Int](1)
@@ -2757,8 +2759,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-2459 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
   errdefer <t2
   g3 = *Chan[Int](1)
@@ -2784,8 +2786,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-2482 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
   errdefer <t1
   g2 = *Chan[Int](1)
@@ -2806,8 +2808,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-2620 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
   errdefer <t5
   o6 = Ob(id: 6)
@@ -2842,8 +2844,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-2625 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go6` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go6[T](k: Int, g6: *Chan[Int], t6: Task[Int!], z: T) -> Int!
   errdefer <t6
   g7 = *Chan[Int](1)
@@ -2881,8 +2883,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-2651 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   step(k, 4)!
@@ -2920,8 +2922,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-269 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
   errdefer <t1
   g2 = *Chan[Int](1)
@@ -2945,8 +2947,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-2726 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
   errdefer <t2
   g3 = *Chan[Int](1)
@@ -2992,8 +2994,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-2848 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go6` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go6[T](k: Int, g6: *Chan[Int], t6: Task[Int!], z: T) -> Int!
   errdefer <t6
   g7 = *Chan[Int](1)
@@ -3030,8 +3032,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-2928 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
   errdefer <t1
   o2 = Ob(id: 2)
@@ -3061,8 +3063,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-2954 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
   errdefer <t1
   over(<t1)
@@ -3103,8 +3105,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-2955 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go4` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go4[T](k: Int, g4: *Chan[Int], t4: Task[Int!], z: T) -> Int!
   errdefer <t4
   o5 = Ob(id: 5)
@@ -3129,8 +3131,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-300 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go11` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go11[T](k: Int, g11: *Chan[Int], t11: Task[Int!], z: T) -> Int!
   errdefer <t11
   if k == 12 or k == -12
@@ -3195,8 +3197,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-3027 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
   errdefer <t5
   g6 = *Chan[Int](1)
@@ -3244,8 +3246,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-3031 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
   errdefer <t5
   print("got", <t5.cancel() catch -1)
@@ -3283,8 +3285,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-3126 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
   errdefer <t1
   g2 = *Chan[Int](1)
@@ -3320,8 +3322,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-3142 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
   errdefer <t5
   g6 = *Chan[Int](1)
@@ -3352,8 +3354,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-3146 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
   errdefer <t2
   g3 = *Chan[Int](1)
@@ -3375,8 +3377,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-3183 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
   errdefer <t2
   g3 = *Chan[Int](2)
@@ -3405,8 +3407,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-3262 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   if k == 4
@@ -3435,8 +3437,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-3270 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   g4 = *Chan[Int](1)
@@ -3465,8 +3467,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-3272 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go6` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go6[T](k: Int, g6: *Chan[Int], t6: Task[Int!], z: T) -> Int!
   errdefer <t6
   <t6
@@ -3509,8 +3511,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-3327 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go4` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go4[T](k: Int, g4: *Chan[Int], t4: Task[Int!], z: T) -> Int!
   errdefer <t4
   if k == 5 or k == -5
@@ -3570,8 +3572,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-3335 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go9` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go1(k: Int, g1: *Chan[Int], t1: Tasks[Int!]) -> Int!
   errdefer <t1
   print("sum", num(k, 2)! + 1)
@@ -3630,8 +3632,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-3407 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
   errdefer <t1
   step(k, 2)!
@@ -3649,8 +3651,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-3408 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
   errdefer <t2
   if k == 3
@@ -3677,8 +3679,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-3460 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
   errdefer <t2
   !g2.send(1) catch print("full")
@@ -3729,8 +3731,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-3489 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   g4 = *Chan[Int](1)
@@ -3780,8 +3782,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-363 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   for i4 in 0..2
@@ -3821,8 +3823,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-37 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
   errdefer <t2
   g3 = *Chan[Int](1)
@@ -3856,8 +3858,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-403 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
   errdefer <t1
   g2 = *Chan[Int](1)
@@ -3902,8 +3904,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-408 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   step(k, 4)!
@@ -3931,8 +3933,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-456 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go6` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go6[T](k: Int, g6: *Chan[Int], t6: Task[Int!], z: T) -> Int!
   errdefer <t6
   _ = num(k, 7) catch return Bad.no
@@ -3964,8 +3966,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-507 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
   errdefer <t5
   _ = num(k, 6) catch |e| return e
@@ -3992,8 +3994,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-523 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   <t3
@@ -4029,8 +4031,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-687 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go8` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go8[T](k: Int, g8: *Chan[Int], t8: Task[Int!], z: T) -> Int!
   errdefer <t8
   g9 = *Chan[Int](1)
@@ -4082,8 +4084,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-689 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go7` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go7[T](k: Int, g7: *Chan[Int], t7: Task[Int!], z: T) -> Int!
   errdefer <t7
   o8 = Ob(id: 8)
@@ -4124,8 +4126,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-718 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go8` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go8[T](k: Int, g8: *Chan[Int], t8: Task[Int!], z: T) -> Int!
   errdefer <t8
   if k == 9
@@ -4182,8 +4184,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-759 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
   errdefer <t2
   g3 = *Chan[Int](1)
@@ -4216,8 +4218,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-763 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go4` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go4[T](k: Int, g4: *Chan[Int], t4: Task[Int!], z: T) -> Int!
   errdefer <t4
   g5 = *Chan[Int](1)
@@ -4245,8 +4247,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-788 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go9` and `go10` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go9[T](k: Int, g9: *Chan[Int], t9: Task[Int!], z: T) -> Int!
   errdefer <t9
   <t9
@@ -4307,8 +4309,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-822 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   return Bad.no if k == 4
@@ -4330,8 +4332,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-834 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   for i4 in 0..2
@@ -4369,8 +4371,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-854 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
   errdefer <t1
   g2 = *Chan[Int](1)
@@ -4411,8 +4413,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-907 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go7` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go7[T](k: Int, g7: *Chan[Int], t7: Task[Int!], z: T) -> Int!
   errdefer <t7
   defer print("defer", 8)
@@ -4453,8 +4455,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-938 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
   errdefer <t5
   g6 = *Chan[Int](1)
@@ -4495,8 +4497,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === gen-11-986 gen
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
   errdefer <t3
   o4 = Ob(id: 4)
@@ -4529,8 +4531,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === hand-a6-demand-line hand
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `give1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 sub give1[T](k: Int, x: T)!
   errdefer <x
   step(k, 1)!
@@ -4564,8 +4566,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === hand-name-generic-T hand
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `gen` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 sub gen[T](k: Int, t: Task[T!])!
   errdefer <t
   step(k, 1)!
@@ -4598,8 +4600,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === hand-other-generic-number hand
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `gen` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 sub gen[T](k: Int, u: T)!
   errdefer <u
   o = Ob(id: 2)
@@ -4615,8 +4617,8 @@ sub main()
     print("k", k)
     print(way(k) catch -1)
 === hand-other-generic-owner hand
-ref way incomplete its body is refused as declared
-why the compiler refuses `errdefer <` in the generic `gen` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+ref way accept
+why undecided until the compiler took `errdefer <u` in a generic body; accepted since, and held to it here
 sub gen[T](k: Int, u: T)!
   errdefer <u
   o = Ob(id: 2)

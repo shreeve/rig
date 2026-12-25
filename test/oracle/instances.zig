@@ -160,6 +160,12 @@ const Form = struct {
     fn sayViews(f: *Form, a: std.mem.Allocator, d: diag.Diagnostic, start: usize) !bool {
         if (std.mem.endsWith(u8, d.message, "` is plain data") and std.mem.startsWith(u8, d.message, "`<"))
             return f.edit(a, d.pos, d.pos + 1, "_ = ", start, "<");
+        // The line says nothing of a `T` that is plain data or a view (SPEC
+        // "defer and errdefer"), so its instance is written without it.
+        if (std.mem.startsWith(u8, d.message, "`errdefer <") and std.mem.find(u8, d.message, "` gives up nothing: ") != null) {
+            const line = d.message[1..std.mem.findScalarPos(u8, d.message, 1, '`').?];
+            return f.edit(a, d.pos, d.pos + line.len, "", start, line);
+        }
         const fix = d.fix orelse return false;
         if (std.mem.find(u8, d.message, "` is for use: ") != null and std.mem.find(u8, d.message, " in the value returned, ") != null and fix.edits.len == 1)
             return f.edit(a, fix.edits[0].start, fix.edits[0].end, "?", start, "");

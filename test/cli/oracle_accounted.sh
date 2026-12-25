@@ -1,6 +1,7 @@
 # Each valid program of test/oracle/accounted, which the reference checker does
-# not accept, decides as its entry says and for that reason, and no function in
-# them is undecided or refused without an entry. (The file's head has its form.)
+# not accept or once did not, decides as its entry says and for that reason,
+# and no function in them is undecided or refused without an entry. (The file's
+# head has its form.)
 source "$ROOT/test/cli/_lib.sh"
 ORACLE="$ROOT/bin/rig-oracle"
 [[ -x $ORACLE ]] || fail $? "bin/rig-oracle is not built"
@@ -22,7 +23,7 @@ for n, line in enumerate(open(path), 1):
         text[m[1]], said[m[1]], why[m[1]] = heads[m[2]], {}, ""
     elif at[0] == "head":
         heads[at[1]] += line
-    elif m := re.match(r"ref (\S+) (incomplete .+|unknown .+|reject \S+)$", line):
+    elif m := re.match(r"ref (\S+) (incomplete .+|unknown .+|reject \S+|accept)$", line):
         said[at[1]][m[1]] = m[2]
     elif line.startswith("why "):
         why[at[1]] = line[4:].strip()
@@ -54,9 +55,10 @@ for p in text:
             b = "accept" if (p, function) in judged else "no verdict"
         if a != b:
             bad.append("%s %s: the entry says [%s], the reference says [%s]" % (p, function, a, b))
-undecided = sum(not v.startswith("reject") for f in said.values() for v in f.values())
+undecided = sum(v.startswith(("incomplete", "unknown")) for f in said.values() for v in f.values())
 refused = sum(v.startswith("reject") for f in said.values() for v in f.values())
-print("%d programs: %d undecided, %d refused; %d wrong" % (len(text), undecided, refused, len(bad)))
+accepted = sum(v == "accept" for f in said.values() for v in f.values())
+print("%d programs: %d undecided, %d refused, %d accepted; %d wrong" % (len(text), undecided, refused, accepted, len(bad)))
 print("\n".join(bad[:20]))
 sys.exit(1 if bad or not text else 0)
 PY

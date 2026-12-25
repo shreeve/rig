@@ -973,7 +973,7 @@ const Lowerer = struct {
         return switch (k) {
             .@"while" => self.loopValueType(s) != null,
             .labeled => self.loopValueType(ir.Labeled.stmt(s)) != null,
-            .set, .destructure, .drop, .pass, .rarely, .@"for", .@"return", .@"break", .@"continue", .panic, .@"defer", .@"errdefer" => false,
+            .set, .destructure, .drop, .pass, .rarely, .@"for", .@"return", .@"break", .@"continue", .panic, .@"defer", .@"errdefer", .gives_up => false,
             .@"if" => ir.If.@"else"(s) != .nil,
             .raw_block => blk: {
                 const stmts = ir.Block.stmts(ir.RawBlock.body(s));
@@ -1092,10 +1092,8 @@ const Lowerer = struct {
     /// The name an `errdefer <u` gives up; null for any other `errdefer`,
     /// one with a block or parentheses included (Core §7, "one form").
     fn givesUp(self: *Lowerer, s: Sexp) ?Sexp {
-        if (!s.isKind(.@"errdefer")) return null;
-        const body = ir.get(s, .body);
-        if (!body.isKind(.drop)) return null;
-        const name = ir.Drop.target(body);
+        if (!s.isKind(.gives_up)) return null;
+        const name = ir.get(s, .name);
         if (name != .src) return null;
         // The word, then `<`, then the name: read back from the name.
         var line = std.mem.trimEnd(u8, self.src[0..name.src.pos], " ");
@@ -1118,11 +1116,12 @@ const Lowerer = struct {
     /// declared: right after the statement that declares it, or first in the
     /// body that `x` is a name of, with only other `errdefer <u` between
     /// (Core §7).
-    fn straightAfter(self: *Lowerer, leaf: Sexp, x: VarId) bool {
+    fn straightAfter(self: *Lowerer, sym: SymbolId, x: VarId) bool {
         var n = self.before.len;
         while (n > 0 and self.givesUp(self.before[n - 1]) != null) n -= 1;
+        // `rarely`, a block's first line, never changes what a program means.
+        if (n == 1 and self.before[0].isKind(.rarely)) n = 0;
         if (n == 0) return std.mem.findScalar(VarId, self.body_names, x) != null;
-        const sym = self.ctx.symbolOf(leaf) orelse return false;
         const s = self.before[n - 1];
         if (s.isKind(.set)) return self.declaresIt(s, sym);
         if (!s.isKind(.destructure)) return false;
@@ -1141,10 +1140,22 @@ const Lowerer = struct {
     /// its turn, as without the line. It names, once, what the body owns and
     /// may drop with `<u`: no plain data, view, or element a loop walks.
     /// What a type parameter stands for may be plain data in an instance.
-    fn giveUp(self: *Lowerer, name: Sexp, pos: u32) Error!void {
-        const x = self.varOf(name) orelse return abstain("an `errdefer <u` of something not a local");
+    fn giveUp(self: *Lowerer, s: Sexp) Error!void {
+        const pos = self.posOf(s);
+        if (self.givesUp(s) == null) return abstain("an `errdefer <u` not written so");
+        const sym = self.ctx.givenUp(s) orelse {
+            // The front end names nothing for a line it refused as the second.
+            var n = self.before.len;
+            while (n > 0) : (n -= 1) {
+                const other = self.givesUp(self.before[n - 1]) orelse break;
+                const name = leafText(self.givesUp(s).?, self.src);
+                if (std.mem.eql(u8, leafText(other, self.src), name)) return self.found(.B2, pos, "`errdefer <{s}` is written once", .{name});
+            }
+            return abstain("an `errdefer <u` of no name known there");
+        };
+        const x = self.vars.get(sym) orelse return abstain("an `errdefer <u` of something not a local");
         const xv = self.f.vars.items[x];
-        if (!self.straightAfter(name, x)) return self.found(.B2, pos, "deferred code does not drop `{s}`, which it did not declare: `errdefer <{s}` stands straight after `{s}` is declared", .{ xv.name, xv.name, xv.name });
+        if (!self.straightAfter(sym, x)) return self.found(.B2, pos, "deferred code does not drop `{s}`, which it did not declare: `errdefer <{s}` stands straight after `{s}` is declared", .{ xv.name, xv.name, xv.name });
         if (self.viewOfCaller(x)) return self.found(.C5, pos, "a parameter's view is the caller's; it is not dropped here", .{});
         try self.keptByClosure(x, pos);
         if (self.given_up.contains(x)) return self.found(.B2, pos, "`errdefer <{s}` is written once", .{xv.name});
@@ -1445,8 +1456,8 @@ const Lowerer = struct {
             },
             // Registered on the scope under the statement's temporaries;
             // its body runs at the scope's exits (`killRegion`).
+            .gives_up => try self.giveUp(s),
             .@"defer", .@"errdefer" => {
-                if (self.givesUp(s)) |name| return self.giveUp(name, self.posOf(s));
                 if (k == .@"errdefer") try self.dropsNoOuter(ir.get(s, .body));
                 const scope = &self.regions.items[self.regions.items.len - 2];
                 try scope.defers.append(self.a, .{ .body = ir.get(s, .body), .err = k == .@"errdefer", .at = scope.vars.items.len });
@@ -3533,7 +3544,7 @@ const Lowerer = struct {
                 if (ours) try out.append(self.a, e);
                 return;
             },
-            .lambda, .@"defer", .@"errdefer" => return,
+            .lambda, .@"defer", .@"errdefer", .gives_up => return,
             // A loop inside labeled `label` too: every jump inside names it.
             .labeled => if (label != null and std.mem.eql(u8, leafText(ir.Labeled.label(e), self.src), label.?)) return,
             // An inner `for`'s source is outside it.
@@ -3736,8 +3747,7 @@ const Lowerer = struct {
         const pos = self.posOf(e);
         var reads: std.ArrayList(VarId) = .empty;
         for (ir.Builtin.args(e)) |arg| {
-            // An operand that names a type (`$sizeOf(Int)`).
-            if (self.ctx.typeOf(arg) == null) continue;
+            if (self.namesType(arg)) continue;
             if (try self.eval(arg, .read, null)) |v| try reads.append(self.a, v);
         }
         try self.emit(.{ .pos = pos, .what = .use, .uses = reads.items });
@@ -3745,6 +3755,16 @@ const Lowerer = struct {
         if (ty == self.ctx.types.void_id) return null;
         if ((try self.kinds.of(ty)).kind != .plain) return abstain("a builtin's result that is no plain data");
         return null;
+    }
+
+    /// Whether an operand of a builtin names a type (`$size(Int)`), one that
+    /// may be none or fail among them: the `?` of `$size(Int?)` unwraps
+    /// nothing, and nothing leaves there.
+    fn namesType(self: *Lowerer, arg: Sexp) bool {
+        var x = arg;
+        while (x.isKind(.propagate) or x.isKind(.propagate_none)) x = ir.get(x, .value);
+        if (self.ctx.instanceOf(x)) |i| return i == .type;
+        return self.ctx.typeOf(x) == null;
     }
 
     /// `e`, what `e!`, `e?`, `e ?? d`, or `e catch h` unwraps: a
