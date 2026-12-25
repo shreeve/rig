@@ -8,7 +8,7 @@ reject/types/module_level_binding.rig	R	`k += 1` declares `k` where it stands fi
 reject/types/apis_own_clash_two_APIs.rig	R	two APIs add the name, and the message names the one added first
 reject/types/apis_own_add_a_slot_twice.rig	R	a type provides an API twice, and the note points at the other place
 
-# Known flaws, each with the release that mends it. The compiler refuses the
-# program in every order, with the same first error; what it says besides
-# differs. The line goes with the mend.
-reject/types/method_bounds,_through_an_API:_an_addition's_method_whose_bound_does_not_give_it.rig	R	the error for a bound an addition lacks lets the rest be checked as if it stood there, so a call checked after it can be refused by that bound too, and one checked before it is not; leaves in 0.7.13 with the compiler's mend
+# Known flaws, still to be mended. No verdict depends on one: the compiler
+# refuses the program in every order, with the same first error; what it says
+# besides differs. A line goes when its flaw is mended.
+reject/types/method_bounds,_through_an_API:_an_addition's_method_whose_bound_does_not_give_it.rig	R	the error for a bound an addition lacks lets the rest be checked as if it stood there, so a call checked after it can be refused by that bound too, and one checked before it is not
