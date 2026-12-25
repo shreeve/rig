@@ -1,0 +1,65 @@
+Instructions of each pass (millions) at the commits between November's baseline and 0.4.0, three runs each; the first run after a build is the highest.
+== c0c599ee5 Wed Nov 25 12:24:05 2026 -0700 Merge pull request #1292 from shreeve/front-e rc 0
+lex=372.351 resolve=203.522 typecheck=460.205 lower=170.588 ownership=250.752 proofs=150.093 inlining=117.556 other=64.705 total=1789.773 
+lex=372.145 resolve=201.615 typecheck=455.808 lower=170.667 ownership=250.030 proofs=149.938 inlining=117.540 other=54.072 total=1771.817 
+lex=372.252 resolve=201.184 typecheck=455.733 lower=170.380 ownership=250.072 proofs=149.965 inlining=117.483 other=54.033 total=1771.102 
+== 4292ab2b2 Wed Nov 25 19:27:48 2026 -0700 Merge pull request #1300 from shreeve/leaf-names rc 0
+lex=372.613 resolve=175.871 typecheck=429.835 lower=171.573 ownership=242.774 proofs=151.690 inlining=114.954 other=64.898 total=1724.208 
+lex=372.384 resolve=174.115 typecheck=425.513 lower=171.490 ownership=241.891 proofs=151.581 inlining=114.891 other=54.878 total=1706.742 
+lex=372.342 resolve=173.976 typecheck=425.354 lower=171.409 ownership=241.799 proofs=151.546 inlining=114.893 other=54.847 total=1706.166 
+== fcba31c5e Wed Nov 25 21:38:58 2026 -0700 Merge pull request #1298 from shreeve/emit-neutral rc 0
+lex=373.205 resolve=180.183 typecheck=430.446 lower=178.868 ownership=221.928 proofs=153.280 inlining=116.991 other=68.146 total=1723.046 
+lex=372.661 resolve=177.697 typecheck=426.788 lower=177.772 ownership=221.235 proofs=152.022 inlining=117.940 other=56.743 total=1702.858 
+lex=373.035 resolve=177.157 typecheck=427.308 lower=177.778 ownership=221.485 proofs=152.461 inlining=116.939 other=57.291 total=1703.453 
+== 9ce11b645 Wed Nov 25 23:44:55 2026 -0700 Merge pull request #1314 from shreeve/emit-lir-facts rc 0
+lex=373.001 resolve=180.938 typecheck=357.863 lower=254.836 ownership=223.795 proofs=153.202 inlining=107.653 other=67.675 total=1718.963 
+lex=372.420 resolve=176.495 typecheck=354.245 lower=253.679 ownership=223.351 proofs=151.804 inlining=108.093 other=56.757 total=1696.844 
+lex=372.517 resolve=177.394 typecheck=354.450 lower=253.613 ownership=223.473 proofs=152.605 inlining=107.391 other=57.343 total=1698.786 
+== 782b5d51e Thu Nov 26 08:34:18 2026 -0700 Merge pull request #1330 from shreeve/preempt-align rc 0
+lex=372.403 resolve=175.964 typecheck=356.482 lower=251.289 ownership=223.514 proofs=151.753 inlining=105.770 other=65.269 total=1702.444 
+lex=372.042 resolve=174.051 typecheck=352.325 lower=251.190 ownership=222.806 proofs=151.660 inlining=105.801 other=55.229 total=1685.104 
+lex=372.017 resolve=173.720 typecheck=352.293 lower=251.150 ownership=222.741 proofs=151.618 inlining=105.736 other=55.150 total=1684.424 
+== 0db902be8 Thu Nov 26 13:50:00 2026 -0700 Merge pull request #1333 from shreeve/typed-ops-answers rc 0
+lex=372.439 resolve=176.644 typecheck=357.001 lower=261.718 ownership=224.440 proofs=151.629 inlining=105.798 other=65.053 total=1714.723 
+lex=372.105 resolve=174.169 typecheck=352.841 lower=261.599 ownership=223.542 proofs=151.482 inlining=105.721 other=55.133 total=1696.591 
+lex=372.041 resolve=174.243 typecheck=352.842 lower=261.338 ownership=223.596 proofs=151.508 inlining=105.676 other=55.260 total=1696.504 
+== 6d7aafd18 Thu Nov 26 17:40:39 2026 -0700 Merge pull request #1340 from shreeve/conc-flakes rc 0
+lex=372.670 resolve=176.860 typecheck=357.343 lower=260.450 ownership=211.197 proofs=151.981 inlining=107.449 other=65.978 total=1703.927 
+lex=372.216 resolve=174.242 typecheck=352.996 lower=259.585 ownership=210.640 proofs=151.858 inlining=107.231 other=56.140 total=1684.909 
+lex=372.198 resolve=173.996 typecheck=353.305 lower=259.477 ownership=210.583 proofs=151.901 inlining=107.845 other=55.998 total=1685.304 
+== 6b92ba21d Fri Nov 27 03:54:35 2026 -0700 Merge pull request #1353 from shreeve/task-poll rc 0
+lex=372.775 resolve=176.696 typecheck=357.129 lower=262.035 ownership=183.377 proofs=152.838 inlining=107.646 other=65.345 total=1677.840 
+lex=372.864 resolve=174.411 typecheck=353.016 lower=261.426 ownership=182.664 proofs=152.181 inlining=107.701 other=55.334 total=1659.597 
+lex=372.286 resolve=174.479 typecheck=352.952 lower=260.161 ownership=182.517 proofs=151.744 inlining=107.661 other=55.442 total=1657.242 
+== 7e2157964 Fri Nov 27 15:24:17 2026 -0700 Merge pull request #1367 from shreeve/remote-free-slim rc 0
+lex=372.390 resolve=176.336 typecheck=357.526 lower=259.085 ownership=183.034 proofs=151.848 inlining=106.367 other=64.433 total=1671.021 
+lex=372.073 resolve=173.848 typecheck=353.277 lower=258.640 ownership=182.308 proofs=151.581 inlining=105.988 other=54.427 total=1652.143 
+lex=372.130 resolve=173.741 typecheck=353.189 lower=258.557 ownership=182.241 proofs=151.566 inlining=106.069 other=54.438 total=1651.932 
+== ecbac2494 Sat Nov 28 07:01:43 2026 -0700 Merge pull request #1386 from shreeve/worker-place rc 0
+lex=372.688 resolve=179.976 typecheck=357.963 lower=261.225 ownership=186.840 proofs=152.606 inlining=107.885 other=69.285 total=1688.468 
+lex=372.063 resolve=175.406 typecheck=353.737 lower=261.292 ownership=186.130 proofs=151.921 inlining=108.495 other=56.519 total=1665.562 
+lex=372.480 resolve=176.096 typecheck=353.973 lower=261.018 ownership=186.356 proofs=151.731 inlining=107.908 other=56.217 total=1665.779 
+== 87e9b559a Wed Nov 25 22:26:20 2026 -0700 Merge pull request #1302 from shreeve/emit-twins rc 0
+lex=373.103 resolve=179.982 typecheck=358.307 lower=255.201 ownership=221.879 proofs=152.558 inlining=107.611 other=70.349 total=1718.990 
+lex=372.917 resolve=177.027 typecheck=354.684 lower=253.640 ownership=221.138 proofs=152.153 inlining=107.184 other=57.479 total=1696.223 
+lex=373.027 resolve=177.856 typecheck=354.287 lower=254.138 ownership=221.220 proofs=151.817 inlining=107.319 other=57.887 total=1697.551 
+== 4f122df56 Wed Nov 25 23:31:05 2026 -0700 lower: lowering makes its own rejections rc 0
+lex=373.183 resolve=179.990 typecheck=358.323 lower=254.631 ownership=221.694 proofs=151.967 inlining=107.545 other=69.801 total=1717.134 
+lex=372.502 resolve=176.198 typecheck=355.124 lower=253.562 ownership=221.284 proofs=152.304 inlining=107.381 other=57.943 total=1696.298 
+lex=372.332 resolve=177.380 typecheck=354.994 lower=254.058 ownership=221.347 proofs=152.591 inlining=108.287 other=56.920 total=1697.908 
+== 8d7b221b8 Wed Nov 25 21:39:05 2026 -0700 Merge pull request #1301 from shreeve/emit-config rc 0
+lex=372.551 resolve=175.827 typecheck=429.439 lower=176.046 ownership=221.503 proofs=151.703 inlining=114.893 other=67.622 total=1709.584 
+lex=372.251 resolve=173.921 typecheck=425.078 lower=175.801 ownership=220.604 proofs=151.465 inlining=114.862 other=55.445 total=1689.427 
+lex=372.240 resolve=173.947 typecheck=424.968 lower=175.979 ownership=220.669 proofs=151.518 inlining=114.852 other=55.324 total=1689.497 
+== 3dfe2c64f Wed Nov 25 21:56:00 2026 -0700 Merge pull request #1303 from shreeve/emit-repr rc 0
+lex=372.639 resolve=175.930 typecheck=429.440 lower=176.122 ownership=221.449 proofs=151.602 inlining=115.045 other=67.705 total=1709.933 
+lex=372.216 resolve=174.076 typecheck=425.032 lower=176.078 ownership=220.724 proofs=151.571 inlining=114.852 other=55.516 total=1690.066 
+lex=372.385 resolve=173.820 typecheck=424.924 lower=176.006 ownership=220.659 proofs=151.463 inlining=114.974 other=55.455 total=1689.685 
+== 48069cba2 Wed Nov 25 21:56:15 2026 -0700 Merge pull request #1306 from shreeve/lir-inline rc 0
+lex=372.650 resolve=177.095 typecheck=357.438 lower=255.131 ownership=221.844 proofs=152.015 inlining=107.570 other=67.243 total=1710.987 
+lex=372.175 resolve=174.178 typecheck=353.249 lower=252.997 ownership=221.016 proofs=151.961 inlining=107.793 other=56.657 total=1690.026 
+lex=372.111 resolve=174.586 typecheck=353.363 lower=253.565 ownership=220.942 proofs=151.809 inlining=107.419 other=56.274 total=1690.069 
+== f372086a5 Wed Nov 25 22:17:08 2026 -0700 Merge pull request #1312 from shreeve/rip-new rc 0
+lex=372.281 resolve=174.371 typecheck=353.101 lower=254.407 ownership=221.135 proofs=152.559 inlining=107.518 other=57.161 total=1692.532 
+lex=372.316 resolve=174.589 typecheck=353.413 lower=254.518 ownership=220.825 proofs=151.829 inlining=107.598 other=57.042 total=1692.129 
+lex=372.006 resolve=174.522 typecheck=353.385 lower=254.574 ownership=220.922 proofs=152.517 inlining=107.057 other=57.417 total=1692.399 

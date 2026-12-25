@@ -1,0 +1,49 @@
+The twelve runs of `bench/check/guard.py --wait 15`, in order; ms of each pass, the best of 7. The first and last are inside the gate `guards`.
+
+run        load  instructions lex_and_parse       resolve     typecheck         lower     ownership        proofs      inlining         other         total
+gate-1      3.0    1738137783        14.522         9.957        14.371        13.240         8.734         8.252         6.074         3.785        79.229
+check-01    3.0    1737611970        14.677         9.983        14.540        13.261         8.819         8.235         6.164         3.850        79.904
+check-02    2.5    1737625711        14.713        10.121        14.508        13.492         8.789         8.299         6.178         3.857        80.626
+check-03    2.6    1737506361        14.581        10.102        14.453        13.161         8.747         8.247         6.343         3.848        79.950
+check-04    2.8    1737638439        14.537         9.989        14.482        13.402         8.847         8.228         6.201         3.833        80.333
+check-05    4.1    1737395422        14.675        10.273        14.679        13.375         8.726         8.490         6.028         3.904        80.756
+check-06    3.5    1737260983        14.603        10.017        14.328        13.102         8.730         8.160         6.355         3.748        79.709
+check-07    3.4    1737485584        14.403        10.098        14.309        13.310         8.803         8.275         6.058         3.836        79.398
+check-08    3.2    1737439613        14.579         9.985        14.338        13.052         8.657         8.058         6.067         3.780        78.702
+check-09    2.9    1737403612        14.565         9.933        14.276        13.089         8.701         8.310         6.066         3.766        78.983
+check-10    2.8    1737330121        14.410         9.895        14.607        13.293         8.712         8.186         6.081         3.904        80.076
+gate-2      3.1    1738295042        14.118         9.783        13.949        12.882         8.547         8.062         5.986         3.824        77.569
+lowest             1737260983        14.118         9.783        13.949        12.882         8.547         8.058         5.986         3.748        77.569
+median             1737495972        14.572         9.987        14.412        13.250         8.732         8.241         6.078         3.835        79.806
+highest            1738295042        14.713        10.273        14.679        13.492         8.847         8.490         6.355         3.904        80.756
+old guard.txt      1780353622        14.557        12.212        20.019        10.945        11.297         6.962         6.537         3.138        81.228
+
+Red against the old guard.txt:
+  gate-1    lower, other
+  check-01  lower, other
+  check-02  lower, other
+  check-03  lower, other
+  check-04  lower, other
+  check-05  lower, proofs, other
+  check-06  nothing
+  check-07  lower, other
+  check-08  other
+  check-09  other
+  check-10  lower, other
+  gate-2    other
+
+What ran beside, over half a CPU, and where a run waited:
+  gate-1    processes over 50% of a CPU beside the passes: before: fseventsd at 100.0% of a CPU; after: fseventsd at 100.6% of a CPU
+  check-01  passes: waiting, 15 min left: busy processes take 179% of a CPU, more than 150%
+  check-01  processes over 50% of a CPU beside the passes: before: fseventsd at 100.0% of a CPU; after: fseventsd at 100.3% of a CPU
+  check-02  processes over 50% of a CPU beside the passes: before: fseventsd at 101.8% of a CPU; after: fseventsd at 99.1% of a CPU
+  check-03  processes over 50% of a CPU beside the passes: before: fseventsd at 100.6% of a CPU; after: fseventsd at 100.0% of a CPU
+  check-04  processes over 50% of a CPU beside the passes: before: fseventsd at 100.1% of a CPU; after: fseventsd at 99.0% of a CPU
+  check-05  passes: waiting, 15 min left: busy processes take 178% of a CPU, more than 150%
+  check-05  processes over 50% of a CPU beside the passes: before: fseventsd at 99.4% of a CPU; after: fseventsd at 99.1% of a CPU
+  check-06  processes over 50% of a CPU beside the passes: before: fseventsd at 100.7% of a CPU; after: fseventsd at 100.0% of a CPU
+  check-07  processes over 50% of a CPU beside the passes: before: fseventsd at 100.4% of a CPU; after: fseventsd at 99.7% of a CPU
+  check-08  processes over 50% of a CPU beside the passes: before: fseventsd at 99.0% of a CPU; after: fseventsd at 100.8% of a CPU
+  check-09  processes over 50% of a CPU beside the passes: before: fseventsd at 100.6% of a CPU; after: fseventsd at 102.2% of a CPU
+  check-10  processes over 50% of a CPU beside the passes: before: fseventsd at 99.2% of a CPU; after: fseventsd at 99.8% of a CPU
+  gate-2    processes over 50% of a CPU beside the passes: before: fseventsd at 100.1% of a CPU; after: fseventsd at 98.9% of a CPU

@@ -1,12 +1,16 @@
-# rig check of bench/check/gen.py's workload, ReleaseSafe; bench/check/guard.py --update writes it
-# instructions: fewest of 7; ms.PASS: best of 7 of `rig check --time`, on the Mac
-instructions 1780353622
-ms.lex_and_parse 14.557
-ms.resolve 12.212
-ms.typecheck 20.019
-ms.lower 10.945
-ms.ownership 11.297
-ms.proofs 6.962
-ms.inlining 6.537
-ms.other 3.138
-ms.total 81.228
+# rig check of bench/check/gen.py's workload, ReleaseSafe, with the compiler at 46654e590 (just before 0.7.12)
+# each value: the median of 12 runs of bench/check/guard.py --wait 15 on 2026-12-24, on dude (Apple M5 Pro, macOS 27.3, Zig 0.17.0)
+# a run takes for the instructions the fewest of 7, and for ms.PASS the best of 7 of `rig check --time`
+# the owner approved it on 2026-12-25; the limits are unchanged, and it closes no regression: `rig check` is 4.8% slower than 0.4.0 (docs/ROADMAP.md)
+# the runs, the baseline before this one, and 0.4.0's numbers: docs/history/records/2026-12/check-guard-dude/README.md
+# guard.py --update writes one run and another head: for a baseline like this one, take the medians of 12 runs by hand
+instructions 1737495972
+ms.lex_and_parse 14.572
+ms.resolve 9.987
+ms.typecheck 14.412
+ms.lower 13.250
+ms.ownership 8.732
+ms.proofs 8.241
+ms.inlining 6.078
+ms.other 3.835
+ms.total 79.806
