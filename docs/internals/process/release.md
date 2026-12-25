@@ -282,9 +282,13 @@ checks; use the steps on this page instead.
   rejects a form the last release accepted, send Trig one line naming
   what breaks and the migration script, and wait for its answer.
 - **The pin.** After the tag, a Trig PR changes only `tools/rig-pin`
-  to the release commit (the commit the tag names), with Trig's full
+  to the release commit, the one that the gates ran on (the tag names
+  the merge, whose second parent it is, with the same tree), with Trig's full
   gate ([gates.md](gates.md)) and a confirming timing of the old pin
   against the new one (two builds a side). Trig merges it on pass.
+  **No script merges the pin before the timing has passed:** opening the
+  PR is a step of its own, and it ends there. The bar stands in writing
+  before the run, and the numbers go on the PR before the merge.
   Trig's builds print the Rig commit they use.
 - pup's default Rig moves to the release (`/zfs/trig-pup/rig-<sha>`).
 
