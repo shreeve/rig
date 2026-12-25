@@ -26,11 +26,19 @@ the `rig` to check with).
 
 ### Added
 
-- **`errdefer <u` gives `u` up where an error leaves the function.** Alone on its line, straight after `u` is declared, it names the drop that comes there anyway. It runs nothing, adds nothing to the program, and changes no order. It answers for a `!`, and for a `return` whose value is surely an error; a `return` that may succeed asks for `<u` or `>u!` as before. It covers the parameters of a function too, as its first lines, and the names a loop, an `as`, or a match arm binds, as the first line of their block. An `errdefer` with any other body that moves or drops a name of the function is refused as before, and the message offers this line.
+- **`errdefer <u` gives `u` up where an error leaves the function.** Alone on its line, straight after `u` is declared, it names the drop that comes there anyway. It runs nothing, adds nothing to the program, and changes no order. It answers for a `!`, and for a `return` whose every value is surely an error; a `return` that may succeed asks for `<u` or `>u!` as before. It covers the parameters of a function too, as its first lines, and the names a loop, an `as`, or a match arm binds, as the first line of their block. An `errdefer` with any other body that moves or drops a name of the function is refused as before, and the message offers this line.
 
 ### Fixed
 
 - A `defer` or `errdefer` refused for moving a name is one error. Where the name was moved by the end of the scope too, a second one said that it "was moved" there.
+- A type such as `List[Task[Int!]]` or `Tasks[Int!]` in a body is no way out of the function. Its `!` was counted as one, so where an `errdefer` reads a value, a change of that value after the last real `!` could be refused.
+
+### Documented
+
+Nothing changes in what a program does; the SPEC says now what it left out.
+
+- **A List or an array that is dropped drops its elements last first,** and so does `!l.clear()`.
+- **Which of several waiting tasks gets a channel's next value is not said:** it may be any of them.
 
 ## v0.7.12 (2026-12-25)
 

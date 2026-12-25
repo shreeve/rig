@@ -320,7 +320,10 @@ asks by a bound of its own is told where the method is called, no more where its
 ## From 0.7.12 to 0.7.13
 
 Run `rig check`: every form in the table is an error there, and the error names the line to write and where. Each fix is by hand.
-The new line runs nothing and changes no order, so a program does what it did.
+The new line runs nothing and changes no order, so a program does what it did. The [SPEC](../SPEC.md#defer-and-errdefer) says where the line may stand.
+
+How many programs need it: none of the 372 files of Trig that 0.7.12 accepts, three lines in loco, and 145 of our 154,171 older test programs. A program with the line
+needs 0.7.13: 0.7.12 refuses it.
 
 An error passed on with `!` leaves the function, and drops each task that is still held there. Where that task can fail, its own
 error is lost, and up to 0.7.12 there was no message. Now the program says so: `errdefer <y`, alone on its line, straight after
@@ -332,6 +335,8 @@ error is lost, and up to 0.7.12 there was no message. Now the program says so: `
 | several tasks held at one `!` | a line for each, straight after it is declared | `` `a` and `b` can fail, and an error passed on by this `!` drops them, so their own errors would be lost: write an `errdefer` for each, straight after it is declared`` |
 | `ts = Tasks[Int!]()`, filled, then a `!` | `errdefer <ts` on the line after `ts` is declared | ``the tasks of `ts` can fail, and an error passed on by this `!` drops them, so their own errors would be lost: ...`` |
 | a parameter `t: Task[Int!]`, or a name that a `for`, an `as`, or a match arm binds, then a `!` | the line first in the body or the block | the same, with ``as the first line of the function`` or ``of the block`` |
+| a match arm on one line, `.one(t) => f(1)! + >t!` | the arm as a block, with `errdefer <t` first in it. A closure on one line and a ternary with `as u` become blocks too | the same, with ``write what `t`, on line 14, heads as a block, and `errdefer <t` first in it`` |
+| a guard that can fail, `.one(t) if g()! > 0` | `k = g()!` before the `match`, then `.one(t) if k > 0`; the same for a `!` in the condition of an `as t` | the same, with ``bind what may fail to a name before that, or ask for it inside the block, after the line`` |
 | `pair(f(1)&, g()!)`, `pair(<t, g()!)` | `k = g()!`, then `pair(f(1)&, k)`: such a task has no name to give up | ``the task `f(1)&` can fail, and it is made before `g()!` leaves, which drops it without waiting for it, so its error would be lost: bind `g()!` to a name first`` |
 | `keep(f(1)&)`, where `fun keep[T](x: T) -> Int!` has a `!` while it holds `x` | `errdefer <x` first in `keep`'s body; or wait before the call, and pass what it gives | `` `keep[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: an error passed on by this `!` drops `x` without waiting for it, ...`` |
 
