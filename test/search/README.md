@@ -33,8 +33,8 @@ Known, and safe, since they refuse too much:
 - 0.7.14 refuses 168 programs of `gensame2.py` that want `accept`, 164 of them an element stored by `xs[0] = <x` in a generic body
   ("copies a `T`").
 - Of `genkloop.py`'s programs, 0.7.14 refuses three that want `accept` (`CONTROL REFUSED`, all `two_pick_ls`). The reference refuses 320 that
-  the compiler accepts: in a walk of a counted List, `for q in h` or `?h`, it takes `w = ?q` for a view of the name `q`, where SPEC has it view
-  the element. It is undecided on 96 more. These 416 are the `ACCEPTED ALONE`.
+  the compiler accepts: in a walk of a List behind a shared handle, `for q in h` or `?h`, it takes `w = ?q` for a view of the name `q`, where SPEC
+  has it view the element ([ROADMAP](../../docs/ROADMAP.md)). It is undecided on 96 more. These 416 are the `ACCEPTED ALONE`.
 
 ## What a faulty one shows
 

@@ -263,6 +263,9 @@ sub main()
   release page). After `w = (m.get(0) ?? return).r`, it refuses a change of `m` while `w` is still to be read, though
   `w` views what `r` viewed and not the Map. The compiler accepts it, and is right. A mend is written and
   not taken in, since it lets the checker accept more ([HANDOFF](../HANDOFF.md#what-waits)). Not scheduled.
+- **The reference checker refuses a view of an element kept from a walk through a shared handle** (older than 0.7.14,
+  found 2026-12-25). After `for q in ?h` with `w = ?q`, where `h` is a `*List[T]`, `*[N]T`, or `*Frozen[List[T]]` and
+  `T` copies, it takes `w` for a view of `q`. The compiler accepts it, and is right. Not scheduled.
 - **SPEC forbids a swap of values that hold a view, and `rig` accepts some** (found 2026-12-25). `rig` refuses it
   where the written type holds a `?T`, a `!T`, or a slice. It accepts an object with a `?String`, as an example in
   SPEC does, and most swaps in a generic body, whatever the `T`. We tested it, and found nothing unsafe
