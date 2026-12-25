@@ -367,6 +367,15 @@ sub main()
 A task held inside another value (a List, a Map, an array, an optional, a field, or an enum's payload) drops with that value, unasked,
 as before.
 
+**A task that gives a write view** has a rule of its own now, in the [SPEC](../SPEC.md#tasks-that-give-a-write-view): it is waited for or dropped where it is bound, and inside a closure
+that takes it, there. Only our own test programs moved such a task on: [[OPEN: counts on the combined head: Trig, loco, older programs]].
+
+| 0.7.12 | 0.7.13 | The error says |
+|---|---|---|
+| `f = \|<t\| ...`, a closure that is not known to be called once | `w = >t` first, then `f = \|!w\| ...` | `` `t` is a task that gives a write view, and only a closure called once, as `time.within` calls its own, may take it: wait for it first, `w = >t`, and capture `!w` `` |
+| `u = <t`, or `[<t]`, inside a closure called once that took `t` | `w = >t` there | `` `t` is a task that gives a write view, so it stays where it is bound: wait for it there, `w = >t`, throw it away, `<t`, or give it to `task.all` `` |
+| `[o.same(<v)&]` in a generic body, where an associated type, `S.Item`, makes the task's value a write view | `t = o.same(<v)&`, then `w = >t` | `` `go[One]` breaks a rule in the generic body, where `S.Item = !Int` is a write view, or holds one: `o.same(<v)&` is a task that gives a write view, so it stays where it is bound: `t = o.same(<v)&`, then `w = >t` `` |
+
 ## `x =! e` is `x = e`
 
 0.6's fixed binding is gone; a binding has one spelling, `x = e`, and a

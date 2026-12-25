@@ -41,7 +41,8 @@ previous agents' private notes: what was decided is in this repository.
   task that can fail, held by a name, only where `errdefer <u` says so; the reference
   checker's differences from the compiler, each with its line, down from 226 to
   138; ready arms of a `task.select` take turns, and the first task to
-  end wins a race of tasks; [[OPEN: a task whose result is a write view]].
+  end wins a race of tasks; a task that gives a write view has a rule of its own, and
+  `task.all` takes one.
 - **0.7.12 holds** ([CHANGELOG](CHANGELOG.md)): three memory-safety holes closed: a task that
   writes through a `(!X)?` or an associated type
   ([advisory](docs/advisories/2026-12-25-task-that-writes.md)), an associated type

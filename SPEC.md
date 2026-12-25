@@ -16679,7 +16679,9 @@ dropped there by a statement `<t`, which ends it as the end of its scope
 does; it is not moved, held in a list, or returned. A closure that is
 called once and takes it, `|<t|`, may move it, pass it on, or hold it in
 a list of its own, but neither gives it back nor stores it outside
-itself. A `!x` that leaves `x` only read-only, a write view of a cell
+itself; a task that gives a write view it does not move either
+([below](#tasks-that-give-a-write-view)). A `!x` that leaves `x` only
+read-only, a write view of a cell
 ([Write views of a cell](#write-views-of-a-cell)), counts for its task
 as a read view: `(!h).bump()&` of a `*Hits` that holds a Cell. A task
 whose views leave their places only read-only goes
@@ -16933,6 +16935,71 @@ started with a signal ignored (`nohup`) keeps ignoring it. `rig run`
 waits for its program to end: one that catches the cancel and runs on
 keeps it waiting, until the program ends or a second interrupt ends it.
 
+### Tasks that give a write view
+
+A task may give a write view, `w = >t`, also a `(!X)?` or a `(!X)!`: the
+task does not store it. `w` keeps every view that the task was given,
+also where the function's `from` names fewer: of `t = pick(!xs, !log)&`,
+`log` is free again only after `w`'s last use. Where the wait fails there
+is no view, so what the task was given is free again in the handler of
+its `catch`.
+
+Such a task is waited for or dropped where it is bound, or given to a
+call that waits for it: `task.all` ([Sets of tasks](#sets-of-tasks)), or
+a closure called once ([Closures called once](#closures-called-once))
+that takes it, `|<t|`. The closure waits for it, drops it, or gives it to
+`task.all`, and does not move it on. A closure that is not known to be
+called once can't take it. The type, `Task[!X]`, is never written, and
+stands for no type parameter. A generic body's `Task[S.Item]` is held to
+the same wherever `S.Item` is a write view.
+
+```rig
+error Bad
+  low
+
+fun pick(xs: !List[Int], log: !List[Int]) -> !Int from xs
+  !log.push(xs.len)
+  !xs[0]
+
+fun above(x: !Int, low: Int) -> (!Int)!
+  return Bad.low if x < low
+  x
+
+sub main()
+  xs = List([1, 2])
+  log: List[Int] = List()
+  t = pick(!xs, !log)&
+  w = >t
+  w += 10
+  print(xs, log)
+  n = 3
+  u = above(!n, 5)&
+  v = >u catch |e|
+    print(e, n)
+    return
+  v += 1
+```
+
+```output
+[11, 2] [2]
+Bad.low 3
+```
+
+```rig reject
+fun pick(xs: !List[Int]) -> !Int
+  !xs[0]
+
+sub main()
+  xs = List([1, 2])
+  t = pick(!xs)&
+  f = |<t| 1
+  print(f())
+```
+
+```error
+`t` is a task that gives a write view, and only a closure called once, as `time.within` calls its own, may take it: wait for it first, `w = >t`, and capture `!w`
+```
+
 ### Sets of tasks
 
 `Tasks[T]` holds tasks of one type. `!ts.add(f(x)&)` moves a task in,
@@ -17013,7 +17080,59 @@ A task that cannot fail meets that cancel as any task does: each of
 its waits that can fail fails with `task.Error.canceled`, which it catches
 as its code says, and it runs on to its end. Only a cancel it is
 handed by name, `<t.cancel()`, is rejected for it. The views its
-tasks keep end where it returns.
+tasks keep end where it returns, but for those its values keep. When it
+fails, every task has ended before it returns, so what they were given
+is free again.
+
+One of its tasks may give a write view
+([Tasks that give a write view](#tasks-that-give-a-write-view)),
+`w, n = task.all(pick(!xs)&, count(?ys)&)`, made in the call or given by
+its name, `<t`. `w` keeps every view that the tasks of the call were
+given: `ys` is read-only until `w`'s last use. A call takes one such task
+at most. Beside it, a task whose value could view what the write view
+writes is rejected: a `?String` beside a `!List[Int]` is taken, beside a
+`!List[String]` it is not. A task that is given a write view and gives
+none is waited for by its name, `>t`.
+
+```rig
+use std.task
+
+fun pick(xs: !List[Int]) -> !Int
+  !xs[0]
+
+fun count(ys: ?List[Int]) -> Int
+  ys.len
+
+sub main()
+  xs = List([1, 2])
+  ys = List([3, 4, 5])
+  w, n = task.all(pick(!xs)&, count(?ys)&)
+  w += n
+  !ys.push(6)
+  print(xs, ys)
+```
+
+```output
+[4, 2] [3, 4, 5, 6]
+```
+
+```rig reject
+use std.task
+
+fun pick(xs: !List[Int]) -> !Int
+  !xs[0]
+
+sub main()
+  a = List([1])
+  b = List([2])
+  v, w = task.all(pick(!a)&, pick(!b)&)
+  v += w
+  print(a, b)
+```
+
+```error
+`task.all` gives one write view at most, and `pick(!a)&` and `pick(!b)&` each give one: wait for one of them on its own, `t = f(!x)&`, then `w = >t`
+```
 
 ```rig
 use std.task

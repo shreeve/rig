@@ -126,8 +126,10 @@ change, so that a program migrates once for each:
   List drops its elements, and that a channel doesn't promise which waiting task gets a
   value). The 138 functions on which the reference checker and the compiler still differ,
   and nine right programs that the reference doesn't accept, stay listed one by one in
-  [test/oracle](../test/oracle/), and stay open. A task whose result is a write view gets a rule of its own: the SPEC
-  forbids `Task[!T]`, and the compiler takes one where the type is worked out.
+  [test/oracle](../test/oracle/), and stay open. A task that gives a write view has
+  [a rule of its own](../SPEC.md#tasks-that-give-a-write-view), and `task.all` takes one.
+  That `task.all` also takes tasks that write and give no write view only accepts more
+  programs, and can come at any time after 1.0.
 - **0.8, std only.** Purely additive language items wait until
   after 1.0. std's remaining names and shapes, driven by programs
   that AI models and the ports write; Unicode 18, and zero-width
