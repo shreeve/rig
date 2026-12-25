@@ -136,9 +136,12 @@ task, the program panics, as it does when memory runs out.
 - A task whose value is thrown away. `log(e)&` as a statement would be
   canceled at the end of that statement: bind it, add it to a set, or
   call without `&`.
-- A fallible task that the normal path drops without waiting, since its
-  error would vanish. On an error path, a `return`, or a `break`, the
-  drop is implicit; that is where cancellation is wanted.
+- A fallible task that a name holds and some path drops without waiting,
+  since its error would vanish: a path that ends the scope, leaves it by
+  `return`, `break`, `continue`, or `x?`, or writes over the task (0.7.12).
+  Where an error passes on with `!` the drop is implicit, until 0.7.13; so
+  it is where a List, a Map, an optional, a field, or an enum's payload
+  that holds the task ends.
 - A deadline or a `wait_first` over tasks that cannot fail, since they
   cannot be stopped.
 

@@ -113,9 +113,13 @@ sub main()
 ```
 
 A task that can fail carries its error back. One the program forgets
-would lose that error, so the compiler asks for the wait, on every path
-that ends the scope or leaves it by `return`, `break`, `continue`, or
-`x?` (`<t` throws a task away on purpose):
+would lose that error. So where a name holds the task, the compiler asks
+for the wait on every path that ends the scope, leaves it by `return`,
+`break`, `continue`, or `x?`, or writes over the task (`<t` throws a
+task away on purpose). Two things still drop a task unasked, and its
+error with it: an error passed on with `!`, until 0.7.13, and the end of
+a List, a Map, an optional, a field, or an enum's payload that holds it.
+Here `main` forgets `t`:
 
 ```rig reject
 error Parity

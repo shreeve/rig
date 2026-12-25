@@ -201,8 +201,10 @@ after the one it comes in with. The gate tells of a new one, with its fingerprin
   ```
 
 - **After a loss** there is no old key to sign with. The row is red in the release that
-  brings the new key, and the owner accepts that one row in their own words, with the
-  fingerprint. So nobody brings a key in quietly.
+  brings the new key. The owner accepts that one row personally: they read the new key's
+  fingerprint and confirm it in their own words, which name the fingerprint. No session
+  relays that confirmation, and a general yes to the release does not cover it. So nobody
+  brings a key in quietly.
 
 What the gate can't see is a change of the gate itself: whoever reviews a release reads
 the diff of `tools/release/` since the last one.

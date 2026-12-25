@@ -247,7 +247,7 @@ second table give no error. Each fix is by hand.
 | `(!c).compare_swap(a, b)` on a `Cell[T]` in a generic body, called at a `U8` or an optional | `[T: Copy + Eq + Owned]`, and `if c.get() == a` then `(!c).set(b)`. Such a Cell stays on one thread, so nothing comes between the two unless the code between them waits | `` `put[U8]` cannot use `T = U8`: the generic body calls `compare_swap` on a `Cell[T]`, which compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum): change the Cell with `set` or `swap` `` |
 | `(!c).compare_swap(a, b)` on a `Cell[T?]` in a generic body, whatever `T` is, called or not | the same: `if c.get() == a` then `(!c).set(b)` | `` `compare_swap` compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum); this is a `Cell[T?]`: change it with `set` or `swap` `` |
 | `(!c).add(n)` or `(!c).sub(n)` on a `Cell[T]` in a generic body, called at a `U8` or a `Float` | `(!c).set(c.get() + n)`, in code that names the type. **Not for a `Cell[Float]` that tasks share**, where that loses changes: `old = c.get()`, then `while not (!c).compare_swap(old, old + n)` with `old = c.get()` as its body | `` `more[Float]` cannot use `T = Float`: the generic body calls `add` on a `Cell[T]`, which counts, so it is a `Cell[Int]`'s: change the Cell with `set`, `swap`, or `compare_swap` `` |
-| `eat(save(3)&)`, where `sub eat[T](x: T)` lets `x` go out of scope on every path and `save` can fail. Where only some paths do, 0.7.11 accepts it and the error is lost there; [0.7.12 refuses it](#a-task-that-can-fail-is-settled-on-every-path-0712) | wait first and pass what it gives, `t = save(3)&` then `eat(>t catch -1)`; or throw it away in the body, `<x`, which drops it at once (`_ = <x` means the same) | `` `eat[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped where its scope ends without being waited for, so its error would be lost: ... `` |
+| `eat(save(3)&)`, where `sub eat[T](x: T)` lets `x` go out of scope on every path and `save` can fail. Where only some paths do, 0.7.11 accepts it and the error is lost there; [0.7.12 refuses it](#a-task-that-can-fail-held-by-a-name-is-settled-on-every-path-0712) | wait first and pass what it gives, `t = save(3)&` then `eat(>t catch -1)`; or throw it away in the body, `<x`, which drops it at once (`_ = <x` means the same) | `` `eat[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped where its scope ends without being waited for, so its error would be lost: ... `` |
 | the same in the `eq`, `order`, `hash_into`, or `print` of a generic type that names `Eq`, `Ord`, `Hash`, or `Print` on its header: `while !z.pop() as y` with `_ = ?y` as its body, in the `eq` of `obj Kk[T]: Eq`. The error stands where the type is made, `Kk[Task[Int!]](...)`, also where nothing compares two of them: Rig calls these four by itself, with no call written. Every other method is judged where it is called, and `next` where something iterates | `<y` in the method, which drops the task at once | `` `Kk[Task[Int!]].eq` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped where its scope ends without being waited for, so its error would be lost. Rig calls `eq` by itself, so it is checked where the type is made, used or not: throw it away with `<y` where that scope ends, or wait for the task first, and make the type of what it gives `` |
 
 ### What means something else, with no error
@@ -268,8 +268,9 @@ the one change that gives no error. Each fix is by hand.
 
 All of these are about one thing: a task that can fail, a `Task[T!]` or a `Tasks[T!]`, that is dropped without a wait.
 0.7.11 accepted them, and the error was lost with no message.
-[A task that can fail is settled on every path](#a-task-that-can-fail-is-settled-on-every-path-0712)
-has a program for each.
+[A task that can fail, held by a name, is settled on every path](#a-task-that-can-fail-held-by-a-name-is-settled-on-every-path-0712)
+has a program for each, and names the two things that still drop such a task with no message: an error
+passed on with `!`, and the end of a List, a Map, an optional, a field, or an enum's payload that holds it.
 
 | 0.7.11 | 0.7.12 | The error says |
 |---|---|---|
@@ -1221,10 +1222,16 @@ sub main()
 `P` takes `Named`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `P`, and name `Eq` on its header
 ```
 
-## A task that can fail is settled on every path (0.7.12)
+## A task that can fail, held by a name, is settled on every path (0.7.12)
 
-A task that can fail holds an error until someone waits for it. So the program says, on every path, what becomes of it.
-There are four ways:
+A task that can fail holds an error until someone waits for it. So where a name holds such a task itself, or a set of them,
+the program says what becomes of it on every path that ends the scope, leaves it by `return`, `break`, `continue`, or `x?`,
+or writes over it. Two things still drop such a task with no message, and its error is lost:
+
+- an error passed on with `!`: `x = other(a)!` while `y` is held. 0.7.13 will ask there too;
+- the end of what holds it, where that is a List, a Map, an optional, a field, or an enum's payload. Empty a List first: `for t in <l`, with `>t!` or `<t` in the body.
+
+There are four ways to say it:
 
 - wait for it: `>y!` passes the error on, and `>y catch -1` handles it;
 - hand it on: `<y` to a call, a List, or a field, or `return y`;

@@ -437,7 +437,10 @@ structure", on [CORE](CORE.md#2-the-core-in-ten-sentences)'s sentence 6.
 **What the compiler rejects:** a write to a value a live task views
 ("cannot change `xs` while a read view of it is still in use"); a task thrown
 away as it starts ("this task is dropped as soon as it starts"); a
-fallible task the normal path drops unwaited, whose error would vanish;
+fallible task, or a set of them, that a name holds and some path drops
+unwaited, since its error would vanish (an error passed on with `!` still
+drops it, until 0.7.13, and so does the end of a List, a Map, an
+optional, a field, or an enum's payload that holds it);
 a cancel or a deadline over a task that cannot fail; a task holding a write
 view moved, returned, or put in a set; an API object without `Sends`,
 `^{Job}`, given to a task; and a closure given to `par.map`, `par.each`,
