@@ -232,7 +232,9 @@ sub main()
   0.4.0's compiler, beside the new one and by turns: its milliseconds of that day are no mark, since the
   same machine was 7.6% faster after a restart. [The record](history/records/2026-12/check-guard-dude/README.md)
   has every number and how to measure again. The guard's new baseline, of 2026-12-24, does not
-  close this: it only holds what is there now. The search has started. Goes to: not decided, and no
+  close this: it only holds what is there now, and loosely. It was taken while another process used a
+  whole CPU, and is about 8% above what a quiet dude takes; there the baseline before it is green too,
+  12 runs of 12. The restart also moved the instructions of one compiler file by 0.74%, cause not known. The search has started. Goes to: not decided, and no
   version is promised. It leaves this list only when `rig check`, by turns, takes no more time and no
   more instructions than 0.4.0's, or by the owner's word.
 - **The signatures of `Map.add_made` and `HashMap.add_made`** (0.7.10's notes, for

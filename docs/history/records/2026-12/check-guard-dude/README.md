@@ -71,9 +71,10 @@ and [runs-2.txt](runs-2.txt).
 
 What follows from it:
 
-- **The baseline is loose on a quiet dude.** There a run's total may be 30% slower than the second set's before the guard
+- **The baseline is about 8% loose on a quiet dude.** It was taken while `fseventsd` used a whole CPU, and its total
+  is 8.2% above the second set's. So there a run's total may be 30% slower than that set's before the guard
   is red, and a single pass 26% to 37%, not 20%.
-- **The instructions of one file moved by 0.7%** over the restart, though within a set they agree to
+- **The instructions of one file moved by 0.74%** over the restart, though within a set they agree to
   0.1%. Why is not known. The gate `guards` measures a release build, in a folder of its own: 0.7.11's
   last two counted 1,752.02 and 1,758.21 million there, 0.8% and 1.2% over the baseline, where by turns on
   the same day 0.7.11 was 0.2% over 46654e590 ([turns.txt](turns.txt)). The folder may be a part of that,
@@ -137,7 +138,9 @@ The commits: 6e6d0d8e5 (2026-11-25), e57e544e5 (0.4.0), 4176621ea (0.5.0), 2a642
 
 ## The old baseline, and why it was red
 
-It was the compiler and the machine's state together. Before the restart 11 of 12 runs were red against it; after it
+**The first explanation was wrong.** The request to the owner for a new baseline said that the compiler alone
+made the old one red. On the quiet dude the old baseline is green, 12 of 12. It was the compiler and the
+machine's state together. Before the restart 11 of 12 runs were red against it; after it
 none of 12 is, with the same compiler file. After it `lower` is still 11.0% over its old row, `other` 7.5%, and
 `proofs` 6.1%, all under the limit of 20%. The change of the machine from an M5 to an M5 Pro is not it: before the restart,
 af91cc1a0, built again and timed on dude, came within 3% of its own rows in every pass, and 6e6d0d8e5 was
