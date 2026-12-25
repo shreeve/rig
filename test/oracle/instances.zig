@@ -22,6 +22,7 @@ const core = @import("core.zig");
 const lower = @import("lower.zig");
 const kinds = @import("kinds.zig");
 const main = @import("main.zig");
+const flow = @import("flow.zig");
 
 const modules = lib.modules;
 const sema = lib.sema;
@@ -59,6 +60,9 @@ const Reach = struct {
     /// Which of the body's calls it is, in the order of the text; null for
     /// what no call reaches.
     call: ?u32 = null,
+    /// Reached by the type alone: a method of it that nothing calls here
+    /// and that Rig doesn't call by itself, so no error is lost in it (T3).
+    uncalled: bool = false,
 };
 
 const Copy = struct {
@@ -81,6 +85,9 @@ const Copy = struct {
     /// more than the instance needs.
     known: bool = false,
     verdict: Verdict = .{ .unknown = "not decided" },
+    /// The verdict without T3, where that rule is what refuses it: what
+    /// holds of the instance where nothing calls it.
+    uncalled: ?Verdict = null,
 };
 
 /// What `check` found of one function of the program.
@@ -539,7 +546,11 @@ const Program = struct {
                             // body until a call gives them.
                             if (!f.is_drop_method and ir.get(d.decl, .tparams) != .nil) continue;
                             var none: Subst = .{ .a = w.p.a };
+                            const first = w.out.items.len;
                             try w.reach(pos, d, &none, ty, null);
+                            if (!f.is_drop_method and !w.calledByRig(d, f.name)) for (w.out.items[first..]) |*r| {
+                                r.uncalled = true;
+                            };
                         }
                         if (!f.is_method) try w.typeSeen(try sema.substituteType(w.ctx, f.ty, s), pos);
                         for (f.payload orelse &.{}) |x| try w.typeSeen(try sema.substituteType(w.ctx, x.ty, s), pos);
@@ -547,6 +558,19 @@ const Program = struct {
                 },
                 else => {},
             }
+        }
+
+        /// Whether Rig calls method `name` of `d`'s type by itself: `eq`,
+        /// `order`, `hash_into`, or `print` of a type whose header names
+        /// the API that has it.
+        fn calledByRig(w: *Walk, d: Body, name: []const u8) bool {
+            const api = for ([_][2][]const u8{ .{ "eq", "Eq" }, .{ "order", "Ord" }, .{ "hash_into", "Hash" }, .{ "print", "Print" } }) |x| {
+                if (std.mem.eql(u8, x[0], name)) break x[1];
+            } else return false;
+            const apis = ir.get(d.owner, .apis);
+            if (apis != .list) return false;
+            for (apis.items()) |x| if (x == .src and std.mem.eql(u8, lower.leafText(x, w.p.m.source), api)) return true;
+            return false;
         }
 
         /// A built-in generic, or a type of the prelude, whose methods the
@@ -712,7 +736,7 @@ const Blame = struct { decl_pos: u32, finding: core.Finding };
 fn answerOf(p: *Program, bodies: *const Bodies, own: Verdict, reaches: []const Reach, blamed: *std.ArrayList(Blame)) !Answer {
     if (own == .reject) return .{ .verdict = own };
     if (own == .unknown and std.mem.eql(u8, own.unknown, lower.gone_tag)) return .{ .verdict = own };
-    var seen: std.AutoHashMapUnmanaged(usize, void) = .empty;
+    var seen: std.AutoHashMapUnmanaged(struct { usize, bool }, void) = .empty;
     var decided = own == .accept;
     var why: []const u8 = "";
     var rules: Rules = .empty;
@@ -737,7 +761,9 @@ fn answerOf(p: *Program, bodies: *const Bodies, own: Verdict, reaches: []const R
             if (why.len == 0) why = w.reach.why;
             continue;
         };
-        if ((try seen.getOrPut(p.a, i)).found_existing) continue;
+        const uncalled = w.reach.uncalled;
+        if (uncalled and seen.contains(.{ i, false })) continue;
+        if ((try seen.getOrPut(p.a, .{ i, uncalled })).found_existing) continue;
         const c = p.copies.items[i];
         const strict = try p.rules.getOrPut(p.a, c.decl_pos);
         if (!strict.found_existing) strict.value_ptr.* = if (bodies.find(c.decl_pos)) |d| rulesOf(bodies.m.?, d.decl) else .empty;
@@ -750,7 +776,7 @@ fn answerOf(p: *Program, bodies: *const Bodies, own: Verdict, reaches: []const R
         if (c.refused_as_declared or c.known) {
             decided = false;
             if (why.len == 0) why = if (c.known) "its written form is refused for more than the instance needs" else "its body is refused as declared";
-        } else switch (c.verdict) {
+        } else switch (if (uncalled) c.uncalled orelse c.verdict else c.verdict) {
             .accept => {},
             .unknown => |x| {
                 decided = false;
@@ -763,7 +789,10 @@ fn answerOf(p: *Program, bodies: *const Bodies, own: Verdict, reaches: []const R
                 elsewhere = true;
             },
         }
-        for (c.reaches.items) |r| {
+        for (c.reaches.items) |of_body| {
+            // What a body that nothing calls calls, nothing calls either.
+            var r = of_body;
+            r.uncalled = r.uncalled or uncalled;
             if (try writtenBy(bodies, c.decl_pos, r)) |pos| {
                 try made.append(p.a, .{ .reach = r, .call = pos, .by = c.decl_pos });
             } else try (if (w.by == null) &work else &made).append(p.a, .{ .reach = r, .call = w.call, .by = w.by });
@@ -1679,7 +1708,13 @@ fn answers(p: *Program, given: ?*const modules.Module, name: []const u8, known: 
         } else true;
         var as_declared = u;
         as_declared.from_too = p.copies.items[i].form.not_from.items;
-        p.copies.items[i].verdict = if (plain) .accept else try main.decide(a, p.m, as_declared, null);
+        const verdict: Verdict = if (plain) .accept else try main.decide(a, p.m, as_declared, null);
+        p.copies.items[i].verdict = verdict;
+        if (verdict == .reject and verdict.reject.rule == .T3) {
+            flow.asks_tasks = false;
+            defer flow.asks_tasks = true;
+            p.copies.items[i].uncalled = try main.decide(a, p.m, as_declared, null);
+        }
         res.written += 1;
     };
     for (p.copies.items) |c| {
