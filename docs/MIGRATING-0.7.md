@@ -279,6 +279,7 @@ drops it: at its end, when it is cleared, or when something else is written in t
 | a `task.select` whose `.late` arm leaves the task alone | a block for the arm: `<y`, then what it did | the same |
 | `y = f(0)&` over a `y` that still holds a task | `print(>y catch -1)` or `<y` on the line before | ``the task `y` can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first, `>y!`, or throw it away, `<y` `` |
 | the same through a write view, `y: !Task[Int!]` | wait for it where it is held, and write the new one there | ``the task `y` views can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first where it is held, since a view cannot`` |
+| `return if not spawned` with `kids`, a `Tasks[T!]`, still held, though it is empty on that path | `if not spawned`, then `<kids` and `return` | ``the tasks of `kids` can fail, and this `return` drops them without waiting for them, so their errors would be lost: before the `return`, wait for them, `>kids!`, or throw them away, `<kids` `` |
 | `return if n > 5` with `y` still held | `if n > 5`, then `<y` and `return` | ``the task `y` can fail, and this `return` drops it without waiting for it, so its error would be lost: before the `return`, wait for it, `>y!`, or throw it away, `<y` `` |
 | `break` or `continue` out of the round that made the task | the same, before the `break` or the `continue` | the same, with `` `break` `` or `` `continue` `` |
 | `k = n?` with `y` still held | ask first, `k = n?`, and start the task after it | the same, with `` `?` `` |
@@ -1416,6 +1417,67 @@ the task `a` can fail, and this `return` drops it without waiting for it, so its
 the task `b` can fail, and this `break` drops it without waiting for it
 the task `c` can fail, and this `continue` drops it without waiting for it
 the task `d` can fail, and this `?` drops it without waiting for it
+```
+
+**A set that is empty on one path.** The compiler asks about a set as it asks about a task, and it does not know that no task was added.
+Our line counter loco had this one place.
+
+```rig reject
+error E
+  bad
+
+fun f(n: Int) -> Int!
+  return E.bad if n > 0
+  n
+
+sub go(n: Int)!
+  kids = Tasks[Int!]()
+  spawned = false
+  for _ in 0..n
+    !kids.add(f(0)&)
+    spawned = true
+  return if not spawned
+  got = (>kids)!
+  print("waited for", got.len)
+
+sub main()!
+  go(0)!
+  go(2)!
+```
+
+```error
+the tasks of `kids` can fail, and this `return` drops them without waiting for them, so their errors would be lost: before the `return`, wait for them, `>kids!`, or throw them away, `<kids`
+```
+
+Throw the empty set away before the `return`:
+
+```rig
+error E
+  bad
+
+fun f(n: Int) -> Int!
+  return E.bad if n > 0
+  n
+
+sub go(n: Int)!
+  kids = Tasks[Int!]()
+  spawned = false
+  for _ in 0..n
+    !kids.add(f(0)&)
+    spawned = true
+  if not spawned
+    <kids
+    return
+  got = (>kids)!
+  print("waited for", got.len)
+
+sub main()!
+  go(0)!
+  go(2)!
+```
+
+```output
+waited for 2
 ```
 
 Write `<a` on the line before the `return`, and so for `break` and `continue`:
