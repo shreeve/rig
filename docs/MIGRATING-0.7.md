@@ -376,6 +376,32 @@ that takes it, there. No file of Trig or loco needs a change for it, and 6 of th
 | `u = <t`, or `[<t]`, inside a closure called once that took `t` | `w = >t` there | `` `t` is a task that gives a write view, so it stays where it is bound: wait for it there, `w = >t`, throw it away, `<t`, or give it to `task.all` `` |
 | `[o.same(<v)&]` in a generic body, where an associated type, `S.Item`, makes the task's value a write view | `t = o.same(<v)&`, then `w = >t` | `` `go[One]` breaks a rule in the generic body, where `S.Item = !Int` is a write view, or holds one: `o.same(<v)&` is a task that gives a write view, so it stays where it is bound: `t = o.same(<v)&`, then `w = >t` `` |
 
+## From 0.7.13 to 0.7.14
+
+Run `rig check`. One thing is newly refused, and it could do harm: a change, a move, or a drop of what a name views, before a line that moves that name to itself, `t = <t`
+([advisory](advisories/2026-12-25-name-moved-to-itself.md)). The line does nothing, so delete it. Then the error stands where the view is used later, if it is. None of the files of Trig and loco needs a change, nor does any of the 89,381 older test programs of ours that 0.7.13 accepts.
+
+| 0.7.13 | 0.7.14 | The error says |
+|---|---|---|
+| `t = ?s`, then `s = String("new")`, then `t = <t` and `print(t)` | without `t = <t`; and `t = ?s` again after the change, or `print(t)` before it | ``cannot reassign `s` while a read view of it is still in use`` |
+| `w = !xs`, then `p = ?xs[0..]`, then `w = <w`, and both are used | without `w = <w`; and `p = ?xs[0..]` after the last use of `w` | ``cannot use `xs` while a write view of it is still in use`` |
+| the same with a call that changes the value, `!xs.push(1)`, a move, `ys = <xs`, or a drop, `<xs` | the same | ``cannot change `xs` while a read view of it is still in use``, or ``cannot move``, or ``cannot drop`` |
+
+```rig
+sub main()
+  xs = List([5, 6])
+  p = ?xs[0..]
+  print(p[0])
+  !xs.push(7)
+  p = ?xs[0..]
+  print(p[2])
+```
+
+```output
+5
+7
+```
+
 ## `x =! e` is `x = e`
 
 0.6's fixed binding is gone; a binding has one spelling, `x = e`, and a
