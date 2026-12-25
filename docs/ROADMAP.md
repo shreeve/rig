@@ -253,6 +253,14 @@ sub main()
   2026-12-25; 0.7.14's notes). In `for q in !l` it misses a store through `q` and a change of `l` itself, and
   in `for q in ?a` over an array a change of `a`. So there the compiler has no second check beside it. Goes
   to: 0.8.0.
+- **The reference checker loses a read of the place that holds a view** (found 2026-12-25, after 0.7.14's
+  release commit; its release page). In `k.r[0]`, `m[0].r[0]`, `k.r.len`, and `k.r[0..1]`, where `r` is a slice
+  or a `?List[Int]`, and in `k.s.len`, where `s` is a `?String`, it counts the read of what the view sees, and
+  not the read of the view out of `k` or `m`, which a task or a write view may be changing. So there the
+  compiler has no second check beside it. Goes to: 0.8.0.
+- **The reference checker refuses a slice taken out of a Map's value, once the Map changes** (new in 0.7.14; its
+  release page). After `w = (m.get(0) ?? return).r` and a change of `m`, it refuses `w[0]`, though `w` views what
+  `r` viewed and not the Map. The compiler accepts it, and is right. Goes to: 0.8.0.
 - **The signatures of `Map.add_made` and `HashMap.add_made`** (0.7.10's notes, for
   0.7.11; then for 0.7.12). They do not say that the Map may keep a view that `make`
   gives it. No program shows it: one reaches them only through `ensure_with`, and there the compiler
