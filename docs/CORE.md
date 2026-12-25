@@ -2829,7 +2829,10 @@ sub main()
 
 **Defer.** `defer` and `errdefer` run where their scope ends. They may
 read and write what is live there, and never keep a view in use past it.
-With `<` they move or drop only what they declare. One form names a drop
+With `<` they move or drop only what they declare, or take an optional
+out of a field or an element, which leaves `none`; out of a parameter or
+a captured name that the body owns, `@` included, they take nothing.
+One form names a drop
 that comes anyway: `errdefer <u`, straight after `u` is declared, says
 that `u` is given up where an error leaves the function. What `u` still
 holds there is dropped in its turn, as it would be without the line.

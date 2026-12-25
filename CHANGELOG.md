@@ -37,6 +37,7 @@ the `rig` to check with).
 
 Nothing changes in what a program does; the SPEC says now what it left out.
 
+- **What a deferred body may take with `<`:** `defer <u.a` and `defer <l[0]` take an optional out of a field or an element, which leaves `none`; out of a parameter or a captured name that the body owns they take nothing.
 - **A List or an array that is dropped drops its elements last first,** and so does `!l.clear()`.
 - **Which of several waiting tasks gets a channel's next value is not said:** it may be any of them.
 

@@ -8845,7 +8845,11 @@ a `fun f() -> T!`, a `sub f()!`, `sub main()`, a closure whose type can
 fail, or a test. In a function, closure, or `drop` body that cannot
 fail, or inside deferred code, it is rejected: write `defer`. A deferred body may not move or drop
 outer bindings, even one it assigns again (`defer x = f(<x)`), or
-propagate with `!`; `errdefer <u` below names a drop, and is no body. It runs after the values declared after it are
+propagate with `!`; `errdefer <u` below names a drop, and is no body.
+It may take an optional out of a field or an element of one, `defer <u.a`
+or `defer <l[0]`, which leaves `none`, but nothing out of a parameter or
+a captured name that the body owns, `@` included.
+It runs after the values declared after it are
 dropped, so it may not read, through a view, a name declared after it,
 one with nothing to drop included. An exit inside a call's arguments,
 `!v.push(parse(w)!)`, leaves before the call starts, so a deferred body
