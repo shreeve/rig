@@ -64,8 +64,9 @@ under how much it ran. The release has passed only when the verdict is
 list, from its own host. One red row can be accepted, by the owner alone and in
 their own words: `proj`, for named programs ([Other Zig](#other-zig)). The line before
 the verdict names the inputs: the branch, the base, the pin PR and its head, and Trig's commit. The line after it
-says what no gate does and is still to do before the tag: Trig's sign-off, and reading
-the judge diffs and the wrong programs newly accepted or refused. A gate that did not run, or died with its host, keeps
+says what a person still does before the tag: Trig's sign-off, and reading
+the judge diffs. The two lists of `wrong` are read by a reviewer who did not write the
+change. A gate that did not run, or died with its host, keeps
 the verdict at `NOT A RELEASE PASS`, with its name. The logs are in `~/gate-logs/release/SHA10/` on each
 host.
 
