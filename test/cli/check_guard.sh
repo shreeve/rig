@@ -59,6 +59,12 @@ LOADS=2 says 0 "typecheck" "by hand"
 LOADS=5.2 says 0 "passes: skipped, load 5.2 is 5 or more" "by hand, loaded"
 LOADS=2 SLOW=1.5 says 1 "REGRESSION" "by hand, slower"
 
+# Asked for help, it prints its usage and measures nothing.
+for by in --help -h "--update --help"; do
+    LOADS=2 says 0 "usage: bench/check/guard.py" "help ($by)" $by
+    [[ $out != *measured* && $out != *"n to 8n: exponent"* ]] || fail "help ($by) measured: $out"
+done
+
 # In a release: a quiet machine, and each thing in the way.
 LOADS=2 says 0 "typecheck" "quiet" --wait 0.002
 expect_eq "$(grep -c '^measured$' <<<"$out")" 1 "quiet, measured once"
