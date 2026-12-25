@@ -1,0 +1,61 @@
+error Bad
+  no
+
+obj Loud
+  name: String
+
+  drop(!@)
+    print("D", @name)
+
+obj Vw
+  r: []Int
+
+obj In
+  f: TT
+  g: TT
+
+obj Out
+  a: In
+  b: In
+
+obj Gd
+  f: TT
+  g: TT
+
+  drop(!@)
+    print("gone")
+
+fun mk(n: Int) -> Loud
+  s = tx(n)
+  print("M", s)
+  Loud(name: <s)
+
+fun tx(n: Int) -> String
+  s = String()
+  !s.append("1") if n == 1
+  !s.append("2") if n == 2
+  !s.append("3") if n > 2
+  s
+
+fun li(n: Int) -> List[Int]
+  List([n, 0])
+
+fun gpass[T](x: T) -> T
+  <x
+
+fun gmay[T](x: T, k: Int) -> T!
+  return Bad.no if k == 0
+  <x
+
+fun gopt[T](x: T, k: Int) -> T?
+  return none if k == 0
+  <x
+
+fun two[T](x: T, y: T) -> T
+  print("two")
+  <x
+
+sub more(x: !List[Int])
+  for i in 0..200
+    !x.push(i)
+

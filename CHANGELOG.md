@@ -18,6 +18,13 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## Unreleased (0.8.0)
+
+### Tests and checks
+
+- The reference checker sees three things it missed in 0.7.14, all of which the compiler refuses: a change of what a `for` walks, or of what the elements it gives view; the same for an array walked through a view or a handle; and, in `k.r[0]` or `m[0].r[0]`, the read of the view `r` out of `k` or `m`.
+- `test/search/` holds the generators and judges that searched 0.7.14 for wrong verdicts, with the faults that try the judges ([its README](test/search/README.md)). The suite doesn't run them. The smallest programs are eleven refusals and their accepted twins in `test/rig/ownership-same-storage.rig.test`.
+
 ## v0.7.14 (2026-12-25)
 
 The summary is in [docs/releases/v0.7.14.md](docs/releases/v0.7.14.md).

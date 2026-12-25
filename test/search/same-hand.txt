@@ -1,0 +1,739 @@
+obj Nd
+  id: Loud
+  next: ^Nd?
+
+obj Tr
+  id: Loud
+  a: ^Tr?
+  b: ^Tr?
+
+obj Sf
+  f: Loud
+  g: Loud?
+  l: List[Loud]
+  n: Int
+
+  sub idg(!@)
+    @g = <@g
+
+  sub sw(!@)
+    @f = swap(!@f, mk(7))
+
+  sub put(!@, x: Loud)
+    !@l.push(<x)
+
+  sub back(!@)
+    if !@l.pop() as x
+      !@l.push(<x)
+
+  fun with(<@, x: Loud) -> Sf
+    Sf(f: <x, g: none, l: List(), n: 1)
+
+  fun bump(!@) -> Int
+    @n += 1
+    @n
+
+obj Kd
+  id: Loud
+  kids: List[Kd]
+
+obj In2
+  l: List[Int]
+  v: []Int
+
+enum Wy
+  one(x: Loud)
+  none_
+
+fun sf() -> Sf
+  Sf(f: mk(1), g: mk(2), l: List(), n: 2)
+
+fun ls2(a: ?String, b: ?String) -> List[String]
+  l: List[String] = List()
+  !l.push(+a)
+  !l.push(+b)
+  l
+
+fun turn2[T](x: T, y: T) -> (T, T)
+  return <x, <y
+
+fun keep2(x: []Int, y: []Int) -> ([]Int, []Int) from x, y
+  return x, y
+
+fun both(x: List[Int], y: []Int) -> (List[Int], []Int) from y
+  return <x, y
+
+fun chain(n: Int) -> ^Nd?
+  h: ^Nd? = none
+  for i in 0..n
+    h = ^Nd(id: mk(n - i), next: <h)
+  h
+
+sub walk(h: ?Nd)
+  print("S", h.id.name)
+
+fun ident(x: !List[Int]) -> !List[Int] from x
+  <x
+
+fun grown(x: !List[Int]) -> Int
+  for i in 0..200
+    !x.push(i)
+  1
+
+fun grownl(x: !List[Loud?]) -> Int
+  for _ in 0..200
+    !x.push(none)
+  0
+
+fun taken(x: Sf) -> Int
+  x.n
+
+fun joined(a: ?String, b: ?String) -> String
+  String(a, b)
+
+fun longest(a: ?String, b: ?String) -> ?String
+  return a if a.len > b.len
+  b
+
+=== head_next accept 1 2 3 # name = <name.next through a box, an optional is taken
+h = chain(3)
+while <h as x
+  print("S", x.id.name)
+  h = <x.next
+=== box_next accept 1 2 # b = (<b.next) ?? new: the value first, then the old box drops
+b = ^Nd(id: mk(1), next: ^Nd(id: mk(2), next: none))
+walk(?b)
+b = (<b.next) ?? ^Nd(id: mk(3), next: none)
+walk(?b)
+=== box_next_none accept 1 3 # as before, the taken part is none
+b = ^Nd(id: mk(1), next: none)
+walk(?b)
+b = (<b.next) ?? ^Nd(id: mk(3), next: none)
+walk(?b)
+=== box_next_held reject # a view of b is in use when b is replaced
+b = ^Nd(id: mk(1), next: ^Nd(id: mk(2), next: none))
+r = ?b.id
+b = (<b.next) ?? ^Nd(id: mk(3), next: none)
+print(r.name)
+=== next_whole reject # b.next = <b: b is moved, then stored into
+b = ^Nd(id: mk(1), next: none)
+b.next = <b
+=== next_whole_box reject # as before, in a new box
+n = Nd(id: mk(1), next: none)
+n.next = ^(<n)
+=== next_next accept 1 3 # n.next = <n.next.next, by names
+b = ^Nd(id: mk(1), next: ^Nd(id: mk(2), next: ^Nd(id: mk(3), next: none)))
+walk(?b)
+if <b.next as c
+  b.next = <c.next
+if ?b.next as c
+  print("S", c.id.name)
+=== next_next_write accept 1 3 # the same through a write view of the part taken from
+b = ^Nd(id: mk(1), next: ^Nd(id: mk(2), next: ^Nd(id: mk(3), next: none)))
+walk(?b)
+q: ^Nd? = none
+if !b.next as c
+  q = <c.next
+b.next = <q
+if ?b.next as c
+  print("S", c.id.name)
+=== next_from_view reject # b.next is assigned while c, a write view of what it holds, gives the value
+b = ^Nd(id: mk(1), next: ^Nd(id: mk(2), next: ^Nd(id: mk(3), next: none)))
+if !b.next as c
+  b.next = <c.next
+  print(c.id.name)
+=== push_front accept 2 1 # h = new(next: <h)
+h: ^Nd? = none
+h = ^Nd(id: mk(1), next: <h)
+h = ^Nd(id: mk(2), next: <h)
+while <h as x
+  print("S", x.id.name)
+  h = <x.next
+=== turn accept 1 2 # the two parts of a tree turned
+t = Tr(id: mk(1), a: ^Tr(id: mk(2), a: none, b: none), b: none)
+print("S", t.id.name)
+swap(!t.a, !t.b)
+if ?t.b as c
+  print("S", c.id.name)
+=== rotate accept 2 1 # a right turn of a tree, each part moved out and in
+t = ^Tr(id: mk(1), a: ^Tr(id: mk(2), a: none, b: none), b: none)
+if <t.a as l
+  t.a = <l.b
+  l.b = <t
+  t = <l
+print("S", t.id.name)
+if ?t.b as c
+  print("S", c.id.name)
+=== part_whole reject # o.kids[0] = <o
+o = Kd(id: mk(1), kids: List())
+!o.kids.push(Kd(id: mk(2), kids: List()))
+o.kids[0] = <o
+=== part_whole_push reject # !o.kids.push(<o)
+o = Kd(id: mk(1), kids: List())
+!o.kids.push(<o)
+=== whole_part accept 1 2 # o = a kid of o, taken out of the list
+o = Kd(id: mk(1), kids: List())
+!o.kids.push(Kd(id: mk(2), kids: List()))
+print("S", o.id.name)
+o = !o.kids.pop() ?? Kd(id: mk(3), kids: List())
+print("S", o.id.name)
+=== whole_part_list accept 2 # ks = the kids of a kid of ks
+ks: List[Kd] = List()
+!ks.push(Kd(id: mk(1), kids: List()))
+!ks[0].kids.push(Kd(id: mk(2), kids: List()))
+if !ks.pop() as x
+  ks = <x.kids
+print("S", ks[0].id.name)
+=== arg_part_whole reject # f(<o, <o.f)
+o = sf()
+o = (<o).with(<o.f)
+=== arg_part_then_whole reject # a part moved out, then the whole
+o = sf()
+p = <o.f
+o = (<o).with(<p)
+=== arg_twice reject # Pair(<s, <s)
+s = mk(1)
+o = Sf(f: <s, g: <s, l: List(), n: 1)
+print(o.n)
+=== whole_with accept 1 3 # o = (<o).with(new)
+o = sf()
+print("S", o.f.name)
+o = (<o).with(mk(3))
+print("S", o.f.name)
+=== self_put_own reject # !o.put(<o.f): o is the call's self
+o = sf()
+!o.put(<o.f)
+=== part_put_own reject # o.l.push(<o.f) leaves o partly moved, then o is used whole
+o = sf()
+!o.l.push(<o.f)
+print(taken(<o))
+=== part_put accept 1 3 # o.l.push(<o.f), then o.f again
+o = sf()
+!o.l.push(<o.f)
+print("S", o.l[0].name)
+o.f = mk(3)
+print("S", o.f.name)
+print(taken(<o))
+=== part_put_call reject # the first form of part_put: an earlier argument's view keeps o.f read-only until the call (section 6)
+o = sf()
+!o.l.push(<o.f)
+o.f = mk(3)
+print(o.f.name, taken(<o))
+=== self_methods accept 1 1 # a method that gives its own parts back; @f = swap(!@f, new) stores the old one again (section 6)
+o = sf()
+print("S", o.f.name)
+!o.idg()
+!o.sw()
+!o.l.push(mk(4))
+!o.back()
+print("S", o.f.name)
+=== list_pop_push accept 1 # !xs.push(!xs.pop()) by a name
+xs: List[Loud] = List()
+!xs.push(mk(1))
+v = !xs.pop() ?? mk(2)
+!xs.push(<v)
+print("S", xs[0].name)
+=== list_pop_push_in reject # the inner write view while self is viewed
+xs: List[Loud] = List()
+!xs.push(mk(1))
+!xs.push(!xs.pop() ?? mk(2))
+=== list_own_elem reject # an element that is not optional
+xs: List[Loud] = List()
+!xs.push(mk(1))
+!xs.push(<xs[0])
+=== list_push_elem_clone accept a a # !ss.push(+ss[0]): the clone is made where it stands
+ss = ls2("a", "b")
+for _ in 0..50
+  !ss.push(+ss[0])
+print("S", ss[0])
+print("S", ss[2])
+=== list_push_elem_copy accept 5 5
+xs = List([5])
+for _ in 0..50
+  !xs.push(xs[0])
+print("S", xs[0])
+print("S", xs[50])
+=== list_push_own_view reject # vs holds a view of itself
+vs = List([5, 6])
+ws: List[[]Int] = List()
+!ws.push(?vs[0..])
+!vs.push(ws[0][0])
+print(ws[0][0])
+=== list_push_view_copy accept 5 5 # a view read from the list goes back in: it views vs, not ws
+vs = List([5, 6])
+ws: List[[]Int] = List()
+!ws.push(?vs[0..])
+for _ in 0..50
+  !ws.push(ws[0])
+print("S", ws[0][0])
+print("S", ws[50][0])
+=== list_extend_self reject
+xs = List([5, 6])
+!xs.extend(xs)
+=== list_extend_clone accept 5 5
+xs = List([5, 6])
+!xs.extend(+xs)
+print("S", xs[0])
+print("S", xs[2])
+=== text_append_self reject
+s = String("ab")
+!s.append(s)
+=== text_append_part reject
+s = String("ab")
+!s.append(?s[0..1])
+=== text_self accept abab # s = String(s, s): made, then the old one drops
+s = String("ab")
+s = String(s, s)
+print("S", s)
+=== text_template accept abab
+s = String("ab")
+t = `{s}{s}`
+s = <t
+print("S", s)
+=== text_part accept a # s = String(?s[0..1])
+s = String("ab")
+s = String(?s[0..1])
+print("S", s)
+=== text_part_view reject # s = a view of s, made into itself while r is in use
+s = String("ab")
+r = ?s[0..1]
+s = String(r)
+print(r)
+=== text_view_self accept b # r = part of r
+s = String("ab")
+r = ?s[0..]
+r = r[1..]
+print("S", r)
+=== elem_grow_value accept 1 # xs[0] = f(!xs): the value first, then the place is found
+xs = List([5, 6])
+xs[0] = grown(!xs)
+print("S", xs[0])
+=== elem_grow_add accept 6 # xs[0] += f(!xs): xs[0] is read just before the store
+xs = List([5, 6])
+xs[0] += grown(!xs)
+print("S", xs[0])
+=== elem_grow_index accept 5 # xs[f(!xs)] = xs[0]
+xs = List([5, 6])
+xs[grown(!xs)] = xs[0]
+print("S", xs[1])
+=== elem_grow_both accept 7 # xs[f(!xs)] += f(!xs)
+xs = List([5, 6])
+xs[grown(!xs)] += grown(!xs)
+print("S", xs[1])
+=== elem_take_grow accept 1 # ls[f(!ls)] = <ls[0]: taken, then the list grows, then the store
+ls: List[Loud?] = List()
+!ls.push(mk(1))
+ls[grownl(!ls)] = <ls[0]
+if ls[0] as q
+  print("S", q.name)
+=== elem_take_other accept none 1 # ls[1] = <ls[0]
+ls: List[Loud?] = List()
+!ls.push(mk(1))
+!ls.push(mk(2))
+ls[1] = <ls[0]
+if ls[0] as q
+  print("S", q.name)
+else
+  print("S none")
+if ls[1] as q
+  print("S", q.name)
+=== elem_view_grow reject # the value is a view of xs, the index grows xs
+xs = List([5, 6])
+ws: List[[]Int] = List()
+!ws.push(?xs[0..])
+ws[grown(!xs) - 1] = ?xs[1..]
+ws[0] = ws[0][grown(!xs)..]
+print(ws[0][0])
+=== elem_view_index reject # the value, a view of xs, waits while the index grows xs
+xs = List([5, 6])
+r = ?xs[0..]
+a = [r, r]
+a[grown(!xs)] = ?xs[1..]
+print(a[0][0])
+=== elem_write_view reject # w = !xs[0], xs grows in the value of w's store
+xs = List([5, 6])
+w = !xs[0]
+w = grown(!xs)
+print(xs[0])
+=== elem_swap_same reject
+xs = List([5, 6])
+swap(!xs[0], !xs[0])
+=== elem_swap_method accept 5 5 # the list's own swap, also of one index twice
+ls = ls2("5", "6")
+!ls.swap(0, 0)
+print("S", ls[0])
+!ls.swap(0, 1)
+!ls.swap(1, 0)
+print("S", ls[0])
+=== copy_from_self reject
+xs = List([5, 6])
+!xs[0..].copy_from(xs[0..])
+=== rows_part reject # rows[0].push of a view of rows[1]
+rows: List[List[[]Int]] = List()
+xs = List([5, 6])
+rw: List[[]Int] = List()
+!rw.push(?xs[0..])
+!rows.push(<rw)
+r = ?rows[0]
+!rows[0].push(?xs[1..])
+print(r.len)
+=== rows_move accept 6 # rows[0] = +rows[1]
+rows: List[List[Int]] = List()
+!rows.push(List([5]))
+!rows.push(List([6]))
+rows[0] = +rows[1]
+print("S", rows[0][0])
+=== map_again accept 1 1 # taken out of m, put back
+m: Map[Int, Loud] = Map()
+!m.put(4, mk(1))
+v = !m.remove(4) ?? mk(2)
+print("S", v.name)
+!m.put(4, <v)
+if ?m.get(4) as q
+  print("S", q.name)
+=== map_again_in reject # the inner write view while self is viewed
+m: Map[Int, Loud] = Map()
+!m.put(4, mk(1))
+!m.put(4, !m.remove(4) ?? mk(2))
+=== map_replace accept 1 1
+m: Map[Int, Loud] = Map()
+!m.put(4, mk(1))
+v = !m.replace(4, mk(3)) ?? mk(2)
+print("S", v.name)
+_ = !m.replace(4, <v)
+if ?m.get(4) as q
+  print("S", q.name)
+=== map_value_clone accept a a # !m.put(k, +(value of m))
+m: Map[String, String] = Map()
+!m.put(String("k"), String("a"))
+c = String(?m.get("k") ?? "none")
+!m.put(String("k"), <c)
+!m.put(String("j"), String(?m.get("k") ?? "none"))
+print("S", ?m.get("k") ?? "none")
+print("S", ?m.get("j") ?? "none")
+=== map_own_key reject # a key viewed out of m given to the change of m
+m: Map[String, Int] = Map()
+!m.put(String("k"), 1)
+it = ?m.items()
+e = !it.next() ?? return
+_ = !m.remove(e.key)
+=== map_edit_self accept a # the place edit gives, given its own clone
+m: Map[Int, String] = Map()
+!m.put(1, String("a"))
+if !m.edit(1) as w
+  w = +w
+print("S", ?m.get(1) ?? "none")
+=== map_edit_change reject # m changes while a write view into it is in use
+m: Map[Int, String] = Map()
+!m.put(1, String("a"))
+if !m.edit(1) as w
+  !m.put(2, String("b"))
+  !w.append("c")
+=== payload_back accept 1 # if <o as v, o = <v
+o: Loud? = mk(1)
+if <o as v
+  o = <v
+else
+  o = none
+if o as q
+  print("S", q.name)
+=== payload_one_path reject # o is given back on one path only
+o: Loud? = mk(1)
+if <o as v
+  o = <v
+if o as q
+  print(q.name)
+=== payload_view reject # o assigned while its value is viewed
+o: Loud? = mk(1)
+if ?o as v
+  o = none
+  print(v.name)
+=== payload_write reject # o assigned from the write view of its own value
+o: Loud? = mk(1)
+if !o as v
+  o = swap(!v, mk(2))
+  print(v.name)
+=== hand_self accept 1 1 # a count given to its own name, moved and counted
+h = *mk(1)
+h = +h
+print("S", h.name)
+h = <h
+k = +h
+h = <k
+h = gpass(+h)
+print("S", h.name)
+=== hand_self_view reject # h is replaced by its own count while a view through it is in use
+h = *mk(1)
+r = ?h.name
+h = +h
+print(r)
+=== hand_part reject # nothing moves out of a handle
+h = *Nd(id: mk(1), next: none)
+n = <h.next
+print(n == none)
+=== hand_assign reject # nor is stored through one
+h = *Nd(id: mk(1), next: none)
+h.next = none
+=== cell_self accept 4 # both write views of one cell
+c = *Cell(4)
+!c.set(c.get())
+!c.set((!c).swap(4))
+_ = (!c).swap(c.get())
+print("S", c.get())
+=== clos_name accept 1 2 # s is captured by move, then a new s
+s = String("a")
+f = |<s| s.len
+print("S", f())
+s = String("ab")
+print("S", s.len)
+=== clos_name_used reject # s is used after the capture took it
+s = String("a")
+f = |<s| s.len
+s = String("ab", s)
+print(f())
+=== clos_self_move accept 2 # f = a closure that holds the old f
+s = String("a")
+f: *fun() -> Int = *|<s| s.len
+f = *|<f| f() + 1
+print("S", f())
+=== clos_self_count accept 2
+s = String("a")
+f: *fun() -> Int = *|<s| s.len
+f = *|+f| f() + 1
+print("S", f())
+=== clos_view_own reject # o.f changes while a closure views it
+o = sf()
+f = |?o| o.f.name.len
+o.f = swap(!o.f, mk(3))
+print(f())
+=== clos_move_out reject # a captured value is not moved out
+s = mk(1)
+f = |<s| gpass(<s)
+s = f()
+print(s.name)
+=== task_name accept 1 # s goes to a task and comes back
+s = mk(1)
+t = gpass(<s)&
+s = >t
+print("S", s.name)
+=== task_early reject # s is used while the task has it
+s = mk(1)
+t = gpass(<s)&
+s = gpass(<s)
+print(s.name, (>t).name)
+=== task_view reject # s assigned while a task views it
+s = String("ab")
+t = joined(?s, ?s)&
+s = String("c")
+print(>t)
+=== task_view_back accept abab # the task's result has no view of s
+s = String("ab")
+t = joined(?s, ?s)&
+s = >t
+print("S", s)
+=== comp_self accept 4 7 # o.n += o.n, then a call that writes o.n: it is read just before the store
+o = sf()
+o.n += o.n
+print("S", o.n)
+o.n = o.n - 1
+o.n += !o.bump() - 1
+print("S", o.n)
+=== comp_taken reject # o.n += f(<o)
+o = sf()
+o.n += taken(<o)
+=== store_taken reject # o.n = f(<o)
+o = sf()
+o.n = taken(<o)
+=== name_taken accept 2 # n = f(<o), o whole again
+o = sf()
+n = taken(<o)
+o = sf()
+print("S", n)
+=== write_own reject # w = <w, xs read while w goes on
+xs = List([5, 6])
+w = !xs
+p = ?xs[0]
+w = <w
+!w.push(1)
+print(p)
+=== write_through accept 5 # w = ident(<w), w = <w
+xs = List([5, 6])
+w = !xs
+w = ident(<w)
+w = <w
+!w.push(1)
+print("S", xs[0])
+=== write_again reject # w = !w: the new view is one of w too (2.7), so w is not re-pointed
+xs = List([5, 6])
+w = !xs
+w = !w
+!w.push(1)
+=== write_value accept 7 # w = new value writes through; xs = +w's place
+xs = List([5, 6])
+w = !xs
+w = List([7])
+w = +w
+print("S", xs[0])
+=== write_moved reject # xs moved while w views it
+xs = List([5, 6])
+w = !xs
+xs = <xs
+!w.push(1)
+=== hold_own reject # a value never holds a view of itself
+a = [1, 2]
+p = In2(l: List([1, 2]), v: ?a[0..])
+p.v = ?p.l[0..]
+print(p.v.len)
+=== round_viewed reject # xs moves away and back while viewed
+xs = List([5, 6])
+r = ?xs[0..]
+ys = <xs
+xs = <ys
+print(r[0])
+=== match_back accept 1 # match <w, each arm gives it back
+w = Wy.one(x: mk(1))
+match <w
+  .one(x) => w = Wy.one(x: <x)
+  .none_ => w = Wy.none_
+match w
+  .one(x) => print("S", x.name)
+  .none_ => print("S none")
+=== match_view reject # w is replaced while its part is viewed
+w = Wy.one(x: mk(1))
+match ?w
+  .one(x) =>
+    w = Wy.none_
+    print(x.name)
+  .none_ => print("none")
+=== for_own reject # xs changes while its loop reads it
+xs = List([5, 6])
+for x in xs
+  !xs.push(x)
+=== for_taken accept 5 6 # for x in <xs, xs built again
+ls = ls2("5", "6")
+ms: List[String] = List()
+for x in <ls
+  !ms.push(<x)
+ls = <ms
+print("S", ls[0])
+print("S", ls[1])
+=== for_write_self accept 5 # each element given its own clone
+ls = ls2("5", "6")
+for x in !ls
+  x = +x
+print("S", ls[0])
+=== text_longest accept ab # r = longest(r, part of what it views)
+s = String("ab")
+r = ?s[0..]
+r = longest(r, ?s[1..])
+print("S", r)
+=== defer_name reject # a deferred read of s runs after s moved
+s = mk(1)
+defer print(s.name)
+t = <s
+print(t.name)
+=== defer_viewed reject # xs is moved into itself while a deferred read views it
+xs = List([5, 6])
+r = ?xs[0..]
+defer print(r[0])
+xs = <xs
+=== multi_turn accept 2 1 # a, b = f(<b, <a): both moved in, then both stored
+a = mk(1)
+b = mk(2)
+a, b = turn2(<b, <a)
+print("S", a.name)
+print("S", b.name)
+=== multi_same accept 1 2 # a, b = f(<a, <b), twice
+a = mk(1)
+b = mk(2)
+a, b = turn2(<a, <b)
+a, b = turn2(<a, <b)
+print("S", a.name)
+print("S", b.name)
+=== multi_twice reject # a, b = f(<a, <a)
+a = mk(1)
+b = mk(2)
+a, b = turn2(<a, <a)
+print(a.name, b.name)
+=== multi_held reject # a view of a is in use across it
+a = mk(1)
+b = mk(2)
+r = ?a
+a, b = turn2(<b, <a)
+print(r.name)
+=== multi_views accept 6 5 # the same with views
+xs = List([5, 6])
+a = ?xs[0..]
+b = ?xs[1..]
+a, b = turn2(<b, <a)
+a, b = keep2(a, b)
+print("S", a[0])
+print("S", b[0])
+=== multi_views_grown reject # xs changes while a and b, used by the call, view it
+xs = List([5, 6])
+a = ?xs[0..]
+b = ?xs[1..]
+more(!xs)
+a, b = turn2(<b, <a)
+print(a[0], b[0])
+=== multi_views_end reject # as before, a and b not read later
+xs = List([5, 6])
+a = ?xs[0..]
+b = ?xs[1..]
+more(!xs)
+a, b = turn2(<a, <b)
+=== multi_views_later reject # xs changes while the new b views it
+xs = List([5, 6])
+a = ?xs[0..]
+b = ?xs[1..]
+a, b = turn2(<b, <a)
+more(!xs)
+print(b[0])
+=== multi_own reject # the second result views the list that the first replaces
+xs = List([5, 6])
+r = ?xs[0..]
+xs, r = both(<xs, r)
+print(r[0])
+=== payload_swap accept 1 # the payload given back through a write view of it
+w = Wy.one(x: mk(1))
+match !w
+  .one(x) => x = swap(!x, mk(2))
+  .none_ => pass
+match w
+  .one(x) => print("S", x.name)
+  .none_ => print("S none")
+=== payload_swap_held reject # a view of the payload is in use across it
+w = Wy.one(x: mk(1))
+match !w
+  .one(x) =>
+    r = ?x.name
+    x = swap(!x, mk(2))
+    print(r)
+  .none_ => pass
+=== payload_whole reject # w is replaced from its own payload's write view
+w = Wy.one(x: mk(1))
+match !w
+  .one(x) =>
+    w = Wy.none_
+    print(x.name)
+  .none_ => pass
+=== capture_swap accept 1 # a captured write view, given back its own value
+s = mk(1)
+f = |!s|
+  s = swap(!s, mk(2))
+f()
+f()
+print("S", s.name)
+=== capture_swap_used reject # s is read while the closure, used later, may write it
+s = mk(1)
+f = |!s|
+  s = swap(!s, mk(2))
+f()
+print(s.name)
+f()
+=== capture_clone accept a # s = +s in a closure
+s = String("a")
+f = |!s|
+  s = +s
+f()
+print("S", s)
