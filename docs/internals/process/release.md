@@ -285,6 +285,9 @@ checks; use the steps on this page instead.
   to the release commit (the commit the tag names), with Trig's full
   gate ([gates.md](gates.md)) and a confirming timing of the old pin
   against the new one (two builds a side). Trig merges it on pass.
+  **No script merges the pin before the timing has passed:** publishing
+  opens the PR and ends there. The bar stands in writing before the run,
+  and the numbers go on the PR before the merge.
   Trig's builds print the Rig commit they use.
 - pup's default Rig moves to the release (`/zfs/trig-pup/rig-<sha>`).
 
