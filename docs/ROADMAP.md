@@ -234,7 +234,7 @@ sub main()
   0.4.0's and 3.4% more instructions, on one machine, by turns. Step by step, in time and
   instructions: 0.5.0 1.2% and 1.4%, 0.6.0 0.7% and 0.6%, 0.7.0 0.0% and 0.2%, 0.7.5 0.2%
   less of each, 0.7.10 2.5% and 1.3%, and since then 0.6% and 0.0%, where 0.3% of time
-  is within the noise. 0.7.13 adds 0.07% of instructions, counted on x86-64. The step to 0.7.10 holds the entry above. By pass, inlining lost the
+  is within the noise. 0.7.13 adds 0.10% of instructions, counted on x86-64. The step to 0.7.10 holds the entry above. By pass, inlining lost the
   most time, 11.7%, then ownership, 10.7%, resolve, 6.5%, and `other`, 6.1%. The guard could
   not see it: its baseline was from before 0.4.0's gains. The mark to measure against is
   0.4.0's compiler, beside the new one and by turns: its milliseconds of that day are no mark, since the
