@@ -54,7 +54,7 @@ Of the 100 forms that want `reject`, a compiler with the fault accepts:
 | `closure-store-forgotten` | 1 |
 | `channel-of-views`, `generic-homes-unasked` | 0: another rule refuses the same programs. The `fail` cases of `test/rig` see these two |
 
-- `gensame.py` accepts 45 programs that want `reject` with 0.7.13, whose hole was `name = <name` (0.7.14's notes).
+- 0.7.13 accepts 45 programs of `gensame.py` that want `reject`; its hole was `name = <name` (0.7.14's notes).
 - `genflip.py` tries the judge itself: it exchanges what one pair wants. `GENARG= LOTS=1 python3 pack.py REL 90 flip 900001 genflip.py`
   must report one `MISSED` and one `CONTROL REFUSED`.
 - No fault has been tried on `gensame2.py`. Instead, each of its refusals in a rewritten program counts only on the named line, with the named
