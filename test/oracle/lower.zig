@@ -3284,11 +3284,33 @@ const Lowerer = struct {
         try self.popRegion(self.posOf(e));
         if (self.cur == null) return;
         // The function fails when it returns an error value (SPEC
-        // "Failing"): always for one, on some paths for a branching value
-        // with an error leaf.
+        // "Failing"): always where every branch gives one, on some paths
+        // for a branching value with an error leaf.
         const ty = self.f.vars.items[r].ty;
-        const fails: Fails = if (sema.isErrorValue(self.ctx, ty)) .yes else if (self.ctx.types.get(ty) == .fallible) .maybe else .no;
+        const fails: Fails = if (try self.surelyFails(e)) .yes else if (self.ctx.types.get(ty) == .fallible) .maybe else .no;
         try self.ret(try self.one(r), self.posOf(e), fails);
+    }
+
+    /// Whether the function surely fails by giving `e`: `e` is an error
+    /// value, or branches, and each branch that gives a value gives one
+    /// (Core s3: "a `return` that may also succeed is not such a place").
+    fn surelyFails(self: *Lowerer, e: Sexp) Error!bool {
+        // A `fun` whose result cannot fail gives an error as its value; a
+        // `sub`'s result is `void`, whether it can fail or not.
+        if (self.ret_ty) |rt| switch (self.ctx.types.get(rt)) {
+            .fallible, .void => {},
+            else => return false,
+        };
+        var leaves: std.ArrayList(Sexp) = .empty;
+        if (!try self.joinLeaves(e, &leaves)) try leaves.append(self.a, e);
+        var gives = false;
+        for (leaves.items) |leaf| {
+            // A branch that gives nothing leaves by a way of its own.
+            if (leaf.isKind(.@"return") or leaf.isKind(.panic) or self.ctx.neverReturns(leaf)) continue;
+            if (!sema.isErrorValue(self.ctx, try self.typeOf(leaf))) return false;
+            gives = true;
+        }
+        return gives;
     }
 
     /// `return a, b`: each part leaves the function as `return x` does,

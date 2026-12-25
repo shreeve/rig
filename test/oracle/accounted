@@ -220,22 +220,6 @@ fun give(t: Task[Int]) -> Int
 fun same(t: Task[Int]) -> Task[Int]
   t
 
-=== hand-out-return-both-fail hand
-ref way reject T3
-why both values of the `return` are errors, so `errdefer <t` gives `t` up on every way out; the reference takes a `return` that branches for one that may succeed
-fun way(k: Int) -> Int!
-  g = *Chan[Int](1)
-  t = hold(1, +g)&
-  errdefer <t
-  if k == 1
-    return Bad.no if k > 0 else Bad.no
-  <t
-  0
-
-sub main()
-  for k in [0, 1]
-    print("k", k)
-    print(way(k) catch -1)
 === listb-reach-pop-then-back listb
 ref way reject C9
 why the task views nothing in `l`, but it carries the write loan on `l` that `pop` was reached by, so its way back into `l` looks like a List that views itself

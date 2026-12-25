@@ -778,4 +778,430 @@ wrong=$(grep '^FAIL' <<<"$out")
 [[ -z $wrong ]] || fail "verdicts that differ: $wrong"
 expect_has "$out" "not judged: 0 functions of modules with type errors" "generic.rig"
 expect_eq "$(grep -c '^# oracle: .* accept$' generic.rig) $(grep -c '^# oracle: .* reject T3$' generic.rig)" "6 6" "instances accepted and refused"
+
+# A `return` surely fails where its value is an error, whichever branch gives
+# it: there the line gives `t` up. One that may also succeed is no such place,
+# in no branch of it.
+cat >fails.rig <<'RIG'
+error Bad
+  no
+  odd
+
+error Other
+  why
+
+enum Kd
+  one
+  two
+  six
+
+obj Hold
+  e: Bad
+
+fun g(n: Int) -> Int!
+  return Bad.no if n > 100
+  n
+
+fun mk(n: Int) -> Bad
+  if n > 3
+    Bad.no
+  else
+    Bad.odd
+
+fun opt(n: Int) -> Bad?
+  return none if n > 3
+  Bad.no
+
+fun num(n: Int) -> Int?
+  return none if n > 3
+  n
+
+fun only(n: Int) -> Int!
+  return Bad.no if n > 0 else Bad.odd
+
+fun stop() -> Never
+  panic("stop")
+
+fun keep(t: Task[Int!]) -> Bad
+  _ = >t catch 0
+  Bad.no
+
+# oracle: tern_same accept
+fun tern_same(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return Bad.no if k > 0 else Bad.no
+
+# oracle: tern_sets accept
+fun tern_sets(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return Bad.no if k > 0 else Other.why
+
+# oracle: tern_nest accept
+fun tern_nest(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return Bad.no if k > 0 else (Bad.odd if k < -3 else Other.why)
+
+# oracle: tern_nest_left accept
+fun tern_nest_left(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return (Bad.no if k > 5 else Bad.odd) if k > 0 else Other.why
+
+# oracle: match_enum accept
+fun match_enum(d: Kd) -> Int!
+  t = g(2)&
+  errdefer <t
+  return match d
+    .one => Bad.no
+    .two => Bad.odd
+    .six => Other.why
+
+# oracle: match_tern accept
+fun match_tern(k: Int, d: Kd) -> Int!
+  t = g(2)&
+  errdefer <t
+  return match k
+    0 => Bad.no if d == .one else Other.why
+    _ => Bad.odd
+
+# oracle: match_guard accept
+fun match_guard(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return match k
+    x if x > 7 => Bad.no
+    _ => Bad.odd
+
+# oracle: match_calls accept
+fun match_calls(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return match k
+    0 => mk(k)
+    _ => Other.why
+
+# oracle: call accept
+fun call(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return mk(k)
+
+# oracle: call_mixed accept
+fun call_mixed(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return mk(k) if k > 0 else Other.why
+
+# oracle: names_tern accept
+fun names_tern(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  e = Bad.no
+  w = Bad.odd
+  return e if k > 0 else w
+
+# oracle: name_mixed accept
+fun name_mixed(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  e = Bad.no
+  return e if k > 0 else Other.why
+
+# oracle: param_tern accept
+fun param_tern(k: Int, p: Bad) -> Int!
+  t = g(2)&
+  errdefer <t
+  return p if k > 0 else Bad.odd
+
+# oracle: any_tern accept
+fun any_tern(k: Int, q: error) -> Int!
+  t = g(2)&
+  errdefer <t
+  return q if k > 0 else Bad.odd
+
+# oracle: field_tern accept
+fun field_tern(k: Int, h: ?Hold) -> Int!
+  t = g(2)&
+  errdefer <t
+  return h.e if k > 0 else Other.why
+
+# oracle: orelse accept
+fun orelse(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  e = opt(k) ?? Bad.odd
+  return e
+
+# oracle: orelse_tern accept
+fun orelse_tern(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  e = opt(k) ?? Bad.odd
+  return e if k > 0 else Other.why
+
+# oracle: caught_tern accept
+fun caught_tern(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  _ = g(k) catch |e| return e if k > 0 else Bad.odd
+  return Bad.no
+
+# oracle: caught_other accept
+fun caught_other(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  _ = g(k) catch return Bad.no if k > 0 else Other.why
+  return Bad.odd
+
+# oracle: orelse_return accept
+fun orelse_return(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  e = opt(k) ?? return Bad.no if k > 0 else Other.why
+  return e
+
+# oracle: tern_never accept
+fun tern_never(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return Bad.no if k > 0 else stop()
+
+# oracle: match_never accept
+fun match_never(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return match k
+    0 => Bad.no
+    _ => stop()
+
+# oracle: match_stmt accept
+fun match_stmt(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  match k
+    0 => return Bad.no
+    _ => return Bad.odd if k > 5 else Other.why
+
+# oracle: from_loop accept
+fun from_loop(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  loop
+    return Bad.no if k > 0 else Other.why
+
+# oracle: tern_may reject T3
+fun tern_may(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return 1 if k > 0 else Bad.no
+
+# oracle: tern_right_may reject T3
+fun tern_right_may(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return Bad.no if k > 0 else 1
+
+# oracle: nest_may reject T3
+fun nest_may(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return Bad.no if k > 0 else (1 if k < -3 else Bad.odd)
+
+# oracle: nest_left_may reject T3
+fun nest_left_may(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return (Bad.no if k > 5 else 1) if k > 0 else Other.why
+
+# oracle: nest_deep_may reject T3
+fun nest_deep_may(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return Bad.no if k > 0 else (Bad.odd if k < -3 else (k if k < -5 else Other.why))
+
+# oracle: match_one_may reject T3
+fun match_one_may(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return match k
+    0 => Bad.no
+    1 => 1
+    _ => Bad.odd
+
+# oracle: match_last_may reject T3
+fun match_last_may(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return match k
+    0 => Bad.no
+    _ => k
+
+# oracle: match_tern_may reject T3
+fun match_tern_may(k: Int, d: Kd) -> Int!
+  t = g(2)&
+  errdefer <t
+  return match k
+    0 => Bad.no if d == .one else 3
+    _ => Bad.odd
+
+# oracle: match_guard_may reject T3
+fun match_guard_may(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return match k
+    x if x > 7 => x
+    _ => Bad.odd
+
+# oracle: name_may reject T3
+fun name_may(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  v = 1
+  return v if k > 0 else Bad.no
+
+# oracle: only_tern_may reject T3
+fun only_tern_may(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return only(k)! if k > 0 else Bad.no
+
+# oracle: orelse_tern_may reject T3
+fun orelse_tern_may(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return (num(k) ?? 1) if k > 0 else Bad.no
+
+# oracle: caught_may reject T3
+fun caught_may(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  _ = g(k) catch |e| return e if k > 0 else 5
+  return Bad.no
+
+# oracle: orelse_return_may reject T3
+fun orelse_return_may(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  x = num(k) ?? return 1 if k > 0 else Bad.no
+  return Bad.no if x > 0 else Other.why
+
+# oracle: if_stmt_may reject T3
+fun if_stmt_may(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  if k > 0
+    return Bad.no if k > 5 else Bad.odd
+  return 1 if k < -5 else Other.why
+
+# oracle: tern_same_no_line reject T3
+fun tern_same_no_line(k: Int) -> Int!
+  t = g(2)&
+  return Bad.no if k > 0 else Bad.no
+
+# oracle: match_enum_no_line reject T3
+fun match_enum_no_line(d: Kd) -> Int!
+  t = g(2)&
+  return match d
+    .one => Bad.no
+    .two => Bad.odd
+    .six => Other.why
+
+# oracle: call_mixed_no_line reject T3
+fun call_mixed_no_line(k: Int) -> Int!
+  t = g(2)&
+  return mk(k) if k > 0 else Other.why
+
+# oracle: caught_tern_no_line reject T3
+fun caught_tern_no_line(k: Int) -> Int!
+  t = g(2)&
+  _ = g(k) catch |e| return e if k > 0 else Bad.odd
+  return Bad.no
+
+# oracle: tern_never_no_line reject T3
+fun tern_never_no_line(k: Int) -> Int!
+  t = g(2)&
+  return Bad.no if k > 0 else stop()
+
+# oracle: sub_tern accept
+sub sub_tern(k: Int)!
+  t = g(2)&
+  errdefer <t
+  return Bad.no if k > 0 else Bad.no
+
+# oracle: sub_tern_no_line reject T3
+sub sub_tern_no_line(k: Int)!
+  t = g(2)&
+  return Bad.no if k > 0 else Bad.no
+
+# oracle: value_no_failure reject T3
+fun value_no_failure(k: Int) -> Bad
+  t = g(2)&
+  return Bad.no if k > 0 else Bad.odd
+
+# oracle: maybe_value_no_failure reject T3
+fun maybe_value_no_failure(k: Int) -> Bad?
+  t = g(2)&
+  return Bad.no if k > 0 else Bad.odd
+
+# oracle: optional_error accept
+fun optional_error(k: Int) -> Bad?!
+  t = g(2)&
+  errdefer <t
+  return Bad.no if k > 0 else mk(k)
+
+# oracle: optional_error_may reject T3
+fun optional_error_may(k: Int) -> Bad?!
+  t = g(2)&
+  errdefer <t
+  return Bad.no if k > 0 else opt(k)
+
+# oracle: given_one accept
+fun given_one(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return keep(<t) if k > 0 else Bad.no
+
+# oracle: given_one_no_line reject T3
+fun given_one_no_line(k: Int) -> Int!
+  t = g(2)&
+  return keep(<t) if k > 0 else Bad.no
+
+# oracle: given_both_no_line accept
+fun given_both_no_line(k: Int) -> Int!
+  t = g(2)&
+  return keep(<t) if k > 0 else keep(<t)
+
+# oracle: waited_one_may reject T3
+fun waited_one_may(k: Int) -> Int!
+  t = g(2)&
+  errdefer <t
+  return (>t catch 0) if k > 0 else Bad.no
+
+# oracle: body_after_move reject C1
+fun body_after_move(k: Int) -> Int!
+  s = String("a")
+  errdefer print(s)
+  <s
+  return Bad.no if k > 0 else Bad.odd
+
+# oracle: body_after_move_value accept
+fun body_after_move_value(k: Int) -> Int!
+  s = String("a")
+  errdefer print(s)
+  if k > 0
+    <s
+    return 1
+  return Bad.no if k > -5 else Bad.odd
+
+sub main()
+  print(1)
+RIG
+out=$("$ORACLE" fails.rig 2>&1)
+wrong=$(grep '^FAIL' <<<"$out")
+[[ -z $wrong ]] || fail "verdicts that differ: $wrong"
+expect_has "$out" "not judged: 0 functions of modules with type errors" "fails.rig"
+expect_eq "$(grep -c '^# oracle: .* accept$' fails.rig) $(grep -c '^# oracle: .* reject T3$' fails.rig) $(grep -c '^# oracle: .* reject C1$' fails.rig)" "29 26 1" "ways out that surely fail, that lose an error, and one that reads what is moved"
 exit 0
