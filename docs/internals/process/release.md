@@ -22,8 +22,8 @@ that changes:
 - **`tools/release/proj/changed` and `gone`:** the lines written against the release
   before the last one go, and the head stays. `rule-off` is red for each line that no
   longer applies.
-- **`tools/release/proj/emitted`:** the same, and `emitted.sig` goes with them: `proj` is red
-  for an entry written against another release.
+- **`tools/release/proj/emitted`:** the same: `proj` is red for an entry written
+  against another release.
 
 Its body says where the notes are and whether any safe program needs a
 change.
@@ -61,8 +61,9 @@ The gates, and what makes each one GREEN, are `tools/release/gates`; its
 three checks are the exit status, the gate's own green line, and a floor
 under how much it ran. The release has passed only when the verdict is
 `RELEASE GATES PASS` (exit 0): exactly one GREEN row for every gate of the
-list, from its own host. The line before it names the inputs: the branch,
-the base, the pin PR and its head, and Trig's commit. The line after it
+list, from its own host. Only the owner can accept another verdict, in their own
+words, and one case is foreseen: [Other Zig](#other-zig). The line before
+the verdict names the inputs: the branch, the base, the pin PR and its head, and Trig's commit. The line after it
 says what a person still does before the tag: Trig's sign-off, and reading
 the judge diffs and the wrong programs newly accepted or refused. A gate that did not run, or died with its host, keeps
 the verdict at `NOT A RELEASE PASS`, with its name. The logs are in `~/gate-logs/release/SHA10/` on each
@@ -105,7 +106,7 @@ host.
   judge diffs in `~/cpuq/worktrees/rg-proj-SHA10/out/` still need a reader.
   Any difference from the last release in the verdict or the emitted Zig
   of a program under `examples/` or `bench/` turns `proj` red, an intended
-  one too, unless the owner has approved that very difference
+  one too: that very difference then needs the owner's approval
   ([Other Zig](#other-zig)).
 - **`wrong`** (`tools/wrong-programs.py`) breaks each program of the
   commit three ways at random, and each with an associated type in every
@@ -166,45 +167,30 @@ names the program, with the reason and the exact lines that differ
   line, and an entry that no longer fits are red. So is a list with a character that a
   terminal doesn't show as it is. A changed verdict or exit status can't be named.
 - **An independent review.** `wrote WHO` and `read WHO` stand at the head of the list,
-  and are two. The gate sees only that; the owner's signature covers both lines.
-- **The owner's approval, which no one else can write.** The owner signs the
-  list with a key of their own that has a passphrase, typed by hand in their
-  own terminal:
+  and are two. The gate sees only that; the owner's approval covers both lines.
+- **The owner's approval, in their own words.** The owner reads the list, as this
+  prints it, and approves it in chat, in words that name the programs:
 
   ```sh
-  tools/release/proj/emitted.py show tools/release/proj/emitted              # what is signed
-  ssh-keygen -Y sign -n rig-release-emitted -f KEY tools/release/proj/emitted   # writes emitted.sig
+  tools/release/proj/emitted.py show tools/release/proj/emitted
   ```
 
-  The gate checks it against `tools/release/owner.signers` **of the last
-  release** (one line, `owner ` and the public key), so nobody can bring a key along
-  with the list. Without a good signature each named program counts as a
-  difference, and the gate says `NOT APPROVED` and why. A list changed after it
-  was signed needs a new signature. No agent makes that key, uses it, or puts
-  it into an SSH agent. A release whose predecessor has no such file can have no approved
-  list.
+  Only the owner's own words count: no session relays them, and a yes to the
+  release as a whole does not cover it. They hold for those programs and that
+  very list, whose SHA-256 is noted with them; a list changed afterwards needs
+  new words. The gate can't know them. There each named program counts as a
+  difference, the gate says `NOT APPROVED`, and the row stays red. The owner's
+  words accept that one row, as they did for 0.7.11, and nothing else in it.
 - **It expires by itself.** The list names the commit of the release it was
   written against. Held against any other, it is red.
 - **It is told.** The gate prints each named program with its whole
   difference, its row in `tools/release-gates status` names them all, and so does the
   release page.
 
-**The owner's key.** `owner.signers` holds one key, and a key counts from the release
-after the one it comes in with. The gate tells of a new one, with its fingerprint:
-
-- **The first:** before the tag, the owner says in their own words that the fingerprint
-  is theirs (`ssh-keygen -l -f KEY.pub`).
-- **Another one:** the key before it signs the file, else the row is red:
-
-  ```sh
-  ssh-keygen -Y sign -n rig-release-owner-key -f OLDKEY tools/release/owner.signers   # writes owner.signers.sig
-  ```
-
-- **After a loss** there is no old key to sign with. The row is red in the release that
-  brings the new key. The owner accepts that one row personally: they read the new key's
-  fingerprint and confirm it in their own words, which name the fingerprint. No session
-  relays that confirmation, and a general yes to the release does not cover it. So nobody
-  brings a key in quietly.
+**No key.** `emitted.py` can also check a signature of the owner's, against a key in
+`tools/release/owner.signers`. The owner decided against a key, with no end set
+(2026-12-24): there is no such file, no list is signed, and nobody makes or asks for a key.
+Where the tools still speak of a signature, that part is out of use.
 
 What the gate can't see is a change of the gate itself: whoever reviews a release reads
 the diff of `tools/release/` since the last one.

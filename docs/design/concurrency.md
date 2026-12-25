@@ -142,7 +142,9 @@ task, the program panics, as it does when memory runs out.
   Where an error passes on with `!` the drop is implicit, until 0.7.13; so
   it is where a value that holds the task (a List, a Map, an array, an
   optional, a field, or an enum's payload) drops it: at its end, when it is
-  cleared, or when something else is written in the task's place.
+  cleared, or when something else is written in the task's place. That
+  what is owed should survive being held is an open design issue
+  ([ROADMAP](../ROADMAP.md#moved-to-later-and-tracked)).
 - A deadline or a `wait_first` over tasks that cannot fail, since they
   cannot be stopped.
 

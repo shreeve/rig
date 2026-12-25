@@ -184,11 +184,11 @@ Trig are done (owner, 2026-11-07).
 
 ## Moved to later, and tracked
 
-What a release's notes said would come, and did not; and what our verification still
-owes a release, where one check has no second beside it. An entry leaves this list only
-when it is done, or when the owner drops it. Until then the known limits of each
-release name it. A `pending` program is held by the doc suite: it fails there on
-the day it works.
+What a release's notes said would come, and did not; what our verification still
+owes a release, where one check has no second beside it; and a limit that needs a
+design of its own. An entry leaves this list only when it is done,
+or when the owner drops it. Until then the known limits of each release name it.
+A `pending` program is held by the doc suite: it fails there on the day it works.
 
 - **A value of `T` read through a view, beside a call that changes it** (0.7.10's notes,
   for 0.7.11; then for 0.7.12). It is refused, though safe. Copy the value first,
@@ -258,6 +258,13 @@ dee
   programs and how to count again. Goes to: after 0.7.12, before 0.9's freeze. It leaves
   this list only when the reference refuses all that it can judge, today 1,444 of the
   1,780, or by the owner's word.
+- **A task that can fail, inside another value** (a design issue; the owner, 2026-12-24;
+  0.7.12's notes name it). The compiler asks what becomes of such a task's error where a
+  name holds the task, or where it is taken out as a task by itself. Inside a List, an
+  array, a Map, an optional, a field, or an enum's payload it does not: dropped or written
+  over there, alone or with what holds it, the task loses its error with no message (SPEC,
+  "Drop."). The aim: what a task still owes survives wrapping, storage, and extraction
+  wherever practical. That needs a design of its own, and no version is promised.
 
 ## Language
 
