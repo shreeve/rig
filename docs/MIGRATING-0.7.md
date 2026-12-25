@@ -323,7 +323,7 @@ Run `rig check`: every form in the table is an error there, and the error names 
 The new line runs nothing and changes no order, so a program with it does what it did. Two rewrites
 in the table have no such line: they bind a call to a name first, `k = g()!`, so that call runs earlier. The [SPEC](../SPEC.md#defer-and-errdefer) says where the line may stand.
 
-How many programs need it: none of the 372 files of Trig that 0.7.12 accepts, three lines in loco, and 145 of our 154,171 older test programs. A program with the line
+How many programs need it: none of the 372 files of Trig that 0.7.12 accepts, three lines in loco, and 145 of the 89,531 older test programs of ours that 0.7.12 accepts. A program with the line
 needs 0.7.13: 0.7.12 refuses it.
 
 An error passed on with `!` leaves the function, and drops each task that is still held there. Where that task can fail, its own
@@ -366,6 +366,15 @@ sub main()
 
 A task held inside another value (a List, a Map, an array, an optional, a field, or an enum's payload) drops with that value, unasked,
 as before.
+
+**A task that gives a write view** has a rule of its own now, in the [SPEC](../SPEC.md#tasks-that-give-a-write-view): it is waited for or dropped where it is bound, and inside a closure
+that takes it, there. No file of Trig or loco needs a change for it, and 6 of the 89,531 older test programs of ours that 0.7.12 accepts do. All six give such a task to a closure that is not known to be called once.
+
+| 0.7.12 | 0.7.13 | The error says |
+|---|---|---|
+| `f = \|<t\| ...`, a closure that is not known to be called once | `w = >t` first, then `f = \|!w\| ...` | `` `t` is a task that gives a write view, and only a closure called once, as `time.within` calls its own, may take it: wait for it first, `w = >t`, and capture `!w` `` |
+| `u = <t`, or `[<t]`, inside a closure called once that took `t` | `w = >t` there | `` `t` is a task that gives a write view, so it stays where it is bound: wait for it there, `w = >t`, throw it away, `<t`, or give it to `task.all` `` |
+| `[o.same(<v)&]` in a generic body, where an associated type, `S.Item`, makes the task's value a write view | `t = o.same(<v)&`, then `w = >t` | `` `go[One]` breaks a rule in the generic body, where `S.Item = !Int` is a write view, or holds one: `o.same(<v)&` is a task that gives a write view, so it stays where it is bound: `t = o.same(<v)&`, then `w = >t` `` |
 
 ## `x =! e` is `x = e`
 

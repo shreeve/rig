@@ -36,6 +36,27 @@ direction is in [ROADMAP](../ROADMAP.md), where the work stands in
   The change: a deferred body is judged after the drops of the names
   declared after it. Probe: the program above, `b: !B` a parameter, with
   a call that can fail after `h`.
+- **Two kinds of disagreement of the compiler and the reference checker that
+  stand in no list; test entries come next.** Both are the same in 0.7.12.
+  1. One gap of the reference to close: it is too strict after a call that
+     failed. A value that views a place, and whose object has a `drop` body,
+     is given to the call and dropped inside it, before the handler starts.
+     The compiler lets the handler change the place; the reference refuses
+     it (C4), for it still counts the value's view there. The same holds
+     for the right side of `??`, the `else` of `if … as`, a failed task, a
+     method that takes its object, a closure that holds the value, and
+     `time.within`. Of 37 shapes, both refuse 18; the compiler accepts 19,
+     all clean with the sanitizer, and the reference refuses 16 of these.
+     The other three are inside a function that is given only `?x`. With the
+     `drop` body taken out, the two agree on every shape.
+     Probe: `n = give(Gd(s: ?x), -1) catch |_|`, with `!x.append(...)` in
+     the handler, `fun give(g: Gd, n: Int) -> Gd! from g` that returns an
+     error for `n < 0`, and a `Gd` with a `s: ?String` and a `drop` body.
+  2. `fun addv(xs: !List[Vw], s: ?String) -> !Vw keeps s`, with
+     `!xs.push(Vw(s: s))` and `return !xs[0]`. The compiler refuses the
+     function: "`addv` returns a view of `s`, but a call of it does not
+     count as a view of `s`"; the reference accepts it. As a `sub` that
+     only stores, both accept it.
 - An optional field whose default is an object held with a niche, `c:
   Own? = Own()` (or `.()`) for an object with a `String` field, fails in
   Zig: the default is a comptime `rig.pack(rig.Opt(Own), Own{})`, and
