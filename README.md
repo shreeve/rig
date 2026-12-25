@@ -73,8 +73,10 @@ journey](docs/learn/01-sigils.md) teaches them.
 
 ## Status
 
-Rig has been in maintenance since 2026-12-25: a memory-safety hole still gets a fix release and an
-advisory, and new features are not planned. The latest release is
+Rig entered maintenance mode on December 25, 2026. Memory-safety issues will continue to receive
+fixes and security advisories. No new features are currently planned.
+
+The latest release is
 `v0.7.14` ([its summary](docs/releases/v0.7.14.md)); the
 [safety advisories](docs/advisories/) name the releases to leave. `^T`, `List`,
 `String`, and `obj` are the spellings since 0.3 of `Box`, `Vec`, `Text`,

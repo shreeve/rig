@@ -57,6 +57,45 @@ direction is in [ROADMAP](../ROADMAP.md), where the work stands in
      function: "`addv` returns a view of `s`, but a call of it does not
      count as a view of `s`"; the reference accepts it. As a `sub` that
      only stores, both accept it.
+- **Safe programs that the compiler refuses and the reference checker accepts.** Found with generated programs on 2026-12-25, tried
+  again on 0.7.14's compiler. No list in test/oracle has them; each needs a `fail` test and a line in `test/oracle/differences`, or a mend.
+  The three classes of a view given to a call that lasts to the end of its statement, and `w = !w`, are in
+  [0.7.14's known limits](../releases/v0.7.14.md#known-limits). The others:
+  1. `r = ?w[0..]`, `w = !zs`, `print(r[0])`, with `w = !xs` before: "cannot reassign `w` while a read view of it is still in use". `r`
+     views what `w` viewed, not `w`.
+  2. `print(<s)`, `defer print(?s)`, `s = text(6)`: "use of `s` after move". The deferred line runs after `s` has its new value. It is
+     too strict only where no path leaves the scope between the two lines.
+  3. `v = !xs`, `s = may(?v[0..], k) catch ?xs[0..]`: "cannot use `xs` while a write view of it is still in use". The side that failed has
+     had its last use. With `?xs[0..]` in the call, both accept.
+  4. `w = pick(?aa[0..], ?bb[0..])`, with `fun pick[A: Copy, B: Copy](aa: []A, bb: []B) -> A`, an `A` of `?List[Int]`, and a `B` of
+     `?String`: `w` counts as a view of what `bb` views.
+  5. `sub copyv(a: !Hold[[]Int], b: !Hold[[]Int]) keeps a`, with `b.v = a.v`: after `copyv(!a, !b)`, `print(a.v[0])` is refused while
+     `b` is still to be used, since `b` keeps the write view of `a`, though it can hold none. The compiler follows Core sentence 7
+     to the letter ("unless the call keeps it"), so the sentence or the reference is to change: the owner decides.
+  6. `b = box(?b.get())`, with `fun get(?@) -> []Int` of an object that holds only a `[]Int`: "cannot reassign `b` while a read view of it
+     is still in use". What `get` gives can't be a view of `b`, by its type. In two statements it is accepted.
+  7. `fun ps(v: Vo[Int]) -> Vo[Int]` that returns `v`, with `obj Vo[T]` and a field `r: []T`: "a call of it does not count as a view of
+     `v`: its type cannot hold what the result views".
+  8. `for q in !l`, `q = made(?ys)`, over a `List[Kp]` whose elements hold slices: "cannot store a view of `ys` through `q`: `q` views
+     `l`, which outlives it".
+- **An element stored by index in a generic body asks for `Copy`**: `sub put[T](xs: !List[T], x: T)` with `xs[0] = <x` gives "`sub put[T]`
+  copies a `T`: write `[T: Copy]`", though nothing is copied. `_ = swap(!xs[0], <x)` is accepted. The same in 0.7.13.
+- **Three places where the reference checker is too strict** (2026-12-25). The compiler accepts all three. A mend lets the reference
+  accept more, so it needs the owner's yes; for the third it also makes it refuse more.
+  1. In a method, `@k.r[0]` is refused while a write view of `@j`, another field, is in use.
+  2. `w = slot(!q)`, `q.n = 3`, `print(w[0])`, with `fun slot(k: !Kp) -> []Int` that gives `k.r`: `w` counts as a view of `q`.
+  3. A name that held one write view and then another still counts as a view of the first: `w = !ys`, `w = !zs`,
+     `t = same(?w[0..])&`, `print(>t, ys.len)`. The other side: with `v = !zs`, `v = !xs`, `t = same(?v[0..])&`,
+     `print(>t, xs.len)` it does not count `v` as a view of `xs`, and accepts; the compiler refuses, and is right. A change of `xs`
+     there it still refuses.
+- **The reference checker refuses to drop a view that a parameter gives**: `<y` as a statement, for a parameter `y: []Int`: "a parameter's
+  view is the caller's; it is not dropped here" (C5). The compiler accepts it, and nothing is freed. Core sentence 2: "a view it drops ends".
+- **A seeded test can fail on a busy machine when it uses the network.** The virtual clock waits for bytes on their way, but not for a new
+  connection or a close (src/sched.zig), so a user's test can fail through no fault of its own.
+- **Small finds of 2026-12-25:** `<helper`, with `helper` a function of the module, is accepted as a statement and does nothing. A misspelled
+  name in `errdefer <name` gets no "did you mean". `errdefer <u` costs `rig check` about 0.1% more instructions, and the size of its entry in
+  `Pending` (src/resolve.zig) is not the main cause. The cases `name grid tparam self` and `name grid tparam Self` of
+  test/rig/names-name-grid.rig.test differ only in a capital letter: written out as files on macOS, one replaces the other.
 - An optional field whose default is an object held with a niche, `c:
   Own? = Own()` (or `.()`) for an object with a `String` field, fails in
   Zig: the default is a comptime `rig.pack(rig.Opt(Own), Own{})`, and

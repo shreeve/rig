@@ -8,7 +8,7 @@ checker or the language. Every change updates this page.
 
 ## State
 
-**Rig has been in maintenance since 2026-12-25 (the owner).** The latest release is
+**Rig entered maintenance mode on December 25, 2026 (the owner).** The latest release is
 `v0.7.14` ([notes](docs/releases/v0.7.14.md)). `main` has a little more than the tag:
 mends of the reference checker, and tests ([CHANGELOG](CHANGELOG.md)). `rig` itself is
 the same, so its version stays 0.7.14 and no release is due.
@@ -19,9 +19,9 @@ the same, so its version stays 0.7.14 and no release is due.
 - **What Trig needs.** Trig, the TypeScript checker written in Rig, is Rig's main workload.
   It is pinned to 0.7.14; its own repository's `tools/rig-pin` names the commit.
 
-**Not done any more:** features, work on the standard library, speed work for its own sake,
-and the releases 0.8.0, 0.9, and 1.0. The [ROADMAP](docs/ROADMAP.md) and [IDEAS](docs/IDEAS.md)
-keep the ideas, each with its state. Only the owner takes one up again.
+**Unscheduled:** new language features, standard library development, speed work for its own sake,
+and the releases 0.8, 0.9, and 1.0. All designs and proposals are preserved ([below](#where-the-rest-is-kept)).
+Only the owner takes one up again.
 
 Nothing runs on a schedule. Gates run when a change asks for them.
 
@@ -55,8 +55,8 @@ we do not claim that there is none. The ones to keep in view:
   than `Copy` and `Owned` ([ROADMAP](docs/ROADMAP.md#moved-to-later-and-tracked)). It also abstains on some generic
   shapes ([v0.7.6](docs/releases/v0.7.6.md#known-limits)).
 - **`rig check` takes more than 0.4.0's:** 1.71% more instructions on x86-64, and 3.5 to 3.6% more time in three runs on
-  dude, measured shortly before 0.7.13. The cause is not found. This stays recorded and open: the owner called it worth recovering, and no work on it is
-  scheduled ([ROADMAP](docs/ROADMAP.md#moved-to-later-and-tracked); [slow rows](docs/internals/slow-rows.md), rows 11 to 14).
+  dude, measured shortly before 0.7.13. The cause is not found. This stays recorded and open: the owner called it worth recovering, and the work is
+  unscheduled ([ROADMAP](docs/ROADMAP.md#moved-to-later-and-tracked); [slow rows](docs/internals/slow-rows.md), rows 11 to 14).
 - **Some safe programs are refused,** such as those with a `defer` that changes what a view of a value with a
   name still holds. The notes give the rewrites.
 - **A seeded test that uses the network can fail on a busy machine.** Under a seed the virtual clock waits for
@@ -89,11 +89,26 @@ work; [archive-tags.md](docs/history/records/archive-tags.md) says what they hol
 - SPEC forbids a swap of values that hold views, and `rig` accepts some of them
   ([0.7.14's known limits](docs/releases/v0.7.14.md#known-limits)). Which of the two is to change?
 - When is the loss of `rig check` since 0.4.0 to be worked on? The ten speed-ups of `cheaper` would win back a part: take them in?
-- New limits for the time of `rig check`, once the calibration runs are done?
+- New limits for the time of `rig check`, once the calibration runs are done? With them comes a gate that compares with 0.4.0, which none does yet.
 - Take in `ref-9-map-keys`?
 - The test `oracle.trig` takes 199 to 217 seconds of its 300: split it, or raise the limit?
 - One review of how the reference checker treats views held in other values?
-- Is the compiler to accept the safe programs that it refuses and CORE allows?
+- Is the compiler to accept the safe programs that it refuses and CORE allows? The [backlog](docs/internals/backlog.md) has each kind with its program.
+- A write view given to a call that `keeps` it, where the holder can hold no write view: CORE's sentence 7 and the compiler
+  say that it lasts, and the reference says that it has ended ([backlog](docs/internals/backlog.md)). Which is to change?
+- The questions on the language are in the [ROADMAP](docs/ROADMAP.md#open-questions), and those on the ideas beside each in [IDEAS](docs/IDEAS.md).
+
+### Where the rest is kept
+
+| What | Where |
+|---|---|
+| Designs of features, not built | [ROADMAP](docs/ROADMAP.md) (approved) and [IDEAS](docs/IDEAS.md) (not decided), with [docs/design/](docs/design/) and the [records](docs/history/records/INDEX.md) |
+| The design of 0.8's standard library, its order of work, and its open decisions | The owner's notes folder ([setup.md](docs/internals/process/setup.md#6-what-the-owner-carries-over)), not in this repository |
+| Speed-ups of the compiler and of what it emits | `cheaper` above, the ROADMAP under [Speed](docs/ROADMAP.md#speed), the [backlog](docs/internals/backlog.md), and [tweaks.md](docs/internals/tweaks.md) for what is built |
+| Slowdowns still to be explained | [slow-rows.md](docs/internals/slow-rows.md): rows 11 to 13 (`rig check`) and row 14 (Trig on ts-pattern, 0.26%); the [record of the check guard](docs/history/records/2026-12/check-guard-dude/README.md); [trig-speed.md](docs/internals/trig-speed.md) for Trig |
+| What the second checker is to learn, and where the two differ | [ROADMAP](docs/ROADMAP.md#moved-to-later-and-tracked), the lists in [test/oracle/](test/oracle/), the [backlog](docs/internals/backlog.md) |
+| The Lean model, and what it leaves out | [formal/](formal/README.md) and [weak-spots.md](docs/internals/weak-spots.md) |
+| Generators of test programs, their judges, and the faults that try them | [test/search/](test/search/README.md) and `swap-views-kept-back` above. The random generators `genwide.py` and `genown.py`, and the older ones, are in the owner's notes folder |
 
 ## How to verify the state
 

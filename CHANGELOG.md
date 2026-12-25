@@ -20,7 +20,7 @@ the `rig` to check with).
 
 ## Unreleased
 
-The version stays 0.7.14. Rig is in maintenance ([ROADMAP](docs/ROADMAP.md)), and no release is planned for what follows: it changes the reference checker and tests, and nothing in `rig`.
+The version stays 0.7.14. Rig is in maintenance mode ([ROADMAP](docs/ROADMAP.md)), and what follows needs no release: it changes the reference checker and tests, and nothing in `rig`.
 
 ### Tests and checks
 

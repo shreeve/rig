@@ -3,8 +3,8 @@
 Trig, the TypeScript checker written in Rig, races tsrs, a Rust port of
 tsgo. This page is what a fresh session needs before it measures
 anything: the goal, the bar, what is already known, where things are,
-and what not to measure again. Rig is in maintenance ([HANDOFF.md](../../HANDOFF.md)), so this work
-is not scheduled; Trig keeps its own standings and leads.
+and what not to measure again. Rig is in maintenance mode ([HANDOFF.md](../../HANDOFF.md)), so this work
+is unscheduled; Trig is still supported, and keeps its own standings and leads.
 
 ## The goal and the bar
 

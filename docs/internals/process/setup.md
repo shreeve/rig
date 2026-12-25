@@ -120,7 +120,12 @@ These live in no repository and are the owner's to move:
   shows; its generator is in the record's tools.
 - **The notes folder** `~/Data/Code/Claude/rig/rig/`: session logs,
   probes, raw gate output. What was decided from it is in this
-  repository; it is history.
+  repository; the rest is history, but for two things that are only
+  there: the design of 0.8's standard library (`v1/api/stdlib-api.md`),
+  whose order of work and open decisions are beside this folder in
+  `~/Data/Code/Claude/rig/builder/080/PLAN.md`; and test generators not
+  taken into [test/search](../../../test/search/README.md), in
+  `~/Data/Code/Claude/rig/builder/after-0713/hunt/`.
 - **Claude's memory** for this project
   (`~/.claude/projects/-Users-shreeve-Data-Code-rig/memory/`). Its
   lasting rules, principles, and machine practice were moved into
