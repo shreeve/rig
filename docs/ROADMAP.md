@@ -124,9 +124,10 @@ change, so that a program migrates once for each:
   cleanup. [MIGRATING-0.7](MIGRATING-0.7.md#from-0712-to-0713) has the rewrite for
   each form (approved 2026-12-25, as are the details in the SPEC, the order in which a
   List drops its elements, and that a channel doesn't promise which waiting task gets a
-  value). The 136 functions on which the reference checker and the compiler still differ,
+  value). The 136 functions of the test suite on which the reference checker and the compiler still differ,
   and nine right programs that the reference doesn't accept, stay listed one by one in
-  [test/oracle](../test/oracle/), and stay open. A task that gives a write view has
+  [test/oracle](../test/oracle/), and stay open, as do two more differences that we found
+  outside the suite ([backlog](internals/backlog.md)). A task that gives a write view has
   [a rule of its own](../SPEC.md#tasks-that-give-a-write-view), and `task.all` takes one.
   That `task.all` also takes tasks that write and give no write view only accepts more
   programs, and can come at any time after 1.0.
@@ -233,7 +234,7 @@ sub main()
   0.4.0's and 3.4% more instructions, on one machine, by turns. Step by step, in time and
   instructions: 0.5.0 1.2% and 1.4%, 0.6.0 0.7% and 0.6%, 0.7.0 0.0% and 0.2%, 0.7.5 0.2%
   less of each, 0.7.10 2.5% and 1.3%, and since then 0.6% and 0.0%, where 0.3% of time
-  is within the noise. 0.7.13 adds 0.08% of instructions, counted on x86-64. The step to 0.7.10 holds the entry above. By pass, inlining lost the
+  is within the noise. 0.7.13 adds 0.07% of instructions, counted on x86-64. The step to 0.7.10 holds the entry above. By pass, inlining lost the
   most time, 11.7%, then ownership, 10.7%, resolve, 6.5%, and `other`, 6.1%. The guard could
   not see it: its baseline was from before 0.4.0's gains. The mark to measure against is
   0.4.0's compiler, beside the new one and by turns: its milliseconds of that day are no mark, since the

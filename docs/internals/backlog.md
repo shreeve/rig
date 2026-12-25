@@ -36,6 +36,19 @@ direction is in [ROADMAP](../ROADMAP.md), where the work stands in
   The change: a deferred body is judged after the drops of the names
   declared after it. Probe: the program above, `b: !B` a parameter, with
   a call that can fail after `h`.
+- **Two disagreements of the compiler and the reference checker that stand
+  in no list; test entries come next.** Both are the same in 0.7.12.
+  1. A value given to a call that fails is dropped inside the call. The
+     compiler lets the `catch` handler change what the value viewed; the
+     reference refuses it (C4), for it still counts the value's view there.
+     Probe: `n = give(Gd(s: ?x), -1) catch |_|`, with `!x.append(...)` in
+     the handler, `fun give(g: Gd, n: Int) -> Gd! from g` that returns an
+     error for `n < 0`, and a `Gd` with a `s: ?String` and a `drop` body.
+  2. `fun addv(xs: !List[Vw], s: ?String) -> !Vw keeps s`, with
+     `!xs.push(Vw(s: s))` and `return !xs[0]`. The compiler refuses the
+     function: "`addv` returns a view of `s`, but a call of it does not
+     count as a view of `s`"; the reference accepts it. As a `sub` that
+     only stores, both accept it.
 - An optional field whose default is an object held with a niche, `c:
   Own? = Own()` (or `.()`) for an object with a `String` field, fails in
   Zig: the default is a comptime `rig.pack(rig.Opt(Own), Own{})`, and
