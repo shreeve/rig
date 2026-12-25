@@ -6765,6 +6765,9 @@ test/reject/ownership/oracle_copy_of_a_`T`_beside_a_view_of_one,_returned.rig Pi
 test/reject/ownership/oracle_copy_of_a_`T`_beside_a_view_of_one,_returned.rig Pick.loop_last
 test/reject/ownership/oracle_copy_of_a_`T`_beside_a_view_of_one,_returned.rig Pick.pay_first
 test/reject/ownership/oracle_copy_of_a_`T`_beside_a_view_of_one,_returned.rig Pick.pay_last
+test/reject/ownership/oracle_copy_of_a_`T`_where_a_type_asks_it_of_another_parameter.rig beside
+test/reject/ownership/oracle_copy_of_a_`T`_where_a_type_asks_it_of_another_parameter.rig swapped
+test/reject/ownership/oracle_copy_of_a_`T`_where_a_type_asks_it_of_another_parameter.rig bounded
 test/reject/ownership/oracle_copy_of_a_list's_`T`s_no_bound_says_copy.rig looped
 test/reject/ownership/oracle_raw_block_that_breaks_a_rule.rig cast
 test/reject/ownership/oracle_raw_block_that_breaks_a_rule.rig field
