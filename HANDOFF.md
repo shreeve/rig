@@ -31,12 +31,16 @@ previous agents' private notes: what was decided is in this repository.
    releases and a checked workaround.
 4. Start on **[the first item](#next-in-order)** below.
 
-## State (with v0.7.13 tagged)
+## State (with v0.7.14 tagged)
 
-- **Release:** `v0.7.13` ([notes](docs/releases/v0.7.13.md)), tagged on the
+- **Release:** `v0.7.14` ([notes](docs/releases/v0.7.14.md)), tagged on the
   merge of its release commit, on which every release gate ran
-  (`tools/release-gates`). `v0.7.12` to `v0.7.5` are the merges of their
+  (`tools/release-gates`). `v0.7.13` to `v0.7.5` are the merges of their
   release commits, `v0.7.4` is 9624b1b38, `v0.7.3` is 7a571aa52.
+- **0.7.14 holds** ([CHANGELOG](CHANGELOG.md)): one memory-safety hole closed, in every release from 0.4.0
+  on: after `t = <t`, a program could read what `t` viewed once it was gone
+  ([advisory](docs/advisories/2026-12-25-name-moved-to-itself.md)); tests that hold two lines of the compiler which
+  no test held; and three tests of `std.net` and `std.http` that no longer race the system.
 - **0.7.13 holds** ([CHANGELOG](CHANGELOG.md)): an error passed on with `!` drops a
   task that can fail, held by a name, only where `errdefer <u` says so; the reference
   checker's differences from the compiler, each with its line, down from 226 to
@@ -146,7 +150,7 @@ merged ones. What is left:
 ## Next, in order
 
 0.8.0 is next, the standard library only ([ROADMAP.md](docs/ROADMAP.md)); 0.7.13 was the
-last of 0.7.x's language work. A memory-safety hole goes
+last of 0.7.x's language work, and 0.7.14 a safety release. A memory-safety hole goes
 before every item below, with an advisory.
 
 1. **What moved to later, and is tracked:** [the ROADMAP's list](docs/ROADMAP.md#moved-to-later-and-tracked).
@@ -161,7 +165,7 @@ before every item below, with an advisory.
 6. **Check cost:** 0.7.8 checks Trig with 0.32% more instructions, which the
    owner accepted, 0.7.9 with 0.57% more again, 0.7.10 with
    0.39% more and about 0.5% more time, whose cause is open, and 0.7.11 with
-   0.087% more (instructions, at 0713b3b72); 0.7.12's and 0.7.13's counts are on their release pages; `rig check` is slower than 0.4.0's too, an open regression ([ROADMAP.md](docs/ROADMAP.md#moved-to-later-and-tracked)); find it, and bring the sum back under 0.15% ([slow-rows.md](docs/internals/slow-rows.md), rows 11 to 13).
+   0.087% more (instructions, at 0713b3b72); the counts of 0.7.12 to 0.7.14 are on their release pages; `rig check` is slower than 0.4.0's too, an open regression ([ROADMAP.md](docs/ROADMAP.md#moved-to-later-and-tracked)); find it, and bring the sum back under 0.15% ([slow-rows.md](docs/internals/slow-rows.md), rows 11 to 13).
 7. **The release gates and the tag,** then Trig's pin.
 
 The owner's open decisions and their defaults are in his notes
@@ -177,9 +181,9 @@ git fetch --tags origin
 git ls-remote --heads origin           # main, plus the open branches above
 git worktree list                      # the main checkout, plus this one
 gh pr list                             # the PRs above
-git describe --tags origin/main        # v0.7.13-N-g... (v0.7.13 on the tag)
-git rev-parse 'v0.7.4^{commit}'        # 9624b1b38...; v0.7.5 to v0.7.13 are merges of their release commits
-ripsaw run -l rig:build -t 30m -- zig build && bin/rig --version   # prints "rig 0.7.13"
+git describe --tags origin/main        # v0.7.14-N-g... (v0.7.14 on the tag)
+git rev-parse 'v0.7.4^{commit}'        # 9624b1b38...; v0.7.5 to v0.7.14 are merges of their release commits
+ripsaw run -l rig:build -t 30m -- zig build && bin/rig --version   # prints "rig 0.7.14"
 swarm test/rig.rip -q                  # the core suite on the Mac, RIG_UNIT_LAUNCHER unset: green
 # optional, only while burst is up (the lead starts it: setup.md section 5, machines.md "burst"):
 ssh burst bash -s "$(git rev-parse origin/main)" < tools/burst-core   # the core suite on burst, GREEN

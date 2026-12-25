@@ -131,6 +131,10 @@ change, so that a program migrates once for each:
   [a rule of its own](../SPEC.md#tasks-that-give-a-write-view), and `task.all` takes one.
   That `task.all` also takes tasks that write and give no write view only accepts more
   programs, and can come at any time after 1.0.
+- **0.7.14, a small safety release** (owner, 2026-12-25). One memory-safety hole closed: after a line that
+  moves a name to itself, `t = <t`, a program could read what `t` viewed once it was gone
+  ([advisory](advisories/2026-12-25-name-moved-to-itself.md)). It adds nothing to the language
+  ([release notes](releases/v0.7.14.md)).
 - **0.8, std only.** Purely additive language items wait until
   after 1.0. std's remaining names and shapes, driven by programs
   that AI models and the ports write; Unicode 18, and zero-width

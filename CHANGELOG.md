@@ -18,6 +18,22 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## v0.7.14 (unreleased)
+
+The summary is in [docs/releases/v0.7.14.md](docs/releases/v0.7.14.md).
+
+> **Safety release.** 0.7.14 closes one memory-safety hole. After a line that moves a name to itself, `t = <t`, a program could read what `t` viewed once that was
+> changed or gone ([advisory](docs/advisories/2026-12-25-name-moved-to-itself.md)). Every release from 0.4.0 through 0.7.13 has it.
+
+### Breaking
+
+- **What a name views stays viewed up to a line that moves the name to itself.** `t = <t` counted as if `t` first got a new value, so the old `t` was unused before the line, and what it views could be changed, replaced, moved, or dropped there. Now the line is a use of the old `t`, as the SPEC says of every assignment: it evaluates its value first. The error is the usual one, "cannot reassign `s` while a read view of it is still in use". The same holds for `t = (<t)`, for the line with a type written, for the line in every branch of an `if` or every arm of a `match`, and for every name that is a view or holds one. Delete the line; [MIGRATING-0.7](docs/MIGRATING-0.7.md#from-0713-to-0714) has the rewrites.
+
+### Tests
+
+- Six tests hold two lines of the compiler that no test held: what a wait gives, `>t`, is a view that the rest of its statement still uses, and where a wait fails, only the views that its value held end. The compiler was right; with either line broken on purpose, no test had failed.
+- Three tests of `std.net` and `std.http` wait for the operating system itself, no longer for a seeded clock that runs ahead of it. Under load they could fail with no fault in Rig.
+
 ## v0.7.13 (2026-12-25)
 
 ### Breaking
