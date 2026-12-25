@@ -596,7 +596,7 @@ const Pure = struct {
             },
             .block => return self.stmt(e),
             .@"break", .@"continue", .@"return", .panic, .set, .@"while", .@"for", .labeled, .pass => return self.stmt(e),
-            .@"defer", .@"errdefer" => return self.reject(e, "defer", .{}, "it holds nothing to release", .{}),
+            .@"defer", .@"errdefer", .gives_up => return self.reject(e, "defer", .{}, "it holds nothing to release", .{}),
             .raw_block => return self.reject(e, "use `raw`", .{}, "it runs only checked code", .{}),
             .lambda => return self.reject(e, "make a closure", .{}, plain_rule, .{}),
             .move, .read, .write, .clone, .share, .weak, .box => return self.reject(e, "use `{s}`", .{self.text(e)}, "its values are plain, and copied where they go, so nothing is viewed, moved, or shared", .{}),

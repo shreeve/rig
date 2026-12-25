@@ -35,7 +35,9 @@ sub main()!
   a = *Chan[Int](4)
   b = *Chan[Int](4)
   fa = feed(+a, 3)&
+  errdefer <fa
   fb = feed(+b, 2)&
+  errdefer <fb
   n = 0
   a_open = true
   b_open = true

@@ -8845,7 +8845,7 @@ a `fun f() -> T!`, a `sub f()!`, `sub main()`, a closure whose type can
 fail, or a test. In a function, closure, or `drop` body that cannot
 fail, or inside deferred code, it is rejected: write `defer`. A deferred body may not move or drop
 outer bindings, even one it assigns again (`defer x = f(<x)`), or
-propagate with `!`. It runs after the values declared after it are
+propagate with `!`; `errdefer <u` below names a drop, and is no body. It runs after the values declared after it are
 dropped, so it may not read, through a view, a name declared after it,
 one with nothing to drop included. An exit inside a call's arguments,
 `!v.push(parse(w)!)`, leaves before the call starts, so a deferred body
@@ -8878,6 +8878,86 @@ sub main()
 
 ```error
 `errdefer` runs only when the function fails, and `log` cannot fail; use `defer`
+```
+
+**`errdefer <u`.** Alone on its line, straight after `u` is declared, this
+says that `u` is given up where an error leaves the function. It runs
+nothing and changes no order: what `u` still holds there is dropped in its
+turn, as it would be without the line, and a `u` that was moved or waited
+for by then has nothing to drop. A task that can fail needs it before a
+`!` that would drop it ([§18](#18-tasks)); on any other owner it only
+says so.
+
+- **Straight after** is a rule of the text alone. The line stands right
+  after the statement that declares `u`, or first in the body that `u` is
+  a parameter of, or first in the block that `u` heads: a loop's round,
+  the block of an `if` or `while` with `as u`, a match arm. Only other
+  lines of this form stand between, so `a, b = mk()` is followed by one
+  for each. It is written once for a `u`, and covers what is assigned to
+  `u` later; `new u` declares another name, with a line of its own.
+- **An error leaves the function** at a `!` that passes one on, and at a
+  `return` whose value is surely an error, `return Bad.no`. The line says
+  nothing about a `return` that gives a value or may give one, a
+  `break`, a `continue`, an `x?`, or the end of the block.
+- **A closure is a function here.** An error that leaves a closure leaves
+  the closure only. The line in its body names what the closure declares,
+  takes as a parameter, or, where it is called once, captures with `<`,
+  never a name of the function around it.
+- **Where there is no room** for a line (an arm or a closure on one line, a
+  ternary with `as u`) it cannot be written: write that part as a block.
+  A `!` in an arm's guard, or in the same condition as the `as u`, stands
+  before the block, so what it takes the error from is bound to a name
+  first.
+- **It has one form,** with no parentheses, block, condition, or second
+  name, and names what the body itself owns: a field, `@`, a module's name,
+  a view, an optional view, and plain data are rejected. In a generic body
+  a `T` may turn out to be plain data; there the line does nothing.
+
+```rig
+error Bad
+  no
+
+obj Noisy
+  n: Int
+  drop(!@)
+    print("drop", @n)
+
+fun check(n: Int) -> Int!
+  return Bad.no if n > 1
+  n
+
+fun f(n: Int) -> Int!
+  a = Noisy(n: 1)
+  errdefer <a
+  b = Noisy(n: 2)
+  check(n)! + a.n + b.n
+
+sub main()
+  print(f(5) catch -1)
+```
+
+```output
+drop 2
+drop 1
+-1
+```
+
+```rig reject
+fun work(n: Int) -> Int!
+  n
+
+fun f() -> Int!
+  u = work(1)&
+  k = 2
+  errdefer <u
+  k + work(3)! + >u!
+
+sub main()
+  print(f() catch 0)
+```
+
+```error
+`errdefer <u` stands straight after `u` is declared
 ```
 
 ---
@@ -16586,9 +16666,10 @@ task's whole life, so the task reads it in place and nothing changes it
 meanwhile. After `>u`, `xs` can be given a write view again. A task
 given a write view keeps it in use while it runs, and no value holds a
 write view ([Write views](#write-views)), so it is bound to a local
-where it is made, `t = fill(!xs, 3)&`, and waited for there, `>t`; it
-is not moved, held in a list, or returned. A `!x` that leaves `x` only
-read-only, a write view of a cell
+where it is made, `t = fill(!xs, 3)&`, and waited for there, `>t`, or
+dropped there by a statement `<t`, which ends it as the end of its scope
+does; it is not moved, held in a list, or returned. A `!x` that leaves
+`x` only read-only, a write view of a cell
 ([Write views of a cell](#write-views-of-a-cell)), counts for its task
 as a read view: `(!h).bump()&` of a `*Hits` that holds a Cell. A task
 whose views leave their places only read-only goes
@@ -16684,8 +16765,37 @@ with `<t` on every path that ends its scope, leaves it by a `return`, a
 `break`, a `continue`, or an `x?`, or writes a new value over it; one
 that some path there still holds is rejected, since its error would be
 lost. So is one no name holds, as in `_ = f()&`. A view of it neither
-settles it nor owes anything. Only where an error passes on (`!`) is
-the task dropped.
+settles it nor owes anything. One inside another value (a List, an
+array, a Map, an optional, a field, an enum's payload) is asked about
+once it is taken out as a task by itself, by a name, a call, a loop, an
+`as`, a `match`, or `??`. Dropped or written over before that, alone or
+with what holds it, it loses its error with no message.
+
+An error that leaves the function drops the tasks it still holds, and so
+their errors. The text says so: `errdefer <t`, straight after `t` is
+declared ([defer and errdefer](#defer-and-errdefer)), gives `t` up at every
+`!` after it. A `!` that would drop a task some path still holds, with no
+such line, is rejected, and so is one that would drop a set, `Tasks[T!]`.
+In a generic body this is asked of each instance whose type is such a
+task. A task no name owns yet has no line, so it may not be made or moved
+before a `!` of the same statement: in `pair(<t, g()!)` bind `g()!` first.
+
+What is asked, and where:
+
+- `<t`, `_ = <t`, and `<make()` each give a task up.
+- **Writing over a task** loses its error too, also through a write view of
+  it: `w = f()&` with `w: !Task[Int!]` is rejected. Writing over a part of
+  another value, `l[0] = f()&`, `b.t = f()&`, `o = none`, is not asked.
+- **A condition of several parts**, `if <o as t and n > 3`, is rejected:
+  `t` would be lost where `n > 3` is false. Ask the second inside.
+- **A guard** that is false gives the payload back to the subject, so an arm
+  `.one(t) if n > 3` is not asked. A guard that fails, `if g()! > 3`, is.
+- **What a pattern takes and does not name**, a payload's field that
+  `.one(:n)` leaves out, or the `_` of `for _ in <l`, is rejected.
+- **A generic body** is judged where it is called with such a task as its
+  `T`; a method nothing calls is not asked. Only `eq`, `order`,
+  `hash_into`, and `print`, of a type whose header names their API, are
+  judged where the type is made, since Rig calls them by itself.
 
 ```rig
 error Parity
@@ -16698,6 +16808,7 @@ fun half(x: Int) -> Int!
 fun both(a: Int, b: Int) -> Int!
   t = half(a)&
   u = half(b)&
+  errdefer <u
   x = >t!
   y = >u!
   x + y
@@ -16710,6 +16821,23 @@ sub main()
 ```output
 4
 -1
+```
+
+```rig reject
+fun half(x: Int) -> Int!
+  x / 2
+
+fun both(a: Int, b: Int) -> Int!
+  t = half(a)&
+  u = half(b)&
+  >t! + >u!
+
+sub main()
+  print(both(2, 6) catch -1)
+```
+
+```error
+the task `u` can fail, and an error passed on by this `!` drops it
 ```
 
 **Cancellation.** Canceling a task asks it to stop. Only a task that
@@ -17627,6 +17755,7 @@ fun take(ch: !Chan[Int]) -> Int!
 sub main()!
   c = *Chan[Int](2)
   t = take(!c)&
+  errdefer <t
   !c.send(5)!
   !c.send(6)!
   print(>t!, !c.recv()! ?? -1)
@@ -17677,6 +17806,7 @@ sub produce(ch: *Chan[Int], n: Int)!
 sub main()!
   ch = *Chan[Int](4)
   p = produce(+ch, 5)&
+  errdefer <p
   sum = 0
   loop
     v = !ch.recv()! ?? -1
@@ -17720,7 +17850,9 @@ fun fetch(n: Int, ms: Int) -> Int!
 
 sub main()!
   near = fetch(1, 1)&
+  errdefer <near
   far = fetch(2, 5000)&
+  errdefer <far
   match task.select(
     near: ?near.on_end(),
     far:  ?far.on_end(),
@@ -17767,6 +17899,7 @@ sub main()!
   ch = *Chan[Int](4)
   print(task.poll(got: !ch.on_recv()) == none)
   p = produce(+ch, 4)&
+  errdefer <p
   sum = 0
   open = true
   while open

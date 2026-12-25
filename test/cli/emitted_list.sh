@@ -21,7 +21,7 @@ S
     chmod +x $a
 done
 entry() { python3 "$P/emitted.py" entry "$1.rig" zig/base/$1.zig zig/head/$1.zig "$2" || fail $? "entry $1"; }
-{ printf 'base %s\nwrote E\nread R\n\n' "$BASE"; entry examples/tree "a number"; echo; entry bench/hash/map "in another order"; } >whole
+{ printf 'base %s\nwrote builder\nread reviewer\n\n' "$BASE"; entry examples/tree "a number"; echo; entry bench/hash/map "in another order"; } >whole
 ssh-keygen -q -t ed25519 -N '' -f owner && ssh-keygen -q -t ed25519 -N '' -f builder || fail $? "no keys"
 echo "owner $(cat owner.pub)" >signers; cp signers root/tools/release/owner.signers
 sign() { rm -f list.sig; ssh-keygen -q -Y sign -n "${2:-rig-release-emitted}" -f "$1" list 2>/dev/null || fail $? "sign"; }
@@ -74,7 +74,7 @@ bad() { # WHAT DIFFS TEXT SED: the whole list with one edit, signed
 bad "another release's" 1 "the list is written against bbb" "s/^base .*/base $(printf 'b%.0s' {1..40})/"
 bad "no base" 1 "0 lines \`base ...\`" '/^base/d'
 bad "read by nobody" 1 "0 lines \`read ...\`" '/^read/d'
-bad "read by who wrote it" 1 "E wrote the list and read it" 's/^read .*/read e/'
+bad "read by who wrote it" 1 "builder wrote the list and read it" 's/^read .*/read Builder/'
 bad "no reason" 1 "examples/tree.rig has no reason" '/^because a number/d'
 bad "a changed line" 2 "examples/tree.rig does not differ by exactly" 's/^|> 2/|> 3/'
 bad "a line of no form" 1 "not a line of the list: 'all of them'" '$s/$/\nall of them/'

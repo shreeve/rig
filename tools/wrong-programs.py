@@ -26,7 +26,7 @@ is the last release's:
   - so is one the base accepts and the new compiler refuses, by its new
     error: a right program refused by mistake shows here.
 
-A person reads both lists. Each kind has one whole program, and every id.
+A reviewer who did not write the change reads both lists. Each kind has one whole program, and every id.
 
 A program's id is its seed's name and a number, and the number alone decides
 how it is broken, so an id gives the same program while its seed's text is

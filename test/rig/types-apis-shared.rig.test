@@ -777,6 +777,7 @@ test "apis object shared a channel of frozen objects", seeds: 20, "6.0"
 
   fun drain(ch: *Chan[S]) -> Float!
     t = feed(+ch)&
+    errdefer <t
     n = 0.0
     while (!ch).recv()! as s
       n += s.area()

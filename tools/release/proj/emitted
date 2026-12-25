@@ -1,3 +1,16 @@
 # tools/release/proj/emitted: the programs of examples/ and bench/ for which this release's `rig emit` writes other Zig than the last
 # release's, each with its exact difference (emitted.py says how it is written). proj is red for a program that is not here, for an entry
-# that is not exactly so, and while the owner has not signed the list (emitted.sig; docs/internals/process/release.md, "Other Zig").
+# that is not exactly so, and for a named one too: that row the owner accepts in their own words, which name the programs
+# (docs/internals/process/release.md, "Other Zig").
+
+base f32c4b5946100e1a585e67a2240a3ef94ddb9609
+wrote builder
+read reviewer
+
+program examples/generics.rig
+because 0.7.12 checks the body of `larger` at each type it is built with, as 0.7.11 did for a body that drops a parameter on every path; the three lines are a check while Zig compiles, and no code that runs
+|96a97
+|>     comptime rig.asked(__rig_module, "generics.rig:52:1", "larger", "__rig_asked_1_1032", .{T, });
+|157a159,160
+|> 
+|> pub const __rig_asked_1_1032 = .{ .{ i64, }, .{ f64, }, };

@@ -579,7 +579,7 @@ pub fn synthList(self: *Checker, e: Sexp) Error!TypeId {
             try self.errAt(e, "a range `a..b` can only be used as a `for` loop source", .{});
             break :blk self.t().invalid_id;
         },
-        .@"while", .@"for", .labeled, .set, .destructure, .drop, .@"defer", .@"errdefer" => if (FlowCheck.isValueLoop(self, e)) FlowCheck.checkLoopValue(self, e, null, true) else if (try FlowCheck.noLoopValue(self, e, null)) |ty| ty else blk: {
+        .@"while", .@"for", .labeled, .set, .destructure, .drop, .gives_up, .@"defer", .@"errdefer" => if (FlowCheck.isValueLoop(self, e)) FlowCheck.checkLoopValue(self, e, null, true) else if (try FlowCheck.noLoopValue(self, e, null)) |ty| ty else blk: {
             try StmtCheck.checkStmt(self, e);
             break :blk self.t().void_id;
         },

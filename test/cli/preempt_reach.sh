@@ -124,13 +124,21 @@ sub main()!
   task.set_worker_count(4)
   stop = *Cell(0)
   r0 = reader(0, +stop)&
+  errdefer <r0
   r1 = reader(1, +stop)&
+  errdefer <r1
   r2 = reader(2, +stop)&
+  errdefer <r2
   r3 = reader(3, +stop)&
+  errdefer <r3
   r4 = reader(4, +stop)&
+  errdefer <r4
   r5 = reader(5, +stop)&
+  errdefer <r5
   r6 = reader(6, +stop)&
+  errdefer <r6
   r7 = reader(7, +stop)&
+  errdefer <r7
   q = sleeper()&
   ms = >q!
   !stop.add(1)

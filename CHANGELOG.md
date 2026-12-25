@@ -18,6 +18,20 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## v0.7.13 (unreleased)
+
+### Breaking
+
+- **An error passed on with `!` does not drop a task that can fail unasked.** Where a `!` left the function, each task still held was canceled and dropped, and its own error with it, with no message. Now the `!` is an error: "the task `u` can fail, and an error passed on by this `!` drops it, so its own error would be lost". Write `errdefer <u` on the line after `u` is declared; the message names the line. A set, `Tasks[T!]`, is held to the same, and so is a `T` of a generic body. A task made or moved before a `!` of the same statement, `pair(<t, g()!)`, has no such line: bind `g()!` first. A task held in a List, an optional, a field, or an enum's payload drops with its holder, unasked, as before.
+
+### Added
+
+- **`errdefer <u` gives `u` up where an error leaves the function.** Alone on its line, straight after `u` is declared, it names the drop that comes there anyway. It runs nothing, adds nothing to the program, and changes no order. It answers for a `!`, and for a `return` whose value is surely an error; a `return` that may succeed asks for `<u` or `>u!` as before. It covers the parameters of a function too, as its first lines, and the names a loop, an `as`, or a match arm binds, as the first line of their block. An `errdefer` with any other body that moves or drops a name of the function is refused as before, and the message offers this line.
+
+### Fixed
+
+- A `defer` or `errdefer` refused for moving a name is one error. Where the name was moved by the end of the scope too, a second one said that it "was moved" there.
+
 ## v0.7.12 (unreleased)
 
 The summary is in [docs/releases/v0.7.12.md](docs/releases/v0.7.12.md). [docs/MIGRATING-0.7.md](docs/MIGRATING-0.7.md#from-0711-to-0712) has a
@@ -32,8 +46,8 @@ program and the rewrite for each thing under "Breaking".
 
 ### Breaking
 
-- **A task that can fail is settled on every path.** A `Task[T!]` or `Tasks[T!]` dropped where its scope ends was an error only where every path dropped it. With a wait in one branch, one `match` arm, a loop's body before a `break`, or the right side of `and`, `or`, `??`, or `catch`, the other path dropped the task. Its error was lost with no message. Now it is an error where the task is made, with a note at the wait: ``the task `y` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost there: wait for it there too, `>y!`, or throw it away there, `<y` ``. A `select` with a time limit is the common case: `.late => -2` becomes a block with `<t` and `-2`. A generic body is held to the same for its `T`, and the call is refused. A view of the task neither settles it nor owes anything. An error passed on with `!` drops the task, as before.
-- **A task that can fail is not written over while it is held.** `y = f(2)&` over a `y` that was not waited for dropped the first task and its error. It did so through a write view of `y` too. Wait for the first (`>y!`) or throw it away (`<y`) before the new one. A task in a field, an element, or an optional is not asked about, there or at the end of its scope.
+- **A task that can fail, held by a name, is settled on every path** that ends its scope, leaves it by `return`, `break`, `continue`, or `x?`, or writes over it. That covers a task or a set of tasks that the name holds itself. Two things still drop one with no message: an error passed on with `!`, until 0.7.13, and a value that holds the task (a List, a Map, an array, an optional, a field, or an enum's payload), whenever that value drops it: at its end, when it is cleared, or when something else is written in the task's place. A `Task[T!]` or `Tasks[T!]` dropped where its scope ends was an error only where every path dropped it. With a wait in one branch, one `match` arm, a loop's body before a `break`, or the right side of `and`, `or`, `??`, or `catch`, the other path dropped the task. Its error was lost with no message. Now it is an error where the task is made, with a note at the wait: ``the task `y` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost there: wait for it there too, `>y!`, or throw it away there, `<y` ``. A `select` with a time limit is the common case: `.late => -2` becomes a block with `<t` and `-2`. A generic body is held to the same for its `T`, and the call is refused. A view of the task neither settles it nor owes anything.
+- **A task that can fail is not written over while it is held.** `y = f(2)&` over a `y` that was not waited for dropped the first task and its error. It did so through a write view of `y` too. Wait for the first (`>y!`) or throw it away (`<y`) before the new one. A task held inside another value (a List, a Map, an array, an optional, a field, or an enum's payload) is asked about only once it is taken out as a task by itself, by a name, a call, a loop, an `as`, a `match`, or `??`.
 - **A `return`, `break`, `continue`, or `x?` does not drop a task that can fail.** It is an error where the path leaves: ``the task `t` can fail, and this `return` drops it without waiting for it, so its error would be lost: before the `return`, wait for it, `>t!`, or throw it away, `<t` ``. `<t` cancels the task, as leaving did. Two hidden ways out count too. A later part of a condition fails, `if <o as t and n > 0`: ask the second part inside. An argument leaves after a task was made for an earlier one, `f(g()&, x?)`: give `x?` a name first.
 - **A task that can fail and has no name is not dropped.** `_ = f(9)&`, `_, n = pair()`, and `look(?mk())` dropped the task with no message. So did a `_` that takes one: in a loop over a list the loop takes, `for _ in <l`; in `if <o as _`; and in a `match` or `matches` that takes its subject and leaves out the field with the task, `.one(:n)` or `.one`. Name it, then wait for it or throw it away. Only `<` throws a task away: `<mk()`, `<t`, or `_ = <t`.
 - **A last value that is an error is rejected in a function that gives an optional error too.** In a function that gives `(Bad?)!`, the last line `Bad.no` was checked as a result, and the program left with a failure. It is an error now, as for every other `T!` and as the SPEC says: ``an error value meets `Bad?!` only as the operand of `return`: write `return Bad.no`; to give it as the result, hold it first, `x: Bad? = Bad.no` ``. A bare `.no` as the last value is refused in the same way: ``name its set, `return Bad.no` ``.
@@ -63,7 +77,7 @@ program and the rewrite for each thing under "Breaking".
 - A pattern that names a member its error set does not have is an error also where the subject is a union of sets, or any `error`: ``no variant `badq` on enum `E` ``. With fields, `E.badq(at)`, `rig check` accepted it, and Zig stopped the build.
 - A method that does not fit an API of another module has that error. A call that then asked for the API's associated type stopped `rig check` with an internal error.
 - A call that can fail and is not handled has that one error. What uses its result has none that only follows from it.
-- Text over several lines left open in a slot of a template, ``print(`a{size("""``, has its error. `rig check` stopped with an internal error.
+- Text over several lines left open in a slot of a template, ``print(`a{size("""``, has its error. `rig check` crashed.
 - No message names a type `invalid`: a type made with a part that is not known is not known itself.
 - Bounds of the type's parameter in the brackets of a method in its body, `fun out[T: Copy](?@)`, are one error, which shows the method declared outside the body.
 - Where several instances with two type parameters or more break a rule of a generic body, each is reported, not the first alone.
@@ -73,9 +87,9 @@ program and the rewrite for each thing under "Breaking".
 
 ### Release gates
 
-- `wrong` is new: it breaks each program of the repository three ways and holds `rig check` against the last release's.
+- `wrong` is new: it breaks each program of the repository three ways, and each with an associated type in every place in turn too, and holds `rig check` against the last release's.
 - `guards` is red where it could not time every pass on a quiet machine. It could end green without.
-- `proj` takes a list of programs whose emitted Zig may differ from the last release's, `tools/release/proj/emitted`. The list counts only with the owner's signature, made with a key that the release before names. 0.7.12 has no list.
+- `proj` holds the programs whose emitted Zig differs from the last release's against a list with the exact lines, `tools/release/proj/emitted`. A named program still turns it red, and only the owner accepts it, in their own words. 0.7.12 names one, `examples/generics.rig`: three added lines and none changed, a check while Zig compiles of the types that `larger` is built with. No code that runs comes from them.
 
 ## v0.7.11 (2026-12-24)
 

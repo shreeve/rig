@@ -178,6 +178,7 @@ test "apis object crossing a channel of boxes", seeds: 20, "60 3"
   ch = *Chan[J](1)
   p = produce(+ch)&
   c = consume(+ch)&
+  errdefer <c
   >p!
   print(>c!, 3)
 

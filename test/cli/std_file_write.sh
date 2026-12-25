@@ -46,7 +46,9 @@ fun put(path: String, n: Int) -> Bool!
 sub main()!
   a = put(String("t/1/a.bin"), 1000)&
   b = put(String("t/2/b.bin"), 300000)&
+  errdefer <b
   c = put(String("t/1/c.bin"), 7)&
+  errdefer <c
   print(>a!, >b!, >c!)
 EOF2
 

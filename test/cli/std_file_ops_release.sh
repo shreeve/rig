@@ -49,10 +49,12 @@ fun many() -> Int!
 sub stress(n: Int)!
   for _ in 0..n
     t = first()&
+    errdefer <t
     time.sleep(ms: 1)!
     _ = <t.cancel() catch |e| -2
   for i in 0..n
     t = many()&
+    errdefer <t
     time.sleep(us: (i % 3) * 100)!
     _ = <t.cancel() catch |e| -2
   # Calls the canceled tasks left running finish, and close what they hold.

@@ -215,7 +215,7 @@ fn contextOf(self: *Checker, a: At) Context {
             return .skip;
         },
         .index, .inst => if (a.at == ir.slot(.member, .object)) return .skip,
-        .read, .write, .move, .share, .weak, .box, .drop, .propagate, .paren, .spread, .destructure => return .skip,
+        .read, .write, .move, .share, .weak, .box, .drop, .gives_up, .propagate, .paren, .spread, .destructure => return .skip,
         .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write, .captures => return .skip,
         .set => if (a.at == ir.slot(.set, .target)) return .skip,
         .@"for" => if (a.at == ir.slot(.@"for", .source)) {
@@ -735,7 +735,7 @@ fn missed(self: *Checker, node: Sexp, parent: Sexp, at: usize, found: []const Fo
     }
     switch (kind) {
         .member, .index, .inst => if (at == ir.slot(.member, .object)) return,
-        .read, .write, .move, .share, .weak, .box, .drop, .propagate, .propagate_none, .paren, .spread, .destructure => return,
+        .read, .write, .move, .share, .weak, .box, .drop, .gives_up, .propagate, .propagate_none, .paren, .spread, .destructure => return,
         .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write, .captures => return,
         .@"??" => if (at == ir.slot(.@"??", .left)) return,
         .set => if (at == ir.slot(.set, .target)) return,

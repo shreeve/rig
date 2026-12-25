@@ -113,9 +113,14 @@ sub main()
 ```
 
 A task that can fail carries its error back. One the program forgets
-would lose that error, so the compiler asks for the wait, on every path
-that ends the scope or leaves it by `return`, `break`, `continue`, or
-`x?` (`<t` throws a task away on purpose):
+would lose that error. So where a name holds the task, the compiler asks
+for the wait on every path that ends the scope, leaves it by `return`,
+`break`, `continue`, or `x?`, or writes over the task (`<t` throws a
+task away on purpose). One thing still drops a task unasked, and its
+error with it: a value that holds the task (a List, a Map, an array, an
+optional, a field, or an enum's payload), at its end, when it is
+cleared, or when something else is written in the task's place.
+Here `main` forgets `t`:
 
 ```rig reject
 error Parity
@@ -132,6 +137,35 @@ sub main()
 
 ```error
 the task `t` can fail, and it is dropped where its scope ends without being waited for
+```
+
+An error that leaves the function drops the tasks it still holds, so the
+compiler asks there too, at the `!`. The answer is one line, right after
+the task: `errdefer <t` says that `t` is given up if the function fails.
+It runs nothing; the task is canceled and waited for, as it would be
+anyway.
+
+```rig
+error Parity
+  odd
+
+fun half(x: Int) -> Int!
+  return Parity.odd if x % 2 == 1
+  x / 2
+
+fun both(a: Int, b: Int) -> Int!
+  t = half(a)&
+  u = half(b)&
+  errdefer <u      # `>t!` may fail while `u` still runs
+  x = >t!
+  x + >u!
+
+sub main()
+  print(both(2, 6) catch -1, both(3, 6) catch -1)
+```
+
+```output
+4 -1
 ```
 
 ## Many tasks at once
@@ -338,7 +372,9 @@ sub main()!
   a = *Chan[Int](2)
   b = *Chan[Int](2)
   p = numbers(+a, 5)&
+  errdefer <p
   q = squares(+a, +b)&
+  errdefer <q
   while !b.recv()! as v
     print(v)
   >q!  # before `p`, which may wait for room forever if `q` failed

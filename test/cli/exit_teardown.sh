@@ -49,6 +49,7 @@ sub main()!
     !keep.push(<b)
   started = *Chan[Int](3)
   ts = Tasks[Void!]()
+  errdefer <ts
   for _ in 0..3
     !ts.add(spin(+started)&)
   for _ in 0..3
@@ -68,6 +69,7 @@ fun nap(ms: Int) -> Int!
 
 sub main()!
   ts = Tasks[Int!]()
+  errdefer <ts
   for i in 0..4
     !ts.add(nap(100000 + i)&)
   time.sleep(ms: 5)!

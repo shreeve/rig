@@ -2702,7 +2702,7 @@ pub const Checker = struct {
                 .drop => "drop",
                 .pass => "`pass`",
                 .rarely => "`rarely`",
-                .@"defer", .@"errdefer" => "deferred statement",
+                .@"defer", .@"errdefer", .gives_up => "deferred statement",
                 else => "jump",
             };
             // A local named like the word alone on the last line reads as it.
@@ -4370,6 +4370,12 @@ pub const Checker = struct {
                 .type, .TypeOf => .type,
                 else => null,
             };
+        }
+
+        /// Whether `b` is answered as the program compiles: what it is
+        /// given, a type or a constant, never runs. A cast's operand does.
+        pub fn compiles(b: Builtin) bool {
+            return b.isSafe() or b.query() != null;
         }
     };
 

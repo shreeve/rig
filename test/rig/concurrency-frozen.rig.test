@@ -104,6 +104,7 @@ test "frozen in par and channels", seeds: 20, '''
   print(par.map(?[1, 2, 3], |+cfg, x| x * cfg.k))
   ch = *Chan[*Frozen[Cfg]](1)
   t = give(+ch, +cfg)&
+  errdefer <t
   if (!ch).recv()! as got
     print(got.k)
   >t!

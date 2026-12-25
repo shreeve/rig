@@ -1049,7 +1049,8 @@ const Lowerer = struct {
             .destructure => try l.destructure(s, r),
             .drop => try l.dropStmt(s, r),
             .@"return", .@"break", .@"continue" => try l.jump(s, r),
-            .pass, .rarely => {},
+            // `errdefer <u` names a drop that comes anyway: it makes no code.
+            .pass, .rarely, .gives_up => {},
             .block => {
                 const b = try l.blockRegion(s, .block);
                 try l.step(r, .{ .region = b });

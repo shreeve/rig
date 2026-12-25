@@ -150,6 +150,10 @@ ROWS = [
     (r'say so: `(?P<tail>keeps [^`]+)`', 'header'),
     # A type's header, and the start of the method's written outside it.
     (r'`(?P<type>(?:obj|enum) [^`]+)`, and declare it as `(?P<method>[^`]+)`', 'outside'),
+    # What an error gives up, on a line of its own after the declaration, or
+    # first in what the name heads.
+    (r'write `(?P<line>errdefer <\w+)` on the line after `\w+` is declared, line (?P<row>\d+)', 'after'),
+    (r'write `(?P<line>errdefer <\w+)` as the first line of the (?:block that `\w+`, on line (?P<row>\d+), heads|(?P<body>function|closure))', 'after'),
     # A method moved out of its type's body, under the header given.
     (r'declare the method outside it, `(?P<method>(?:pub )?(?:fun|sub) [^`]+)`', 'away'),
     # An API taken off a type's header, and the method that meets it
@@ -215,7 +219,7 @@ def shown(how, g):
         return f"{g['fixes']}, no ? before {g['shown']}"
     if how == 'bound':
         return f"[{g['param']}: {g['bound']}]"
-    return ', then '.join('use ' + g[k] if k == 'use' else g[k] for k in ('bind', 'temp', 'type', 'method', 'add', 'tail', 'use', 'subject', 'sigil', 'over', 'fix', 'other', 'discard', 'code') if k in g)
+    return ', then '.join('use ' + g[k] if k == 'use' else g[k] for k in ('bind', 'temp', 'type', 'method', 'add', 'tail', 'use', 'subject', 'sigil', 'over', 'fix', 'other', 'discard', 'line', 'code') if k in g)
 
 
 # A token of a line: text, a name, a number, an operator, or a character.
@@ -389,6 +393,24 @@ def apply(lines, at, col, how, g, msg=''):
             ok = put(row, (text[:i] + 'hint_tmp' + text[i + len(g['temp']):], (i, i + 8)) if i >= 0 else None)
         if not ok:
             return None
+    elif how == 'after':
+        # Past the statement on line `row`, whose own lines are deeper or
+        # close a bracket; or first in the block line `row` heads.
+        first = 'the first line of' in msg
+        if 'row' in g:
+            r = int(g['row'])
+        else:
+            # A generic's body, whose function or method the message opens with.
+            of = re.match(r'`(?:.*\]\.)?(\w+)(?:\[.*?\])?` breaks a rule in the generic body', msg)
+            header = r'\s*(pub\s+)?(inline\s+)?(fun|sub)\b' if g['body'] == 'function' else r'.*\|[^|]*\|\s*(#.*)?$'
+            r = next((r for r in (range(1, len(lines) + 1) if of else headers(lines, at)) if re.match(header + (rf'.*\b{of[1]}\b' if of else ''), lines[r - 1])), None)
+            if r is None:
+                return None
+        deep = indent(lines[r - 1]) + (2 if first else 0)
+        while not first and r < len(lines) and lines[r].strip() and (indent(lines[r]) > deep or lines[r].strip()[0] in ')]'):
+            r += 1
+        lines.insert(r, ' ' * deep + g['line'])
+        edit[r + 1] = (0, len(lines[r]))
     elif how == 'decl':
         m = re.match(r'^(\s*\w+: )(.+?) =', text)
         if not m or not put(at, (m.group(1) + g['type'] + text[m.end(2):], (m.start(2), m.start(2) + len(g['type'])))):
@@ -742,7 +764,7 @@ def offers(before, exact, src):
                 # A binding's statement is the program's own line, written
                 # again: only the code bound is new.
                 new = g['bind'] if how == 'bind' and 'fix' in g else shown(how, g)
-                if how not in ('join', 'bare', 'over', 'remove', 'away', 'addition', 'renamed') and template(new, src, at):
+                if how not in ('join', 'bare', 'over', 'remove', 'away', 'addition', 'renamed', 'after') and template(new, src, at):
                     yield at, col, msg, 'template', shown(how, g)
                 else:
                     yield at, col, msg, how, g

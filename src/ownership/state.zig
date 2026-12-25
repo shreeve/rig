@@ -229,6 +229,11 @@ pub const Var = struct {
     /// (`sema.dropRunsBody`): dropping it at scope exit may read what it
     /// captured.
     env_drop_reads: bool = false,
+    /// What an `e!` asks of it (`exits.checkPassedOn`): `given_up`, nothing,
+    /// since `errdefer <u` stands straight after its declaration and gives up
+    /// what it still holds where an error leaves the function; `told`, nothing
+    /// more, since an error at an earlier `e!` names the line that mends all.
+    at_error: enum(u8) { asked, told, given_up } = .asked,
     /// Element of `for x in ?list` over a resource List: a view of
     /// the slot.
     loop_view: bool = false,
@@ -334,8 +339,9 @@ pub const Scope = struct {
 
 /// A `defer` or `errdefer` body, the region LIR made for it, and the
 /// number of vars declared before it: the rest are dropped before it
-/// runs. An `errdefer` runs only at an exit that fails.
-pub const Deferred = struct { body: Sexp, r: ?lir.RegionId, vars: u32, err_only: bool };
+/// runs. An `errdefer` runs only at an exit that fails. `moves` is the var
+/// outside it that it is refused for moving.
+pub const Deferred = struct { body: Sexp, r: ?lir.RegionId, vars: u32, err_only: bool, moves: ?VarId };
 
 /// An error whose last part, from `cut` on, binds a temporary to a name
 /// first, before a statement of the block that spans `lo`..`hi` of the
@@ -743,6 +749,9 @@ pub const Checker = struct {
     /// True while a closure's captures are walked where it is made.
     capturing: bool = false,
     reachable: bool = true,
+    /// Walking what a builtin such as `$size` is given, which never runs
+    /// (`exits.givenTypes`): an `Int?` there gives up no task.
+    unrun: bool = false,
     /// Non-zero while computing a loop fixpoint: diagnostics suppressed.
     quiet: u32 = 0,
     /// The lowered body being walked, whose LIR gives each expression's

@@ -61,8 +61,11 @@ change, so that a program migrates once for each:
   reads](advisories/2026-12-24-task-that-writes.md), [an associated type that is a
   write view](advisories/2026-12-24-item-that-is-a-write-view.md), and [which ways
   out of a function fail](advisories/2026-12-24-which-ways-out-fail.md). And four
-  pieces: a method may bound its type's parameters by itself; a task that can fail
-  is settled on every path; the compiler stops where it has no answer; and
+  pieces: a method may bound its type's parameters by itself; a task that can fail,
+  held by a name, is settled on every path, though an error passed on with `!` still drops it
+  (until 0.7.13), and so does a value that holds the task (a List, a Map, an array, an
+  optional, a field, or an enum's payload), whenever that value drops it: at its end, when
+  it is cleared, or when something else is written in the task's place; the compiler stops where it has no answer; and
   0.7.10's fault with a method's own bound is mended ([release
   notes](releases/v0.7.12.md)). The 0.7.11 notes called it the last of the
   language work. It is not: 0.7.13 follows. The reference checker's generic
@@ -181,10 +184,11 @@ Trig are done (owner, 2026-11-07).
 
 ## Moved to later, and tracked
 
-What a release's notes said would come, and did not. An entry leaves this list only
-when it is done, or when the owner drops it. Until then the known limits of each
-release name it. A `pending` program is held by the doc suite: it fails there on
-the day it works.
+What a release's notes said would come, and did not; what our verification still
+owes a release, where one check has no second beside it; and a limit that needs a
+design of its own. An entry leaves this list only when it is done,
+or when the owner drops it. Until then the known limits of each release name it.
+A `pending` program is held by the doc suite: it fails there on the day it works.
 
 - **A value of `T` read through a view, beside a call that changes it** (0.7.10's notes,
   for 0.7.11; then for 0.7.12). It is refused, though safe. Copy the value first,
@@ -241,6 +245,26 @@ sub main()
 ```output
 dee
 ```
+
+- **The reference checker, on generic bodies whose associated type is a write view**
+  (verification debt; the owner, 2026-12-24; 0.7.12's notes name it). Of 1,780 generated
+  programs that must be refused, in which a generic body gives away a task that holds
+  such an item, the reference checker of 0.7.12 refuses 24, for another
+  mistake in them, is undecided on 1,420, and does not judge 336, whose types are wrong. All 1,344 that 0.7.11 wrongly accepted are
+  among the 1,420. The compiler refuses all 1,780, 1,344 of them by 0.7.12's rule; on those
+  the reference gives no answer at all. What is missing: the reference reads an instance as an ordinary function,
+  written out at its types, and here that form does not pass the type check, so it
+  abstains. [The record](history/records/2026-12/reference-items/README.md) has the
+  programs and how to count again. Goes to: after 0.7.12, before 0.9's freeze. It leaves
+  this list only when the reference refuses all that it can judge, today 1,444 of the
+  1,780, or by the owner's word.
+- **A task that can fail, inside another value** (a design issue; the owner, 2026-12-24;
+  0.7.12's notes name it). The compiler asks what becomes of such a task's error where a
+  name holds the task, or where it is taken out as a task by itself. Inside a List, an
+  array, a Map, an optional, a field, or an enum's payload it does not: dropped or written
+  over there, alone or with what holds it, the task loses its error with no message (SPEC,
+  "Drop."). The aim: what a task still owes survives wrapping, storage, and extraction
+  wherever practical. That needs a design of its own, and no version is promised.
 
 ## Language
 
