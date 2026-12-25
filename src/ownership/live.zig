@@ -398,7 +398,9 @@ const Builder = struct {
             .store => |x| {
                 // A value read where it runs (`lowering.isPureArg`) is
                 // read at the store, after the target's base and indexes.
-                if (lowering.isPureArg(bd.c.sema, lowered.nodeOf(bd.b, x.value))) {
+                // A name has neither, and takes its new value once that is
+                // read: `w = <w` uses the `w` it replaces.
+                if (bd.f.exprs.items[x.target] != .@"var" and lowering.isPureArg(bd.c.sema, lowered.nodeOf(bd.b, x.value))) {
                     try bd.target(x.node, x.target);
                     try bd.expr(x.value);
                 } else {

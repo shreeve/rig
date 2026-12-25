@@ -359,7 +359,9 @@ test "net split without tasks", "pong"
 
 test "net tasks share a listener", seeds: 20, timeout: 60, "8"
   # Tasks that share a listener each wait for a connection of their own,
-  # and each connection wakes one.
+  # and each connection wakes one. One that is never woken waits until
+  # the test's own timeout: under a seed, a deadline here would pass at
+  # once while a busy system still has a connection on its way.
   use std.time
 
   fun take(l: ?net.Listener) -> Int!
@@ -378,7 +380,7 @@ test "net tasks share a listener", seeds: 20, timeout: 60, "8"
   for 0..8
     !cs.push(net.connect(String("127.0.0.1:", port))!)
   n = 0
-  for x in time.within(5, |<ts| >ts!)!
+  for x in >ts!
     n += x
   print(n)
 
@@ -476,26 +478,26 @@ test "net a write to a closed peer fails when a broken pipe dies", seeds: 20, "f
     print("failed")
   _ = >t!
 
-test "net set_no_delay on a connection the other end reset", seeds: 20, "true"
+test "net set_no_delay on a connection the other end reset", seeds: 20, "reset"
   # A connection the other end reset takes `set_no_delay` and changes nothing:
   # macOS refuses a socket option on one reset, as on one reset before it
   # was accepted, which the accept sets to send each write at once.
-  use std.time
-
+  # `c` closes with "y" unread, which resets the connection, and the read
+  # waits in the system until the reset is there: a sleep would not,
+  # as under a seed it takes no real time.
   l = net.listen("127.0.0.1:0")!
   c = net.connect(String("127.0.0.1:", l.port()))!
   s = l.accept()!
+  (!s).write("xy")!
+  got = String()
+  _ = (!c).read(!got, 1)!
   _ = <c
-  failed = false
-  for 0..400
-    (!s).write("x") catch |e|
-      failed = true
-    if failed
-      break
-    time.sleep(ms: 5)!
-  !s.set_no_delay(false)
-  !s.set_no_delay(true)
-  print(failed)
+  _ = (!s).read(!got, 1) catch |e|
+    !s.set_no_delay(false)
+    !s.set_no_delay(true)
+    print("reset")
+    return
+  print("no reset")
 
 fail "net split no write after the writer's close", "5:3: use of `w` after move"
   l = net.listen("127.0.0.1:0")!

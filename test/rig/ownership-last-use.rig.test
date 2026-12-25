@@ -317,6 +317,143 @@ test "last use of a read view re-pointed by a match whose arm writes", '''
     _ => ?u[0..1]
   print(r[0], v.len)
 
+# A name moved into itself, `w = <w`, is used there: what it views stays
+# viewed up to the assignment, and past it by the new value.
+
+fail "a name moved into itself keeps what it views in use", "7:8: cannot use `xs` while a write view of it is still in use", "16:8: cannot use `xs` while a write view of it is still in use", "24:8: cannot use `s` while a write view of it is still in use", "32:3: cannot change `xs` while a read view of it is still in use", "39:3: cannot change `xs` while a read view of it is still in use", "45:3: cannot change `xs` while a read view of it is still in use", "52:3: cannot change `xs` while a read view of it is still in use", "59:3: cannot change `xs` while a read view of it is still in use", "68:5: cannot change `xs` while a read view of it is still in use", "76:5: cannot change `xs` while a read view of it is still in use", "86:5: cannot change `xs` while a read view of it is still in use", "92:3: cannot change `xs` while a read view of it is still in use", errors: 12
+  obj View
+    at: []Int
+
+  sub slice()
+    xs = List([5, 6])
+    w = !xs
+    p = ?xs[0..]
+    w = <w
+    for i in 0..1000
+      !w.push(i)
+    print(p[0])
+
+  sub element()
+    xs = List([5, 6])
+    w = !xs
+    p = ?xs[0]
+    w = <w
+    !w.push(1)
+    print(p)
+
+  sub text()
+    s = String("ab")
+    w = !s
+    p = ?s[0..]
+    w = (<w)
+    !w.append("c")
+    print(p)
+
+  sub read()
+    xs = List([5, 6])
+    p = ?xs[0..]
+    !xs.push(1)
+    p = <p
+    print(p[0])
+
+  sub unused()
+    xs = List([5, 6])
+    p = ?xs[0..]
+    !xs.push(1)
+    p = <p
+
+  sub object()
+    xs = List([5, 6])
+    v = View(at: ?xs[0..])
+    !xs.push(1)
+    v = <v
+    print(v.at[0])
+
+  sub array()
+    xs = List([5, 6])
+    a = [?xs[0..], ?xs[1..]]
+    !xs.push(1)
+    a = <a
+    print(a[0][0])
+
+  sub optional()
+    xs = List([5, 6])
+    p: ([]Int)? = ?xs[0..]
+    !xs.push(1)
+    p = <p
+    if p as q
+      print(q[0])
+
+  sub branch()
+    xs = List([5, 6])
+    p = ?xs[0..]
+    if xs.len > 1
+      !xs.push(1)
+      p = <p
+    print(p[0])
+
+  sub pass()
+    xs = List([5, 6])
+    p = ?xs[0..]
+    for i in 0..3
+      !xs.push(i)
+      p = <p
+    print(p[0])
+
+  sub step()
+    xs = List([5, 6])
+    p = ?xs[0..]
+    n = 0
+    while n < 3: p = <p
+      n += 1
+      !xs.push(n)
+
+  sub deferred()
+    xs = List([5, 6])
+    p = ?xs[0..]
+    defer print(p[0])
+    !xs.push(1)
+    p = <p
+
+  sub main()
+    slice()
+    element()
+    text()
+    read()
+    unused()
+    object()
+    array()
+    optional()
+    branch()
+    pass()
+    step()
+    deferred()
+
+test "a name moved into itself views on, and ends at its last use", '''
+  5 1
+  7 5
+  9 2
+'''
+  xs = List([5, 6])
+  ys = List([7])
+  w = !xs
+  for i in 0..2
+    w = <w
+    !w.push(i)
+  w = <w
+  p = ?xs[0..]
+  p = <p
+  print(p[0], p[3])
+  !xs.push(9)
+  p = ?ys[0..]
+  p = <p
+  print(p[0], xs.len)
+  w = !ys
+  w = <w
+  !w.push(8)
+  q = ?xs[4]
+  print(q, w.len)
+
 fail "last use of a view held across passes of a match on a branch", "cannot change `e` while a write view of it is still in use"
   # `keep = ?r.v[..]` is reached through the arm's write view of `e`, so
   # it counts as a view of `e` (Core s7); the next pass makes `!e` while
