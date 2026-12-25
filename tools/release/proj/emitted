@@ -3,7 +3,7 @@
 # that is not exactly so, and for a named one too: that row the owner accepts in their own words, which name the programs
 # (docs/internals/process/release.md, "Other Zig").
 
-base 63fc756951e7f81a3c9d95f48b1ae86f81b348d3
+base 496b59f90f59b74f08addddcadba05e43c9f29f9
 wrote builder
 read reviewer
 
