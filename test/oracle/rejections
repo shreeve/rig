@@ -7917,3 +7917,5 @@ test/reject/ownership/errdefer_drop,_such_a_branch_and_one_that_may_give_a_value
 test/reject/ownership/errdefer_drop,_such_a_type_and_a_real_`!`.rig given
 test/reject/ownership/errdefer_drop,_such_a_type_and_a_real_`!`.rig object
 test/reject/ownership/errdefer_drop,_such_a_type_and_a_real_`!`.rig held
+test/reject/ownership/names_h98_b_loop2.rig main
+test/reject/ownership/names_h98_b_loop3.rig main

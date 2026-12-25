@@ -212,8 +212,6 @@ box.recv_view_then_write.ctor run prod-rejects ref-gap a view of the temporary `
 # programs. A view `k` keeps of an `if !o as w` binding (or a `for w in
 # !xs` element) outlives a loop pass, and the next pass's `!o` writes
 # what it views: the oracle keeps no loan across the pass.
-test/reject/ownership/names_h98_b_loop2.rig main prod-rejects ref-gap a view kept from an `if !o as w` binding across loop passes, while the next pass's `!o` writes `o`
-test/reject/ownership/names_h98_b_loop3.rig main prod-rejects ref-gap a view kept from a `for w in !xs` element across loop passes, while the next pass's `!xs` writes `xs`
 
 # Not entries (prod-accepts differences cannot be allowlisted; no suite
 # program holds them): a `?` view of a value a header makes, in a generic

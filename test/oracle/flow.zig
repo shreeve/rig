@@ -65,24 +65,29 @@ const State = struct {
     /// The vars that may hold a task that can fail, waited for on no path
     /// here (T3).
     owed: Bits,
+    /// The loans whose place may still be the one they were made on: its
+    /// var's scope has not ended since, which a loop's next pass opens
+    /// anew.
+    same: Bits,
     holds: []Bits,
 
     fn init(a: std.mem.Allocator, nv: usize, nl: usize, nh: usize) !State {
         const holds = try a.alloc(Bits, nv);
         for (holds) |*h| h.* = try Bits.init(a, nl);
-        return .{ .empty = try Bits.init(a, nv), .gone = try Bits.init(a, nh), .owed = try Bits.init(a, nv), .holds = holds };
+        return .{ .empty = try Bits.init(a, nv), .gone = try Bits.init(a, nh), .owed = try Bits.init(a, nv), .same = try Bits.init(a, nl), .holds = holds };
     }
 
     fn clone(self: State, a: std.mem.Allocator) !State {
         const holds = try a.alloc(Bits, self.holds.len);
         for (holds, self.holds) |*h, s| h.* = try s.clone(a);
-        return .{ .empty = try self.empty.clone(a), .gone = try self.gone.clone(a), .owed = try self.owed.clone(a), .holds = holds };
+        return .{ .empty = try self.empty.clone(a), .gone = try self.gone.clone(a), .owed = try self.owed.clone(a), .same = try self.same.clone(a), .holds = holds };
     }
 
     fn merge(self: State, other: State) bool {
         var changed = self.empty.merge(other.empty);
         changed = self.gone.merge(other.gone) or changed;
         changed = self.owed.merge(other.owed) or changed;
+        changed = self.same.merge(other.same) or changed;
         for (self.holds, other.holds) |h, o| changed = h.merge(o) or changed;
         return changed;
     }
@@ -528,7 +533,11 @@ const Checker = struct {
             self.take(w, st, flow);
             self.toCaller(w, st, flow, true);
         }
+        if (op.loan) |l| st.same.set(l);
         if (op.kill) |k| {
+            if (op.scope_end) for (self.f.loans.items, 0..) |l, li| {
+                if (l.root == k) st.same.unset(li);
+            };
             st.empty.set(k);
             st.holds[k].clear();
             // A read view made through a write view limits the write
@@ -688,7 +697,11 @@ const Checker = struct {
                 if (!live.has(u)) continue;
                 for (self.f.loans.items, 0..) |l, li| {
                     if (!st.holds[u].has(li)) continue;
-                    if (op.loan != null and op.loan.? == li) continue;
+                    // A call's own loan is that of the view it was given
+                    // of its receiver. The loan a view makes is new: a var
+                    // that carries it has it from a loop's pass before, on
+                    // the same place unless that was a name of that pass.
+                    if (op.loan) |own| if (own == li and (op.what == .call or !st.same.has(li))) continue;
                     if (!conflicts(l, @intCast(li), acc)) continue;
                     try self.report(.C4, op.pos, "cannot {s} `{s}` while a {s} loan of it is live (L{d}, carried by `{s}`#{d})", .{
                         switch (acc.kind) {
