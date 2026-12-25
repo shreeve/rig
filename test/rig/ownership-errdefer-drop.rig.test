@@ -3796,3 +3796,115 @@ fail "errdefer drop, such a type and a real `!`", "20:18: the task `half(4)&` ca
 
   sub main()
     print(given(1) catch 0, object(1) catch 0, held(1) catch 0)
+
+test "errdefer drop, a branch that never returns beside an error", "one\n-1 -2 -3 -4\n-1 -2 -3 -4"
+  use std.os
+
+  error Bad
+    no
+    late
+
+  fun half(n: Int) -> Int!
+    return Bad.no if n > 9
+    n / 2
+
+  fun maybe(n: Int) -> Int?
+    return none if n > 3
+    n
+
+  fun stop() -> Never
+    panic("stop")
+
+  fun halt[T: Copy](v: T) -> Never
+    _ = v
+    panic("halt")
+
+  obj Box
+    k: Int
+
+    fun stop(?@) -> Never
+      panic("box")
+
+  # A branch that never returns gives no value, so each of these surely fails.
+  fun call(k: Int) -> Int!
+    t = half(k)&
+    errdefer <t
+    return Bad.no if k > 0 else stop()
+
+  fun called(k: Int) -> Int!
+    t = half(k)&
+    errdefer <t
+    return os.exit(3) if k < 0 else Bad.late
+
+  fun arms(k: Int) -> Int!
+    b = Box(k: k)
+    t = half(k)&
+    errdefer <t
+    return match k
+      0 => halt(k)
+      1 => Bad.no if b.k > 0 else b.stop()
+      _ => Bad.late
+
+  fun blocks(k: Int) -> Int!
+    t = half(k)&
+    errdefer <t
+    return match k
+      0 =>
+        print("none")
+        stop()
+      1 =>
+        print("one")
+        return Bad.no
+      _ => Bad.late if k > 1 else (stop() if k < 0 else halt(k))
+
+  sub main()
+    for k in [1, 2]
+      print(call(k) catch -1, called(k) catch -2, arms(k) catch -3, blocks(k) catch -4)
+
+fail "errdefer drop, such a branch and one that may give a value", "23:3: the task `t` can fail, and this `return` drops it", "28:3: the task `t` can fail, and this `return` drops it", "38:3: the task `t` can fail, and this `return` drops it", "43:3: the task `t` can fail, and this `return` drops it", errors: 4
+  error Bad
+    no
+    late
+
+  fun half(n: Int) -> Int!
+    return Bad.no if n > 9
+    n / 2
+
+  fun maybe(n: Int) -> Int?
+    return none if n > 3
+    n
+
+  fun stop() -> Never
+    panic("stop")
+
+  fun halt[T: Copy](v: T) -> Never
+    _ = v
+    panic("halt")
+
+  fun call(k: Int) -> Int!
+    t = half(k)&
+    errdefer <t
+    return Bad.no if k > 0 else (stop() if k < 0 else 3)
+
+  fun arm(k: Int) -> Int!
+    t = half(k)&
+    errdefer <t
+    return match k
+      0 => Bad.no
+      1 => stop()
+      _ =>
+        print("two")
+        k
+
+  fun default(k: Int) -> Int!
+    t = half(k)&
+    errdefer <t
+    return Bad.no if k > 0 else (maybe(k) ?? halt(k))
+
+  fun passed(k: Int) -> Int!
+    t = half(k)&
+    errdefer <t
+    return Bad.late if k > 0 else (half(k)! if k < 0 else stop())
+
+  sub main()
+    print(call(1) catch -1, arm(1) catch -2, default(1) catch -3, passed(1) catch -4)
