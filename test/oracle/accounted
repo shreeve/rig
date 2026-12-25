@@ -1,0 +1,4665 @@
+# Valid programs that the reference checker does not accept, each with its
+# reason: undecided, or refused though sound. test/cli/oracle_accounted.sh
+# writes each program out, asks bin/rig-oracle, and fails where one decides
+# otherwise, gives another reason, or has a function not accepted that is not
+# said here. An entry leaves this file when its program is accepted, and then
+# goes into test/cli/oracle_lost.sh or oracle_item_views.sh as `accept`.
+#
+#   --- NAME                              a beginning that programs share
+#   === PROGRAM NAME                      a program: that beginning, then its text
+#   ref FUNCTION incomplete REASON        an accept with an instance undecided,
+#                                         and the reason the reference gives
+#   ref FUNCTION reject RULE              a refusal
+#   why TEXT                              what keeps it from being accepted
+--- gen
+error Bad
+  no
+
+obj Ob
+  id: Int
+
+  drop(!@)
+    print("drop", @id)
+
+enum En
+  one(t: Task[Int!])
+  two
+
+fun hold(n: Int, c: *Chan[Int]) -> Int!
+  errdefer print("out", n)
+  v = !c.recv()! ?? 0
+  return Bad.no if v == 0
+  print("done", n)
+  v
+
+sub step(k: Int, n: Int)!
+  return Bad.no if k == n
+
+sub fails()!
+  return Bad.no
+
+fun num(k: Int, n: Int) -> Int!
+  step(k, n)!
+  n
+
+fun same(t: Task[Int!]) -> Task[Int!]
+  t
+
+sub over(t: Task[Int!])
+  <t
+
+sub overs(t: Tasks[Int!])
+  <t
+
+fun pair(a: *Chan[Int], b: *Chan[Int], n: Int, m: Int) -> (Task[Int!], Task[Int!])
+  return hold(n, <a)&, hold(m, <b)&
+
+fun callc(g: *Chan[Int], t: Task[Int!], f: ?fun(*Chan[Int], Task[Int!]) -> Int!) -> Int!
+  f(<g, <t)!
+
+--- hand
+error Bad
+  no
+
+obj Ob
+  id: Int
+
+  drop(!@)
+    print("drop", @id)
+
+enum En
+  one(t: Task[Int!])
+  two
+
+fun hold(n: Int, c: *Chan[Int]) -> Int!
+  errdefer print("out", n)
+  v = !c.recv()! ?? 0
+  return Bad.no if v == 0
+  print("done", n)
+  v
+
+sub step(k: Int, n: Int)!
+  return Bad.no if k == n
+
+sub fails()!
+  return Bad.no
+
+fun num(k: Int, n: Int) -> Int!
+  step(k, n)!
+  n
+
+fun same(t: Task[Int!]) -> Task[Int!]
+  t
+
+sub over(t: Task[Int!])
+  <t
+
+sub overs(t: Tasks[Int!])
+  <t
+
+fun pair(a: *Chan[Int], b: *Chan[Int], n: Int, m: Int) -> (Task[Int!], Task[Int!])
+  return hold(n, <a)&, hold(m, <b)&
+
+fun callc(g: *Chan[Int], t: Task[Int!], f: ?fun(*Chan[Int], Task[Int!]) -> Int!) -> Int!
+  f(<g, <t)!
+
+sub both(t: Task[Int!], n: Int)
+  <t
+
+sub three(t: Task[Int!], n: Int, u: Task[Int!])
+  <t
+  <u
+
+obj Hold
+  t: Task[Int!]
+  n: Int
+
+fun mk(k: Int, n: Int, c: *Chan[Int]) -> Task[Int!]!
+  step(k, n)!
+  hold(n, <c)&
+
+fun maybe(k: Int, n: Int) -> Int?
+  return none if k == n
+  n
+
+--- hand-time
+use std.time
+
+error Bad
+  no
+
+obj Ob
+  id: Int
+
+  drop(!@)
+    print("drop", @id)
+
+enum En
+  one(t: Task[Int!])
+  two
+
+fun hold(n: Int, c: *Chan[Int]) -> Int!
+  errdefer print("out", n)
+  v = !c.recv()! ?? 0
+  return Bad.no if v == 0
+  print("done", n)
+  v
+
+sub step(k: Int, n: Int)!
+  return Bad.no if k == n
+
+sub fails()!
+  return Bad.no
+
+fun num(k: Int, n: Int) -> Int!
+  step(k, n)!
+  n
+
+fun same(t: Task[Int!]) -> Task[Int!]
+  t
+
+sub over(t: Task[Int!])
+  <t
+
+sub overs(t: Tasks[Int!])
+  <t
+
+fun pair(a: *Chan[Int], b: *Chan[Int], n: Int, m: Int) -> (Task[Int!], Task[Int!])
+  return hold(n, <a)&, hold(m, <b)&
+
+fun callc(g: *Chan[Int], t: Task[Int!], f: ?fun(*Chan[Int], Task[Int!]) -> Int!) -> Int!
+  f(<g, <t)!
+
+sub both(t: Task[Int!], n: Int)
+  <t
+
+sub three(t: Task[Int!], n: Int, u: Task[Int!])
+  <t
+  <u
+
+obj Hold
+  t: Task[Int!]
+  n: Int
+
+fun mk(k: Int, n: Int, c: *Chan[Int]) -> Task[Int!]!
+  step(k, n)!
+  hold(n, <c)&
+
+fun maybe(k: Int, n: Int) -> Int?
+  return none if k == n
+  n
+
+--- listb
+obj X
+  s: String
+  n: Int
+
+obj Bag
+  l: List[Task[Int]]
+  n: Int
+
+fun num() -> Int
+  1
+
+fun rd(x: ?X) -> Int
+  x.n + x.s.len
+
+fun wr(x: !X) -> Int
+  !x.s.append(" and more")
+  x.n
+
+sub push(l: !List[Task[Int]], x: !X) keeps x
+  !l.push(rd(?x)&)
+
+fun take(l: !List[Task[Int]]) -> Task[Int]?
+  !l.pop()
+
+fun give(t: Task[Int]) -> Int
+  >t
+
+fun same(t: Task[Int]) -> Task[Int]
+  t
+
+=== hand-out-return-both-fail hand
+ref way reject T3
+why both values of the `return` are errors, so `errdefer <t` gives `t` up on every way out; the reference takes a `return` that branches for one that may succeed
+fun way(k: Int) -> Int!
+  g = *Chan[Int](1)
+  t = hold(1, +g)&
+  errdefer <t
+  if k == 1
+    return Bad.no if k > 0 else Bad.no
+  <t
+  0
+
+sub main()
+  for k in [0, 1]
+    print("k", k)
+    print(way(k) catch -1)
+=== listb-reach-pop-then-back listb
+ref way reject C9
+why the task views nothing in `l`, but it carries the write loan on `l` that `pop` was reached by, so its way back into `l` looks like a List that views itself
+sub way(p: !X, k: Int)
+  l: List[Task[Int]] = List()
+  !l.push(num()&)
+  w = !l
+  t = !w.pop() ?? num()&
+  !w.push(<t)
+  print(l.len)
+
+sub main()
+  q = X(s: String("text"), n: 1)
+  way(!q, 1)
+=== listb-reach-pop-then-list listb
+ref way reject C4
+why the task views nothing in `l`, but it carries the write loan on `l` that `pop` was reached by, so `l.len` looks like a read while `l` is written
+sub way(p: !X, k: Int)
+  l: List[Task[Int]] = List()
+  !l.push(num()&)
+  w = !l
+  t = !w.pop() ?? num()&
+  print(l.len)
+  print(>t)
+
+sub main()
+  q = X(s: String("text"), n: 1)
+  way(!q, 1)
+=== listb-view-two-end listb
+ref way reject T2
+why `w = !v` is a view of a view of the List, and the reference takes what `pop` gives there for a task that writes, which stays where it is made
+sub way(p: !X, k: Int)
+  l: List[Task[Int]] = List()
+  push(!l, !p)
+  v = !l
+  w = !v
+  t = !w.pop() ?? num()&
+  <t
+
+sub main()
+  q = X(s: String("text"), n: 1)
+  way(!q, 1)
+=== listb-view-two-given listb
+ref way reject T2
+why `w = !v` is a view of a view of the List, and the reference takes what `pop` gives there for a task that writes, which stays where it is made
+sub way(p: !X, k: Int)
+  l: List[Task[Int]] = List()
+  push(!l, !p)
+  v = !l
+  w = !v
+  t = !w.pop() ?? num()&
+  print(give(<t))
+
+sub main()
+  q = X(s: String("text"), n: 1)
+  way(!q, 1)
+=== listb-view-two-moved listb
+ref way reject T2
+why `w = !v` is a view of a view of the List, and the reference takes what `pop` gives there for a task that writes, which stays where it is made
+sub way(p: !X, k: Int)
+  l: List[Task[Int]] = List()
+  push(!l, !p)
+  v = !l
+  w = !v
+  t = !w.pop() ?? num()&
+  u = <t
+  print(>u)
+
+sub main()
+  q = X(s: String("text"), n: 1)
+  way(!q, 1)
+=== listb-view-two-wait listb
+ref way reject T2
+why `w = !v` is a view of a view of the List, and the reference takes what `pop` gives there for a task that writes, which stays where it is made
+sub way(p: !X, k: Int)
+  l: List[Task[Int]] = List()
+  push(!l, !p)
+  v = !l
+  w = !v
+  t = !w.pop() ?? num()&
+  print(>t)
+
+sub main()
+  q = X(s: String("text"), n: 1)
+  way(!q, 1)
+=== gen-11-10 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go9` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go9[T](k: Int, g9: *Chan[Int], t9: Task[Int!], z: T) -> Int!
+  errdefer <t9
+  g10 = *Chan[Int](1)
+  t10 = hold(10, +g10)&
+  !g10.send(1) catch print("full")
+  x10 = >t10!
+  print("got", x10)
+  !g9.send(0) catch print("full")
+  x9 = >t9!
+  print("got", x9)
+  9
+
+fun way(k: Int) -> Int!
+  _ = num(k, 1) catch return Bad.no
+  if k > 2
+    g3 = *Chan[Int](1)
+    o3: Task[Int!]? = hold(3, +g3)&
+    if <o3 as t3
+      errdefer <t3
+      g4 = *Chan[Int](1)
+      t4: Task[Int!] = hold(4, +g4)&
+      errdefer <t4
+      _ = num(k, 5) catch |e| return e
+      !g4.send(1) catch print("full")
+      x4 = >t4!
+      print("got", x4)
+      !g3.send(0) catch print("full")
+      x3 = >t3!
+      print("got", x3)
+  l6: List[Task[Int!]] = List()
+  if k == 7
+    pass
+    return 7
+  g8 = *Chan[Int](1)
+  t8: Task[Int!] = hold(8, +g8)&
+  errdefer <t8
+  g9 = *Chan[Int](1)
+  print("call", go9(k, +g9, hold(9, +g9)&, "z")!)
+  step(k, 11)!
+  for i12 in 0..2
+    print("round", i12)
+    if k == 13
+      pass
+      break
+  !l6.push(<t8)
+  0
+
+sub main()
+  for k in [0, 1, 3, 5, 7, 11, 13, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1000 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
+  errdefer <t1
+  g2 = *Chan[Int](1)
+  l2: List[Task[Int!]] = List()
+  !l2.push(hold(2, +g2)&)
+  if !l2.pop() as t2
+    errdefer <t2
+    step(k, 3)!
+    g4 = *Chan[Int](1)
+    t4 = hold(4, +g4)&
+    errdefer <t4
+    !g4.send(1) catch print("full")
+    x4 = >t4!
+    print("got", x4)
+    !g2.send(1) catch print("full")
+    x2 = >t2!
+    print("got", x2)
+  g5 = *Chan[Int](1)
+  o5: Task[Int!]? = hold(5, +g5)&
+  if <o5 as t5
+    errdefer <t5
+    !g5.send(0) catch print("full")
+    print("got", >t5 catch -1)
+    errdefer print("undo", 6)
+  <t1
+  1
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  print("call", go1(k, +g1, hold(1, +g1)&, "z")!)
+  g7 = *Chan[Int](1)
+  t7 = Tasks[Int!]()
+  errdefer <t7
+  !t7.add(hold(7, +g7)&)
+  g8 = *Chan[Int](1)
+  t8: Task[Int!] = hold(8, +g8)&
+  errdefer <t8
+  over(<t8)
+  !g7.send(1) catch print("full")
+  x7 = >t7!
+  print("got", x7.len)
+  0
+
+sub main()
+  for k in [0, 3, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1023 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go10` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go10[T](k: Int, g10: *Chan[Int], t10: Task[Int!], z: T) -> Int!
+  errdefer <t10
+  _ = num(k, 11) catch return Bad.no
+  <t10
+  for i12 in 0..2
+    print("round", i12)
+    defer print("defer", 13)
+    step(k, 14)!
+  10
+
+fun way(k: Int) -> Int!
+  for i1 in 0..2
+    print("round", i1)
+    g2 = *Chan[Int](1)
+    t2 = same(hold(2, +g2)&)
+    errdefer <t2
+    o3 = Ob(id: 3)
+    g4 = *Chan[Int](1)
+    t4: Task[Int!] = hold(4, +g4)&
+    errdefer <t4
+    !g4.send(0) catch print("full")
+    x4 = >t4!
+    print("got", x4)
+    <t2
+  if k == 5005
+    panic("never")
+  if k == 5006
+    panic("never")
+  g7 = *Chan[Int](1)
+  l7: List[Task[Int!]] = List()
+  !l7.push(hold(7, +g7)&)
+  if !l7.pop() as t7
+    errdefer <t7
+    _ = num(k, 8) catch |e| return e
+    g9 = *Chan[Int](1)
+    t9 = Tasks[Int!]()
+    errdefer <t9
+    !t9.add(hold(9, +g9)&)
+    overs(<t9)
+    !g7.send(1) catch print("full")
+    x7 = >t7!
+    print("got", x7)
+  g10 = *Chan[Int](1)
+  print("call", go10(k, +g10, hold(10, +g10)&, "z")!)
+  defer print("defer", 15)
+  g16 = *Chan[Int](2)
+  t16 = Tasks[Int!]()
+  errdefer <t16
+  !t16.add(hold(16, +g16)&)
+  !t16.add(hold(16, +g16)&)
+  return Bad.no if k == 17
+  !g16.send(0) catch print("full")
+  x16 = >t16!
+  print("got", x16.len)
+  0
+
+sub main()
+  for k in [0, 8, 11, 14, 17, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1069 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  g4 = *Chan[Int](1)
+  o4: Task[Int!]? = hold(4, +g4)&
+  if <o4 as t4
+    errdefer <t4
+    defer print("defer", 5)
+    print("sum", num(k, 6)! + 1)
+    <t4
+  g7 = *Chan[Int](1)
+  l7: List[Task[Int!]] = List()
+  !l7.push(hold(7, +g7)&)
+  if !l7.pop() as t7
+    errdefer <t7
+    !g7.send(0) catch print("full")
+    print("got", >t7 catch -1)
+    g8 = *Chan[Int](1)
+    t8 = same(hold(8, +g8)&)
+    errdefer <t8
+    print("got", <t8.cancel() catch -1)
+  step(k, 9)!
+  !g3.send(1) catch print("full")
+  x3 = >t3!
+  print("got", x3)
+  3
+
+fun way(k: Int) -> Int!
+  for i1 in 0..2
+    print("round", i1)
+    g2 = *Chan[Int](1)
+    t2 = hold(2, +g2)&
+    errdefer <t2
+    !g2.send(1) catch print("full")
+    print("got", >t2 catch -1)
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  if k == 5010
+    panic("never")
+  g11 = *Chan[Int](1)
+  g12 = *Chan[Int](1)
+  t11, t12 = pair(+g11, +g12, 11, 12)
+  errdefer <t12
+  errdefer <t11
+  print("got", <t12.cancel() catch -1)
+  for i13 in 0..2
+    print("round", i13)
+    step(k, 14)!
+    g15 = *Chan[Int](1)
+    l15: List[Task[Int!]] = List()
+    !l15.push(hold(15, +g15)&)
+    while !l15.pop() as t15
+      errdefer <t15
+      g16 = *Chan[Int](1)
+      t16 = hold(16, +g16)&
+      errdefer <t16
+      print("got", <t16.cancel() catch -1)
+      <t15
+  print("sum", num(k, 17)! + 1)
+  g18 = *Chan[Int](1)
+  g19 = *Chan[Int](1)
+  t18, t19 = pair(+g18, +g19, 18, 19)
+  errdefer <t18
+  errdefer <t19
+  !g19.send(0) catch print("full")
+  print("got", >t19 catch -1)
+  print("got", <t18.cancel() catch -1)
+  <t11
+  0
+
+sub main()
+  for k in [0, 6, 9, 14, 17, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1073 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
+  errdefer <t1
+  print("num", num(k, 2)!)
+  !g1.send(1) catch print("full")
+  x1 = >t1!
+  print("got", x1)
+  1
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  print("call", go1(k, +g1, hold(1, +g1)&, "z")!)
+  if k == 5003
+    panic("never")
+  if k == 5004
+    panic("never")
+  if k == 5 or k == -5
+    pass
+    return 5 if k > 0 else Bad.no
+  0
+
+sub main()
+  for k in [-5, 0, 2, 5, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1100 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
+  errdefer <t2
+  return Bad.no if k == 3
+  g4 = *Chan[Int](2)
+  t4 = Tasks[Int!]()
+  errdefer <t4
+  !t4.add(hold(4, +g4)&)
+  !t4.add(hold(4, +g4)&)
+  for i5 in 0..2
+    print("round", i5)
+    for i6 in 0..2
+      print("round", i6)
+      return Bad.no if k == 7
+      if k == 8
+        pass
+        break
+    if k == 9 or k == -9
+      <t2
+      overs(<t4)
+      return 9 if k > 0 else Bad.no
+  !g4.send(1) catch print("full")
+  !g4.send(1) catch print("full")
+  x4 = >t4!
+  print("got", x4.len)
+  over(<t2)
+  2
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  g2 = *Chan[Int](1)
+  print("call", go2(k, +g2, hold(2, +g2)&, "z")!)
+  g10 = *Chan[Int](1)
+  t10 = hold(10, +g10)&
+  errdefer <t10
+  g11 = *Chan[Int](1)
+  t11: Task[Int!] = hold(11, +g11)&
+  errdefer <t11
+  o12 = Ob(id: 12)
+  g13 = *Chan[Int](2)
+  t13 = Tasks[Int!]()
+  errdefer <t13
+  !t13.add(hold(13, +g13)&)
+  !t13.add(hold(13, +g13)&)
+  o14 = Ob(id: 14)
+  g15 = *Chan[Int](1)
+  t15 = hold(15, +g15)&
+  errdefer <t15
+  over(<t15)
+  <t13
+  !g11.send(1) catch print("full")
+  x11 = >t11!
+  print("got", x11)
+  print("got", <t10.cancel() catch -1)
+  0
+
+sub main()
+  for k in [-9, 0, 3, 7, 8, 9, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-112 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
+  errdefer <t5
+  o6 = Ob(id: 6)
+  if k == 7
+    over(<t5)
+    return 7
+  g8 = *Chan[Int](1)
+  t8 = same(hold(8, +g8)&)
+  errdefer <t8
+  !g8.send(1) catch print("full")
+  x8 = >t8!
+  print("got", x8)
+  !g5.send(1) catch print("full")
+  print("got", >t5 catch -1)
+  5
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  t1: Task[Int!] = hold(1, +g1)&
+  errdefer <t1
+  if k > 2
+    print("got", <t1.cancel() catch -1)
+  else
+    over(<t1)
+  g3 = *Chan[Int](1)
+  g4 = *Chan[Int](1)
+  t3, t4 = pair(+g3, +g4, 3, 4)
+  errdefer <t4
+  errdefer <t3
+  g5 = *Chan[Int](1)
+  print("call", go5(k, +g5, hold(5, +g5)&, "z")!)
+  g9 = *Chan[Int](1)
+  l9: List[Task[Int!]] = List()
+  !l9.push(hold(9, +g9)&)
+  if !l9.pop() as t9
+    errdefer <t9
+    if k == 10
+      over(<t3)
+      over(<t4)
+      over(<t9)
+      return 10
+    g11 = *Chan[Int](1)
+    l11: List[Task[Int!]] = List()
+    !l11.push(hold(11, +g11)&)
+    for t11 in <l11
+      errdefer <t11
+      _ = num(k, 12) catch |e| return e
+      if k == 13
+        <t11
+        break
+      <t11
+    if k == 14
+      over(<t3)
+      <t4
+      <t9
+      return 14
+    !g9.send(1) catch print("full")
+    x9 = >t9!
+    print("got", x9)
+  <t4
+  !g3.send(1) catch print("full")
+  x3 = >t3!
+  print("got", x3)
+  0
+
+sub main()
+  for k in [0, 3, 7, 10, 12, 13, 14, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1183 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
+  errdefer <t2
+  _ = num(k, 3) catch |e| return e
+  !g2.send(0) catch print("full")
+  x2 = >t2!
+  print("got", x2)
+  2
+
+fun way(k: Int) -> Int!
+  print("sum", num(k, 1)! + 1)
+  g2 = *Chan[Int](1)
+  print("call", go2(k, +g2, hold(2, +g2)&, "z")!)
+  if k == 5004
+    panic("never")
+  g5 = *Chan[Int](1)
+  t5 = Tasks[Int!]()
+  errdefer <t5
+  !t5.add(hold(5, +g5)&)
+  for i6 in 0..2
+    print("round", i6)
+    g7 = *Chan[Int](1)
+    t7 = hold(7, +g7)&
+    errdefer <t7
+    errdefer print("undo", 8)
+    print("num", num(k, 9)!)
+    <t7
+  print("num", num(k, 10)!)
+  <t5
+  0
+
+sub main()
+  for k in [0, 1, 3, 9, 10, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1204 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
+  errdefer <t2
+  return Bad.no if k == 3
+  g4 = *Chan[Int](1)
+  t4 = same(hold(4, +g4)&)
+  errdefer <t4
+  _ = num(k, 5) catch |e| return e
+  print("got", <t4.cancel() catch -1)
+  <t2
+  2
+
+fun way(k: Int) -> Int!
+  if k == 1 or k == -1
+    pass
+    return 1 if k > 0 else Bad.no
+  g2 = *Chan[Int](1)
+  print("call", go2(k, +g2, hold(2, +g2)&, "z")!)
+  l6: List[Task[Int!]] = List()
+  step(k, 7)!
+  g8 = *Chan[Int](1)
+  t8 = same(hold(8, +g8)&)
+  errdefer <t8
+  <t8
+  0
+
+sub main()
+  for k in [-1, 0, 1, 3, 5, 7, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1208 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
+  errdefer <t1
+  g2 = *Chan[Int](1)
+  t2 = hold(2, +g2)&
+  errdefer <t2
+  <t2
+  print("got", <t1.cancel() catch -1)
+  1
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  print("call", go1(k, +g1, hold(1, +g1)&, "z")!)
+  g3 = *Chan[Int](1)
+  t3 = hold(3, +g3)&
+  errdefer <t3
+  errdefer print("undo", 4)
+  _ = num(k, 5) catch |e| return e
+  !g3.send(1) catch print("full")
+  x3 = >t3!
+  print("got", x3)
+  0
+
+sub main()
+  for k in [0, 5, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1248 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
+  errdefer <t1
+  g2 = *Chan[Int](2)
+  t2 = Tasks[Int!]()
+  errdefer <t2
+  !t2.add(hold(2, +g2)&)
+  !t2.add(hold(2, +g2)&)
+  overs(<t2)
+  !g1.send(0) catch print("full")
+  print("got", >t1 catch -1)
+  1
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  print("call", go1(k, +g1, hold(1, +g1)&, "z")!)
+  if k == 5003
+    panic("never")
+  if k == 4
+    pass
+    return 4
+  0
+
+sub main()
+  for k in [0, 4, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1269 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
+  errdefer <t1
+  <t1
+  1
+
+fun go3(k: Int, g3: *Chan[Int], t3: Tasks[Int!]) -> Int!
+  errdefer <t3
+  _ = num(k, 4) catch return Bad.no
+  overs(<t3)
+  defer print("defer", 5)
+  3
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  print("call", go1(k, +g1, hold(1, +g1)&, "z")!)
+  errdefer print("undo", 2)
+  g3 = *Chan[Int](1)
+  s3 = Tasks[Int!]()
+  !s3.add(hold(3, +g3)&)
+  print("call", go3(k, +g3, <s3)!)
+  print("num", num(k, 6)!)
+  if k == 5007
+    panic("never")
+  0
+
+sub main()
+  for k in [0, 4, 6, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1303 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+obj Me2
+  id: Int
+
+  fun go(?@, k: Int, g2: *Chan[Int], t2: Task[Int!]) -> Int!
+    errdefer <t2
+    g3 = *Chan[Int](1)
+    t3: Task[Int!] = hold(3, +g3)&
+    errdefer <t3
+    step(k, 4)!
+    <t3
+    over(<t2)
+    2
+
+fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
+  errdefer <t5
+  if k == 6
+    over(<t5)
+    return 6
+  !g5.send(1) catch print("full")
+  x5 = >t5!
+  print("got", x5)
+  5
+
+fun way(k: Int) -> Int!
+  step(k, 1)!
+  g2 = *Chan[Int](1)
+  m2 = Me2(id: 2)
+  print("call", m2.go(k, +g2, hold(2, +g2)&)!)
+  g5 = *Chan[Int](1)
+  print("call", go5(k, +g5, hold(5, +g5)&, "z")!)
+  if k == 5007
+    panic("never")
+  0
+
+sub main()
+  for k in [0, 1, 4, 6, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1348 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go2` and `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
+  errdefer <t2
+  !g2.send(0) catch print("full")
+  print("got", >t2 catch -1)
+  2
+
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  print("num", num(k, 4)!)
+  <t3
+  3
+
+fun way(k: Int) -> Int!
+  if k == 1
+    pass
+    return 1
+  g2 = *Chan[Int](1)
+  print("call", go2(k, +g2, hold(2, +g2)&, "z")!)
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  step(k, 5)!
+  0
+
+sub main()
+  for k in [0, 1, 4, 5, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-138 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
+  errdefer <t5
+  defer print("defer", 6)
+  over(<t5)
+  5
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](3)
+  t1 = Tasks[Int!]()
+  errdefer <t1
+  !t1.add(hold(1, +g1)&)
+  !t1.add(hold(1, +g1)&)
+  !t1.add(hold(1, +g1)&)
+  o2 = Ob(id: 2)
+  !g1.send(1) catch print("full")
+  !g1.send(1) catch print("full")
+  !g1.send(1) catch print("full")
+  x1 = >t1!
+  print("got", x1.len)
+  if k == 5003
+    panic("never")
+  if k == 4
+    pass
+    return 4
+  g5 = *Chan[Int](1)
+  print("call", go5(k, +g5, hold(5, +g5)&, "z")!)
+  0
+
+sub main()
+  for k in [0, 4, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1390 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
+  errdefer <t5
+  _ = num(k, 6) catch |e| return e
+  _ = num(k, 7) catch |e| return e
+  print("num", num(k, 8)!)
+  <t5
+  5
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  t1 = same(hold(1, +g1)&)
+  errdefer <t1
+  <t1
+  _ = num(k, 2) catch |e| return e
+  l3: List[Task[Int!]] = List()
+  g4 = *Chan[Int](1)
+  t4 = same(hold(4, +g4)&)
+  errdefer <t4
+  g5 = *Chan[Int](1)
+  print("call", go5(k, +g5, hold(5, +g5)&, "z")!)
+  g9 = *Chan[Int](1)
+  t9 = hold(9, +g9)&
+  errdefer <t9
+  if k == 10 or k == -10
+    <t4
+    <t9
+    return 10 if k > 0 else Bad.no
+  <t9
+  !g4.send(1) catch print("full")
+  x4 = >t4!
+  print("got", x4)
+  0
+
+sub main()
+  for k in [-10, 0, 2, 6, 7, 8, 10, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1402 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
+  errdefer <t5
+  g6 = *Chan[Int](1)
+  t6: Task[Int!] = hold(6, +g6)&
+  errdefer <t6
+  !g6.send(0) catch print("full")
+  x6 = >t6!
+  print("got", x6)
+  over(<t5)
+  5
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  t1 = hold(1, +g1)&
+  errdefer <t1
+  !g1.send(1) catch print("full")
+  x1 = >t1!
+  print("got", x1)
+  t1 = hold(2, +g1)&
+  over(<t1)
+  if k == 3
+    return Bad.no
+  if k == 4
+    pass
+    return 4
+  g5 = *Chan[Int](1)
+  print("call", go5(k, +g5, hold(5, +g5)&, "z")!)
+  0
+
+sub main()
+  for k in [0, 3, 4, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1411 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
+  errdefer <t1
+  for i2 in 0..2
+    print("round", i2)
+    g3 = *Chan[Int](1)
+    t3: Task[Int!] = hold(3, +g3)&
+    errdefer <t3
+    g4 = *Chan[Int](1)
+    t4 = hold(4, +g4)&
+    errdefer <t4
+    !g4.send(0) catch print("full")
+    print("got", >t4 catch -1)
+    !g3.send(0) catch print("full")
+    x3 = >t3!
+    print("got", x3)
+  g5 = *Chan[Int](1)
+  t5 = same(hold(5, +g5)&)
+  errdefer <t5
+  <t5
+  !g1.send(1) catch print("full")
+  x1 = >t1!
+  print("got", x1)
+  1
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  print("call", go1(k, +g1, hold(1, +g1)&, "z")!)
+  o6 = Ob(id: 6)
+  o7 = Ob(id: 7)
+  errdefer print("undo", 8)
+  if k == 9
+    pass
+    return 9
+  g10 = *Chan[Int](1)
+  t10 = hold(10, +g10)&
+  errdefer <t10
+  g11 = *Chan[Int](1)
+  t11 = Tasks[Int!]()
+  errdefer <t11
+  !t11.add(hold(11, +g11)&)
+  overs(<t11)
+  !g10.send(1) catch print("full")
+  x10 = >t10!
+  print("got", x10)
+  0
+
+sub main()
+  for k in [0, 9, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1423 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
+  errdefer <t2
+  defer print("defer", 3)
+  print("sum", num(k, 4)! + 1)
+  !g2.send(1) catch print("full")
+  x2 = >t2!
+  print("got", x2)
+  2
+
+fun way(k: Int) -> Int!
+  l1: List[Task[Int!]] = List()
+  g2 = *Chan[Int](1)
+  print("call", go2(k, +g2, hold(2, +g2)&, "z")!)
+  l5: List[Task[Int!]] = List()
+  step(k, 6)!
+  g7 = *Chan[Int](1)
+  t7 = same(hold(7, +g7)&)
+  errdefer <t7
+  step(k, 8)!
+  _ = num(k, 9) catch |e| return e
+  !l5.push(<t7)
+  0
+
+sub main()
+  for k in [0, 4, 6, 8, 9, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1433 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
+  errdefer <t5
+  g6 = *Chan[Int](1)
+  l6: List[Task[Int!]] = List()
+  !l6.push(hold(6, +g6)&)
+  if !l6.pop() as t6
+    errdefer <t6
+    g7 = *Chan[Int](1)
+    t7 = hold(7, +g7)&
+    errdefer <t7
+    _ = num(k, 8) catch return Bad.no
+    !g7.send(1) catch print("full")
+    x7 = >t7!
+    print("got", x7)
+    <t6
+  g9 = *Chan[Int](1)
+  t9 = Tasks[Int!]()
+  errdefer <t9
+  !t9.add(hold(9, +g9)&)
+  g10 = *Chan[Int](1)
+  t10 = hold(10, +g10)&
+  errdefer <t10
+  over(<t10)
+  !g9.send(1) catch print("full")
+  x9 = >t9!
+  print("got", x9.len)
+  print("got", <t5.cancel() catch -1)
+  5
+
+fun way(k: Int) -> Int!
+  errdefer print("undo", 1)
+  _ = num(k, 2) catch return Bad.no
+  return Bad.no if k == 3
+  if k == 5004
+    panic("never")
+  g5 = *Chan[Int](1)
+  print("call", go5(k, +g5, hold(5, +g5)&, "z")!)
+  if k == 5011
+    panic("never")
+  0
+
+sub main()
+  for k in [0, 2, 3, 8, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1447 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
+  errdefer <t5
+  if k == 6 or k == -6
+    <t5
+    return 6 if k > 0 else Bad.no
+  o7 = Ob(id: 7)
+  !g5.send(0) catch print("full")
+  x5 = >t5!
+  print("got", x5)
+  5
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  g2 = *Chan[Int](1)
+  t2 = hold(2, +g2)&
+  errdefer <t2
+  print("sum", num(k, 3)! + 1)
+  print("num", num(k, 4)!)
+  g5 = *Chan[Int](1)
+  print("call", go5(k, +g5, hold(5, +g5)&, "z")!)
+  !g2.send(1) catch print("full")
+  x2 = >t2!
+  print("got", x2)
+  0
+
+sub main()
+  for k in [-6, 0, 3, 4, 6, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1451 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  g4 = *Chan[Int](1)
+  t4 = Tasks[Int!]()
+  errdefer <t4
+  !t4.add(hold(4, +g4)&)
+  _ = num(k, 5) catch |e| return e
+  step(k, 6)!
+  overs(<t4)
+  !g3.send(1) catch print("full")
+  x3 = >t3!
+  print("got", x3)
+  3
+
+fun way(k: Int) -> Int!
+  l1: List[Task[Int!]] = List()
+  l2: List[Task[Int!]] = List()
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  g7 = *Chan[Int](1)
+  t7 = hold(7, +g7)&
+  errdefer <t7
+  defer print("defer", 8)
+  !l1.push(<t7)
+  0
+
+sub main()
+  for k in [0, 5, 6, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1457 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
+  errdefer <t2
+  <t2
+  if k == 3
+    pass
+    return 3
+  2
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  t1 = hold(1, +g1)&
+  errdefer <t1
+  g2 = *Chan[Int](1)
+  print("call", go2(k, +g2, hold(2, +g2)&, "z")!)
+  if k > 4
+    <t1
+  else
+    <t1
+  if k == 5
+    pass
+    return 5
+  g6 = *Chan[Int](1)
+  l6: List[Task[Int!]] = List()
+  !l6.push(hold(6, +g6)&)
+  if !l6.pop() as t6
+    errdefer <t6
+    g7 = *Chan[Int](1)
+    l7: List[Task[Int!]] = List()
+    !l7.push(hold(7, +g7)&)
+    if !l7.pop() as t7
+      errdefer <t7
+      g8 = *Chan[Int](1)
+      t8: Task[Int!] = hold(8, +g8)&
+      errdefer <t8
+      if k == 9
+        <t6
+        <t7
+        <t8
+        return 9
+      !g8.send(1) catch print("full")
+      x8 = >t8!
+      print("got", x8)
+      !g7.send(1) catch print("full")
+      print("got", >t7 catch -1)
+    over(<t6)
+    g10 = *Chan[Int](1)
+    t10 = Tasks[Int!]()
+    errdefer <t10
+    !t10.add(hold(10, +g10)&)
+    !g10.send(0) catch print("full")
+    x10 = >t10!
+    print("got", x10.len)
+  for i11 in 0..2
+    print("round", i11)
+    g12 = *Chan[Int](1)
+    t12 = hold(12, +g12)&
+    errdefer <t12
+    o13 = Ob(id: 13)
+    errdefer print("undo", 14)
+    <t12
+  print("num", num(k, 15)!)
+  0
+
+sub main()
+  for k in [0, 3, 5, 9, 15, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1473 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go7` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go7[T](k: Int, g7: *Chan[Int], t7: Task[Int!], z: T) -> Int!
+  errdefer <t7
+  <t7
+  7
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  if k == 2 or k == -2
+    pass
+    return 2 if k > 0 else Bad.no
+  g3 = *Chan[Int](1)
+  t3: Task[Int!] = hold(3, +g3)&
+  errdefer <t3
+  g4 = *Chan[Int](1)
+  t4 = same(hold(4, +g4)&)
+  errdefer <t4
+  l5: List[Task[Int!]] = List()
+  if k == 6
+    <t3
+    over(<t4)
+    return 6
+  g7 = *Chan[Int](1)
+  print("call", go7(k, +g7, hold(7, +g7)&, "z")!)
+  h8 = *Chan[Int](1)
+  print("call", callc(+h8, hold(8, +h8)&, |+k, g8, t8|
+    errdefer <t8
+    if k == 9
+      over(<t8)
+      return 9
+    return Bad.no if k == 10
+    !g8.send(1) catch print("full")
+    x8 = >t8!
+    print("got", x8)
+    8
+  )!)
+  !g4.send(0) catch print("full")
+  print("got", >t4 catch -1)
+  !g3.send(1) catch print("full")
+  x3 = >t3!
+  print("got", x3)
+  0
+
+sub main()
+  for k in [-2, 0, 2, 6, 9, 10, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1496 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
+  errdefer <t1
+  g2 = *Chan[Int](1)
+  t2: Task[Int!] = hold(2, +g2)&
+  errdefer <t2
+  !g1.send(0) catch print("full")
+  x1 = >t1!
+  print("got", x1)
+  errdefer print("undo", 3)
+  print("got", <t2.cancel() catch -1)
+  1
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  print("call", go1(k, +g1, hold(1, +g1)&, "z")!)
+  _ = num(k, 4) catch |e| return e
+  g5 = *Chan[Int](1)
+  l5: List[Task[Int!]] = List()
+  !l5.push(hold(5, +g5)&)
+  if !l5.pop() as t5
+    errdefer <t5
+    if k == 6
+      <t5
+      return 6
+    g7 = *Chan[Int](1)
+    t7 = Tasks[Int!]()
+    errdefer <t7
+    !t7.add(hold(7, +g7)&)
+    !g7.send(0) catch print("full")
+    x7 = >t7!
+    print("got", x7.len)
+    !g5.send(1) catch print("full")
+    x5 = >t5!
+    print("got", x5)
+  g8 = *Chan[Int](3)
+  t8 = Tasks[Int!]()
+  errdefer <t8
+  !t8.add(hold(8, +g8)&)
+  !t8.add(hold(8, +g8)&)
+  !t8.add(hold(8, +g8)&)
+  <t8
+  0
+
+sub main()
+  for k in [0, 4, 6, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1532 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go9` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go1(k: Int, g1: *Chan[Int], t1: Task[Int!]) -> Int!
+  errdefer <t1
+  if k == 2
+    return Bad.no
+  !g1.send(0) catch print("full")
+  x1 = >t1!
+  print("got", x1)
+  1
+
+fun go9[T](k: Int, g9: *Chan[Int], t9: Task[Int!], z: T) -> Int!
+  errdefer <t9
+  _ = num(k, 10) catch |e| return e
+  for i11 in 0..2
+    print("round", i11)
+    step(k, 12)!
+    print("num", num(k, 13)!)
+  !g9.send(1) catch print("full")
+  x9 = >t9!
+  print("got", x9)
+  9
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  print("call", go1(k, +g1, hold(1, +g1)&)!)
+  step(k, 3)!
+  g4 = *Chan[Int](2)
+  t4 = Tasks[Int!]()
+  errdefer <t4
+  !t4.add(hold(4, +g4)&)
+  !t4.add(hold(4, +g4)&)
+  g5 = *Chan[Int](2)
+  t5 = Tasks[Int!]()
+  errdefer <t5
+  !t5.add(hold(5, +g5)&)
+  !t5.add(hold(5, +g5)&)
+  h6 = *Chan[Int](1)
+  print("call", callc(+h6, hold(6, +h6)&, |+k, g6, t6|
+    errdefer <t6
+    _ = num(k, 7) catch |e| return e
+    if k == 8
+      <t6
+      return 8
+    !g6.send(1) catch print("full")
+    x6 = >t6!
+    print("got", x6)
+    6
+  )!)
+  g9 = *Chan[Int](1)
+  print("call", go9(k, +g9, hold(9, +g9)&, "z")!)
+  o14 = Ob(id: 14)
+  !g5.send(1) catch print("full")
+  !g5.send(1) catch print("full")
+  x5 = >t5!
+  print("got", x5.len)
+  overs(<t4)
+  0
+
+sub main()
+  for k in [0, 2, 3, 7, 8, 10, 12, 13, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-16 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
+  errdefer <t1
+  if k == 2
+    <t1
+    return 2
+  print("got", <t1.cancel() catch -1)
+  1
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  print("call", go1(k, +g1, hold(1, +g1)&, "z")!)
+  if k == 5003
+    panic("never")
+  g4 = *Chan[Int](1)
+  t4 = hold(4, +g4)&
+  errdefer <t4
+  g5 = *Chan[Int](1)
+  t5 = same(hold(5, +g5)&)
+  if k == 6
+    over(<t4)
+    over(<t5)
+    return 6
+  !g5.send(0) catch print("full")
+  print("got", >t5 catch -1)
+  !g4.send(1) catch print("full")
+  x4 = >t4!
+  print("got", x4)
+  0
+
+sub main()
+  for k in [0, 2, 6, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1635 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  for i4 in 0..2
+    print("round", i4)
+    o5 = Ob(id: 5)
+    g6 = *Chan[Int](1)
+    t6: Task[Int!] = hold(6, +g6)&
+    errdefer <t6
+    !g6.send(1) catch print("full")
+    x6 = >t6!
+    print("got", x6)
+  over(<t3)
+  3
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  t1: Task[Int!] = hold(1, +g1)&
+  errdefer <t1
+  if k == 5002
+    panic("never")
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  print("sum", num(k, 7)! + 1)
+  for i8 in 0..2
+    print("round", i8)
+    if k == 9
+      over(<t1)
+      return 9
+    o10 = Ob(id: 10)
+    g11 = *Chan[Int](1)
+    t11 = hold(11, +g11)&
+    errdefer <t11
+    <t11
+  g12 = *Chan[Int](1)
+  l12: List[Task[Int!]] = List()
+  !l12.push(hold(12, +g12)&)
+  if !l12.pop() as t12
+    errdefer <t12
+    g13 = *Chan[Int](1)
+    t13: Task[Int!] = hold(13, +g13)&
+    errdefer <t13
+    print("num", num(k, 14)!)
+    !g13.send(0) catch print("full")
+    print("got", >t13 catch -1)
+    !g12.send(0) catch print("full")
+    print("got", >t12 catch -1)
+  !g1.send(1) catch print("full")
+  x1 = >t1!
+  print("got", x1)
+  0
+
+sub main()
+  for k in [0, 7, 9, 14, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1640 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
+  errdefer <t1
+  !g1.send(1) catch print("full")
+  print("got", >t1 catch -1)
+  g2 = *Chan[Int](1)
+  t2: Task[Int!] = hold(2, +g2)&
+  errdefer <t2
+  !g2.send(1) catch print("full")
+  x2 = >t2!
+  print("got", x2)
+  1
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  print("call", go1(k, +g1, hold(1, +g1)&, "z")!)
+  if k == 5003
+    panic("never")
+  if k == 5004
+    panic("never")
+  for i5 in 0..2
+    print("round", i5)
+    g6 = *Chan[Int](1)
+    t6 = same(hold(6, +g6)&)
+    errdefer <t6
+    g7 = *Chan[Int](1)
+    t7 = Tasks[Int!]()
+    errdefer <t7
+    !t7.add(hold(7, +g7)&)
+    <t7
+    !g6.send(0) catch print("full")
+    x6 = >t6!
+    print("got", x6)
+  o8 = Ob(id: 8)
+  print("sum", num(k, 9)! + 1)
+  0
+
+sub main()
+  for k in [0, 9, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1680 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  print("num", num(k, 4)!)
+  g5 = *Chan[Int](1)
+  e5 = En.one(t: hold(5, +g5)&)
+  match <e5
+    .one(t5) =>
+      errdefer <t5
+      g6 = *Chan[Int](1)
+      t6: Task[Int!] = hold(6, +g6)&
+      errdefer <t6
+      _ = num(k, 7) catch return Bad.no
+      !g6.send(0) catch print("full")
+      x6 = >t6!
+      print("got", x6)
+      !g5.send(1) catch print("full")
+      x5 = >t5!
+      print("got", x5)
+    .two => pass
+  !g3.send(1) catch print("full")
+  x3 = >t3!
+  print("got", x3)
+  3
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  g2 = *Chan[Int](1)
+  t2 = hold(2, +g2)&
+  errdefer <t2
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  _ = num(k, 8) catch |e| return e
+  if k == 9
+    over(<t2)
+    return 9
+  step(k, 10)!
+  g11 = *Chan[Int](1)
+  e11 = En.one(t: hold(11, +g11)&)
+  match <e11
+    .one(t11) =>
+      errdefer <t11
+      return Bad.no if k == 12
+      if k == 13
+        <t2
+        over(<t11)
+        return 13
+      g14 = *Chan[Int](2)
+      t14 = Tasks[Int!]()
+      errdefer <t14
+      !t14.add(hold(14, +g14)&)
+      !t14.add(hold(14, +g14)&)
+      <t14
+      <t11
+    .two => pass
+  if k > 15
+    g16 = *Chan[Int](1)
+    t16 = hold(16, +g16)&
+    errdefer <t16
+    g17 = *Chan[Int](1)
+    t17 = hold(17, +g17)&
+    errdefer <t17
+    !g17.send(1) catch print("full")
+    x17 = >t17!
+    print("got", x17)
+    !g16.send(0) catch print("full")
+    x16 = >t16!
+    print("got", x16)
+  <t2
+  0
+
+sub main()
+  for k in [0, 4, 7, 8, 9, 10, 12, 13, 16, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1687 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
+  errdefer <t2
+  g3 = *Chan[Int](1)
+  t3: Task[Int!] = hold(3, +g3)&
+  errdefer <t3
+  print("got", <t3.cancel() catch -1)
+  !g2.send(0) catch print("full")
+  x2 = >t2!
+  print("got", x2)
+  2
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  t1 = hold(1, +g1)&
+  errdefer <t1
+  g2 = *Chan[Int](1)
+  print("call", go2(k, +g2, hold(2, +g2)&, "z")!)
+  g4 = *Chan[Int](1)
+  t4 = hold(4, +g4)&
+  errdefer <t4
+  g5 = *Chan[Int](1)
+  l5: List[Task[Int!]] = List()
+  !l5.push(hold(5, +g5)&)
+  for t5 in <l5
+    errdefer <t5
+    return Bad.no if k == 6
+    g7 = *Chan[Int](1)
+    l7: List[Task[Int!]] = List()
+    !l7.push(hold(7, +g7)&)
+    for t7 in <l7
+      errdefer <t7
+      for i8 in 0..2
+        print("round", i8)
+        _ = num(k, 9) catch return Bad.no
+        print("sum", num(k, 10)! + 1)
+      if k == 11
+        over(<t1)
+        over(<t4)
+        <t5
+        <t7
+        return 11
+      print("got", <t7.cancel() catch -1)
+    print("got", <t5.cancel() catch -1)
+  _ = num(k, 12) catch |e| return e
+  errdefer print("undo", 13)
+  defer print("defer", 14)
+  <t4
+  over(<t1)
+  0
+
+sub main()
+  for k in [0, 6, 9, 10, 11, 12, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1689 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  g4 = *Chan[Int](2)
+  t4 = Tasks[Int!]()
+  errdefer <t4
+  !t4.add(hold(4, +g4)&)
+  !t4.add(hold(4, +g4)&)
+  return Bad.no if k == 5
+  if k == 6 or k == -6
+    over(<t3)
+    <t4
+    return 6 if k > 0 else Bad.no
+  !g4.send(0) catch print("full")
+  x4 = >t4!
+  print("got", x4.len)
+  print("got", <t3.cancel() catch -1)
+  3
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](2)
+  t1 = Tasks[Int!]()
+  errdefer <t1
+  !t1.add(hold(1, +g1)&)
+  !t1.add(hold(1, +g1)&)
+  if k == 5002
+    panic("never")
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  g7 = *Chan[Int](1)
+  t7: Task[Int!] = hold(7, +g7)&
+  errdefer <t7
+  if k > 8
+    <t7
+  else
+    !g7.send(0) catch print("full")
+    x7 = >t7!
+    print("got", x7)
+  overs(<t1)
+  g9 = *Chan[Int](2)
+  t9 = Tasks[Int!]()
+  errdefer <t9
+  !t9.add(hold(9, +g9)&)
+  !t9.add(hold(9, +g9)&)
+  <t9
+  0
+
+sub main()
+  for k in [-6, 0, 5, 6, 9, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1737 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  !g3.send(0) catch print("full")
+  print("got", >t3 catch -1)
+  for i4 in 0..2
+    print("round", i4)
+    g5 = *Chan[Int](1)
+    e5 = En.one(t: hold(5, +g5)&)
+    match <e5
+      .one(t5) =>
+        errdefer <t5
+        print("sum", num(k, 6)! + 1)
+        !g5.send(1) catch print("full")
+        x5 = >t5!
+        print("got", x5)
+      .two => pass
+    g7 = *Chan[Int](1)
+    l7: List[Task[Int!]] = List()
+    !l7.push(hold(7, +g7)&)
+    while !l7.pop() as t7
+      errdefer <t7
+      g8 = *Chan[Int](1)
+      t8 = same(hold(8, +g8)&)
+      errdefer <t8
+      step(k, 9)!
+      !g8.send(1) catch print("full")
+      print("got", >t8 catch -1)
+      !g7.send(1) catch print("full")
+      x7 = >t7!
+      print("got", x7)
+  3
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  print("num", num(k, 2)!)
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  g10 = *Chan[Int](1)
+  t10 = hold(10, +g10)&
+  errdefer <t10
+  <t10
+  0
+
+sub main()
+  for k in [0, 2, 6, 9, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1785 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
+  errdefer <t2
+  if k == 3
+    return Bad.no
+  g4 = *Chan[Int](1)
+  t4: Task[Int!] = hold(4, +g4)&
+  errdefer <t4
+  <t4
+  <t2
+  2
+
+fun way(k: Int) -> Int!
+  if k == 1
+    return Bad.no
+  g2 = *Chan[Int](1)
+  print("call", go2(k, +g2, hold(2, +g2)&, "z")!)
+  g5 = *Chan[Int](1)
+  g6 = *Chan[Int](1)
+  t5, t6 = pair(+g5, +g6, 5, 6)
+  errdefer <t6
+  errdefer <t5
+  !g6.send(1) catch print("full")
+  print("got", >t6 catch -1)
+  defer print("defer", 7)
+  print("sum", num(k, 8)! + 1)
+  print("num", num(k, 9)!)
+  over(<t5)
+  0
+
+sub main()
+  for k in [0, 1, 3, 8, 9, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1788 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go7` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go7[T](k: Int, g7: *Chan[Int], t7: Task[Int!], z: T) -> Int!
+  errdefer <t7
+  if k == 8
+    <t7
+    return 8
+  g9 = *Chan[Int](1)
+  t9 = same(hold(9, +g9)&)
+  errdefer <t9
+  if k == 10
+    over(<t7)
+    over(<t9)
+    return 10
+  print("got", <t9.cancel() catch -1)
+  print("got", <t7.cancel() catch -1)
+  7
+
+fun way(k: Int) -> Int!
+  defer print("defer", 1)
+  g2 = *Chan[Int](1)
+  t2 = same(hold(2, +g2)&)
+  errdefer <t2
+  g3 = *Chan[Int](1)
+  t3 = hold(3, +g3)&
+  errdefer <t3
+  g4 = *Chan[Int](2)
+  t4 = Tasks[Int!]()
+  errdefer <t4
+  !t4.add(hold(4, +g4)&)
+  !t4.add(hold(4, +g4)&)
+  g5 = *Chan[Int](1)
+  g6 = *Chan[Int](1)
+  t5, t6 = pair(+g5, +g6, 5, 6)
+  errdefer <t6
+  errdefer <t5
+  g7 = *Chan[Int](1)
+  print("call", go7(k, +g7, hold(7, +g7)&, "z")!)
+  g11 = *Chan[Int](1)
+  l11: List[Task[Int!]] = List()
+  !l11.push(hold(11, +g11)&)
+  while !l11.pop() as t11
+    errdefer <t11
+    g12 = *Chan[Int](1)
+    t12: Task[Int!] = hold(12, +g12)&
+    errdefer <t12
+    !g12.send(1) catch print("full")
+    x12 = >t12!
+    print("got", x12)
+    !g11.send(0) catch print("full")
+    x11 = >t11!
+    print("got", x11)
+  g13 = *Chan[Int](1)
+  t13 = hold(13, +g13)&
+  errdefer <t13
+  !g13.send(1) catch print("full")
+  x13 = >t13!
+  print("got", x13)
+  print("got", <t6.cancel() catch -1)
+  <t5
+  !g4.send(1) catch print("full")
+  !g4.send(1) catch print("full")
+  x4 = >t4!
+  print("got", x4.len)
+  !g3.send(0) catch print("full")
+  x3 = >t3!
+  print("got", x3)
+  print("got", <t2.cancel() catch -1)
+  0
+
+sub main()
+  for k in [0, 8, 10, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-18 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go9` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go9[T](k: Int, g9: *Chan[Int], t9: Task[Int!], z: T) -> Int!
+  errdefer <t9
+  defer print("defer", 10)
+  g11 = *Chan[Int](1)
+  t11: Task[Int!] = hold(11, +g11)&
+  errdefer <t11
+  g12 = *Chan[Int](1)
+  t12 = same(hold(12, +g12)&)
+  errdefer <t12
+  over(<t12)
+  !g11.send(1) catch print("full")
+  x11 = >t11!
+  print("got", x11)
+  over(<t9)
+  9
+
+fun way(k: Int) -> Int!
+  errdefer print("undo", 1)
+  if k == 5002
+    panic("never")
+  if k == 5003
+    panic("never")
+  g4 = *Chan[Int](1)
+  l4: List[Task[Int!]] = List()
+  !l4.push(hold(4, +g4)&)
+  while !l4.pop() as t4
+    errdefer <t4
+    step(k, 5)!
+    print("got", <t4.cancel() catch -1)
+  g6 = *Chan[Int](1)
+  t6 = hold(6, +g6)&
+  errdefer <t6
+  g7 = *Chan[Int](1)
+  t7 = hold(7, +g7)&
+  errdefer <t7
+  o8 = Ob(id: 8)
+  g9 = *Chan[Int](1)
+  print("call", go9(k, +g9, hold(9, +g9)&, "z")!)
+  !g7.send(1) catch print("full")
+  print("got", >t7 catch -1)
+  !g6.send(1) catch print("full")
+  x6 = >t6!
+  print("got", x6)
+  0
+
+sub main()
+  for k in [0, 5, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1801 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
+  errdefer <t2
+  <t2
+  if k == 3 or k == -3
+    pass
+    return 3 if k > 0 else Bad.no
+  if k == 4
+    return Bad.no
+  2
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  t1: Task[Int!] = hold(1, +g1)&
+  errdefer <t1
+  <t1
+  g2 = *Chan[Int](1)
+  print("call", go2(k, +g2, hold(2, +g2)&, "z")!)
+  g5 = *Chan[Int](3)
+  t5 = Tasks[Int!]()
+  errdefer <t5
+  !t5.add(hold(5, +g5)&)
+  !t5.add(hold(5, +g5)&)
+  !t5.add(hold(5, +g5)&)
+  h6 = *Chan[Int](1)
+  print("call", callc(+h6, hold(6, +h6)&, |+k, g6, t6|
+    errdefer <t6
+    step(k, 7)!
+    !g6.send(0) catch print("full")
+    x6 = >t6!
+    print("got", x6)
+    6
+  )!)
+  g8 = *Chan[Int](1)
+  t8 = hold(8, +g8)&
+  errdefer <t8
+  if k > 9
+    overs(<t5)
+  else
+    !g5.send(1) catch print("full")
+    !g5.send(1) catch print("full")
+    !g5.send(1) catch print("full")
+    x5 = >t5!
+    print("got", x5.len)
+  <t8
+  0
+
+sub main()
+  for k in [-3, 0, 3, 4, 7, 10, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1843 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  _ = num(k, 4) catch return Bad.no
+  g5 = *Chan[Int](1)
+  t5 = same(hold(5, +g5)&)
+  errdefer <t5
+  <t5
+  !g3.send(1) catch print("full")
+  x3 = >t3!
+  print("got", x3)
+  3
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  t1 = hold(1, +g1)&
+  errdefer <t1
+  g2 = *Chan[Int](1)
+  t2 = hold(2, +g2)&
+  errdefer <t2
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  if k > 6
+    g7 = *Chan[Int](2)
+    t7 = Tasks[Int!]()
+    errdefer <t7
+    !t7.add(hold(7, +g7)&)
+    !t7.add(hold(7, +g7)&)
+    <t7
+  !g1.send(1) catch print("full")
+  x1 = >t1!
+  print("got", x1)
+  if k == 8
+    <t2
+    return 8
+  step(k, 9)!
+  g10 = *Chan[Int](1)
+  t10 = same(hold(10, +g10)&)
+  errdefer <t10
+  over(<t10)
+  <t2
+  0
+
+sub main()
+  for k in [0, 4, 7, 8, 9, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-193 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  g4 = *Chan[Int](1)
+  t4 = same(hold(4, +g4)&)
+  errdefer <t4
+  !g4.send(1) catch print("full")
+  x4 = >t4!
+  print("got", x4)
+  g5 = *Chan[Int](1)
+  t5 = same(hold(5, +g5)&)
+  errdefer <t5
+  !g5.send(0) catch print("full")
+  print("got", >t5 catch -1)
+  print("got", <t3.cancel() catch -1)
+  3
+
+fun way(k: Int) -> Int!
+  if k == 1
+    pass
+    return 1
+  if k == 5002
+    panic("never")
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  g6 = *Chan[Int](1)
+  t6 = hold(6, +g6)&
+  errdefer <t6
+  _ = num(k, 7) catch |e| return e
+  if k > 8
+    !g6.send(1) catch print("full")
+    x6 = >t6!
+    print("got", x6)
+  else
+    print("got", <t6.cancel() catch -1)
+  0
+
+sub main()
+  for k in [0, 1, 7, 9, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1962 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  g4 = *Chan[Int](1)
+  l4: List[Task[Int!]] = List()
+  !l4.push(hold(4, +g4)&)
+  while !l4.pop() as t4
+    errdefer <t4
+    print("num", num(k, 5)!)
+    g6 = *Chan[Int](1)
+    t6 = hold(6, +g6)&
+    errdefer <t6
+    <t6
+    <t4
+  step(k, 7)!
+  defer print("defer", 8)
+  print("got", <t3.cancel() catch -1)
+  3
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  if k == 2
+    pass
+    return 2
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  if k > 9
+    g10 = *Chan[Int](2)
+    t10 = Tasks[Int!]()
+    errdefer <t10
+    !t10.add(hold(10, +g10)&)
+    !t10.add(hold(10, +g10)&)
+    errdefer print("undo", 11)
+    !g10.send(1) catch print("full")
+    !g10.send(1) catch print("full")
+    x10 = >t10!
+    print("got", x10.len)
+  g12 = *Chan[Int](1)
+  t12 = hold(12, +g12)&
+  errdefer <t12
+  !g12.send(0) catch print("full")
+  print("got", >t12 catch -1)
+  0
+
+sub main()
+  for k in [0, 2, 5, 7, 10, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1974 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go7` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go7[T](k: Int, g7: *Chan[Int], t7: Task[Int!], z: T) -> Int!
+  errdefer <t7
+  if k == 8 or k == -8
+    over(<t7)
+    return 8 if k > 0 else Bad.no
+  !g7.send(0) catch print("full")
+  x7 = >t7!
+  print("got", x7)
+  7
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  t1 = hold(1, +g1)&
+  errdefer <t1
+  !g1.send(1) catch print("full")
+  x1 = >t1!
+  print("got", x1)
+  if k == 5002
+    panic("never")
+  step(k, 3)!
+  g4 = *Chan[Int](1)
+  g5 = *Chan[Int](1)
+  t4, t5 = pair(+g4, +g5, 4, 5)
+  errdefer <t5
+  errdefer <t4
+  g6 = *Chan[Int](1)
+  t6 = same(hold(6, +g6)&)
+  errdefer <t6
+  g7 = *Chan[Int](1)
+  print("call", go7(k, +g7, hold(7, +g7)&, "z")!)
+  g9 = *Chan[Int](1)
+  t9 = hold(9, +g9)&
+  errdefer <t9
+  <t9
+  <t6
+  <t5
+  print("got", <t4.cancel() catch -1)
+  0
+
+sub main()
+  for k in [-8, 0, 3, 8, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-1985 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go6` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go6[T](k: Int, g6: *Chan[Int], t6: Task[Int!], z: T) -> Int!
+  errdefer <t6
+  g7 = *Chan[Int](1)
+  t7 = same(hold(7, +g7)&)
+  errdefer <t7
+  <t7
+  <t6
+  6
+
+fun way(k: Int) -> Int!
+  return Bad.no if k == 1
+  if k > 2
+    g3 = *Chan[Int](1)
+    t3 = hold(3, +g3)&
+    errdefer <t3
+    <t3
+  if k == 5004
+    panic("never")
+  if k == 5
+    pass
+    return 5
+  g6 = *Chan[Int](1)
+  print("call", go6(k, +g6, hold(6, +g6)&, "z")!)
+  if k == 5008
+    panic("never")
+  return Bad.no if k == 9
+  if k == 10
+    pass
+    return 10
+  0
+
+sub main()
+  for k in [0, 1, 3, 5, 9, 10, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-2020 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
+  errdefer <t1
+  g2 = *Chan[Int](1)
+  t2 = hold(2, +g2)&
+  errdefer <t2
+  g3 = *Chan[Int](1)
+  t3: Task[Int!] = hold(3, +g3)&
+  errdefer <t3
+  print("got", <t3.cancel() catch -1)
+  over(<t2)
+  !g1.send(0) catch print("full")
+  x1 = >t1!
+  print("got", x1)
+  1
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  print("call", go1(k, +g1, hold(1, +g1)&, "z")!)
+  if k == 4 or k == -4
+    pass
+    return 4 if k > 0 else Bad.no
+  g5 = *Chan[Int](1)
+  t5 = hold(5, +g5)&
+  errdefer <t5
+  !g5.send(1) catch print("full")
+  print("got", >t5 catch -1)
+  0
+
+sub main()
+  for k in [-4, 0, 4, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-2090 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go7` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go7[T](k: Int, g7: *Chan[Int], t7: Task[Int!], z: T) -> Int!
+  errdefer <t7
+  _ = num(k, 8) catch |e| return e
+  for i9 in 0..2
+    print("round", i9)
+    o10 = Ob(id: 10)
+    return Bad.no if k == 11
+  !g7.send(1) catch print("full")
+  print("got", >t7 catch -1)
+  7
+
+fun way(k: Int) -> Int!
+  if k == 1 or k == -1
+    pass
+    return 1 if k > 0 else Bad.no
+  if k == 2
+    pass
+    return 2
+  print("num", num(k, 3)!)
+  if k == 4
+    return Bad.no
+  if k == 5005
+    panic("never")
+  if k == 5006
+    panic("never")
+  g7 = *Chan[Int](1)
+  print("call", go7(k, +g7, hold(7, +g7)&, "z")!)
+  step(k, 12)!
+  0
+
+sub main()
+  for k in [-1, 0, 1, 2, 3, 4, 8, 11, 12, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-2154 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` and `go11` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  g4 = *Chan[Int](1)
+  l4: List[Task[Int!]] = List()
+  !l4.push(hold(4, +g4)&)
+  for t4 in <l4
+    errdefer <t4
+    g5 = *Chan[Int](1)
+    t5 = hold(5, +g5)&
+    errdefer <t5
+    if k == 6
+      return Bad.no
+    <t5
+    !g4.send(1) catch print("full")
+    x4 = >t4!
+    print("got", x4)
+  for i7 in 0..2
+    print("round", i7)
+    if k == 8 or k == -8
+      <t3
+      return 8 if k > 0 else Bad.no
+    g9 = *Chan[Int](1)
+    t9 = same(hold(9, +g9)&)
+    errdefer <t9
+    !g9.send(0) catch print("full")
+    x9 = >t9!
+    print("got", x9)
+  !g3.send(0) catch print("full")
+  print("got", >t3 catch -1)
+  3
+
+fun go11[T](k: Int, g11: *Chan[Int], t11: Task[Int!], z: T) -> Int!
+  errdefer <t11
+  if k == 12 or k == -12
+    <t11
+    return 12 if k > 0 else Bad.no
+  <t11
+  11
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  g2 = *Chan[Int](1)
+  t1, t2 = pair(+g1, +g2, 1, 2)
+  errdefer <t2
+  errdefer <t1
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  g10 = *Chan[Int](1)
+  t10 = hold(10, +g10)&
+  errdefer <t10
+  g11 = *Chan[Int](1)
+  print("call", go11(k, +g11, hold(11, +g11)&, "z")!)
+  over(<t10)
+  defer print("defer", 13)
+  h14 = *Chan[Int](1)
+  print("call", callc(+h14, hold(14, +h14)&, |+k, g14, t14|
+    errdefer <t14
+    g15 = *Chan[Int](1)
+    t15 = hold(15, +g15)&
+    errdefer <t15
+    o16 = Ob(id: 16)
+    <t15
+    over(<t14)
+    14
+  )!)
+  o17 = Ob(id: 17)
+  !g2.send(0) catch print("full")
+  x2 = >t2!
+  print("got", x2)
+  print("got", <t1.cancel() catch -1)
+  0
+
+sub main()
+  for k in [-12, -8, 0, 6, 8, 12, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-216 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
+  errdefer <t1
+  return Bad.no if k == 2
+  if k == 3
+    return Bad.no
+  !g1.send(1) catch print("full")
+  print("got", >t1 catch -1)
+  1
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  print("call", go1(k, +g1, hold(1, +g1)&, "z")!)
+  g4 = *Chan[Int](1)
+  t4 = Tasks[Int!]()
+  errdefer <t4
+  !t4.add(hold(4, +g4)&)
+  print("sum", num(k, 5)! + 1)
+  <t4
+  0
+
+sub main()
+  for k in [0, 2, 3, 5, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-2185 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go4` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go4[T](k: Int, g4: *Chan[Int], t4: Task[Int!], z: T) -> Int!
+  errdefer <t4
+  !g4.send(1) catch print("full")
+  x4 = >t4!
+  print("got", x4)
+  if k == 5
+    pass
+    return 5
+  4
+
+fun way(k: Int) -> Int!
+  h1 = *Chan[Int](1)
+  print("call", callc(+h1, hold(1, +h1)&, |+k, g1, t1|
+    errdefer <t1
+    if k == 2
+      return Bad.no
+    !g1.send(1) catch print("full")
+    x1 = >t1!
+    print("got", x1)
+    1
+  )!)
+  print("num", num(k, 3)!)
+  g4 = *Chan[Int](1)
+  print("call", go4(k, +g4, hold(4, +g4)&, "z")!)
+  errdefer print("undo", 6)
+  print("sum", num(k, 7)! + 1)
+  g8 = *Chan[Int](1)
+  t8 = hold(8, +g8)&
+  errdefer <t8
+  <t8
+  t8 = hold(9, +g8)&
+  over(<t8)
+  t8 = hold(10, +g8)&
+  <t8
+  0
+
+sub main()
+  for k in [0, 2, 3, 5, 7, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-2197 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
+  errdefer <t5
+  !g5.send(0) catch print("full")
+  x5 = >t5!
+  print("got", x5)
+  5
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  if k == 2
+    return Bad.no
+  if k == 3
+    return Bad.no
+  if k == 4 or k == -4
+    pass
+    return 4 if k > 0 else Bad.no
+  g5 = *Chan[Int](1)
+  print("call", go5(k, +g5, hold(5, +g5)&, "z")!)
+  0
+
+sub main()
+  for k in [-4, 0, 2, 3, 4, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-2241 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
+  errdefer <t2
+  <t2
+  _ = num(k, 3) catch return Bad.no
+  2
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](2)
+  t1 = Tasks[Int!]()
+  errdefer <t1
+  !t1.add(hold(1, +g1)&)
+  !t1.add(hold(1, +g1)&)
+  g2 = *Chan[Int](1)
+  print("call", go2(k, +g2, hold(2, +g2)&, "z")!)
+  _ = num(k, 4) catch |e| return e
+  <t1
+  0
+
+sub main()
+  for k in [0, 3, 4, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-2313 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go4` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go4[T](k: Int, g4: *Chan[Int], t4: Task[Int!], z: T) -> Int!
+  errdefer <t4
+  g5 = *Chan[Int](1)
+  t5: Task[Int!] = hold(5, +g5)&
+  errdefer <t5
+  !g5.send(1) catch print("full")
+  x5 = >t5!
+  print("got", x5)
+  !g4.send(1) catch print("full")
+  print("got", >t4 catch -1)
+  4
+
+fun go7(k: Int, g7: *Chan[Int], t7: Task[Int!]) -> Int!
+  errdefer <t7
+  over(<t7)
+  7
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  g2 = *Chan[Int](1)
+  t2 = same(hold(2, +g2)&)
+  errdefer <t2
+  o3 = Ob(id: 3)
+  g4 = *Chan[Int](1)
+  print("call", go4(k, +g4, hold(4, +g4)&, "z")!)
+  step(k, 6)!
+  g7 = *Chan[Int](1)
+  print("call", go7(k, +g7, hold(7, +g7)&)!)
+  if k == 8 or k == -8
+    over(<t2)
+    return 8 if k > 0 else Bad.no
+  !g2.send(1) catch print("full")
+  x2 = >t2!
+  print("got", x2)
+  0
+
+sub main()
+  for k in [-8, 0, 6, 8, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-2357 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  g4 = *Chan[Int](1)
+  t4 = Tasks[Int!]()
+  errdefer <t4
+  !t4.add(hold(4, +g4)&)
+  step(k, 5)!
+  overs(<t4)
+  print("got", <t3.cancel() catch -1)
+  3
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  e1 = En.one(t: hold(1, +g1)&)
+  match <e1
+    .one(t1) =>
+      errdefer <t1
+      print("num", num(k, 2)!)
+      print("got", <t1.cancel() catch -1)
+    .two => pass
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  if k == 5006
+    panic("never")
+  if k > 7
+    print("sum", num(k, 8)! + 1)
+    for i9 in 0..2
+      print("round", i9)
+      g10 = *Chan[Int](1)
+      o10: Task[Int!]? = hold(10, +g10)&
+      if <o10 as t10
+        errdefer <t10
+        print("sum", num(k, 11)! + 1)
+        <t10
+      if k == 12
+        pass
+        return 12
+  step(k, 13)!
+  0
+
+sub main()
+  for k in [0, 2, 5, 8, 11, 12, 13, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-2393 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  g4 = *Chan[Int](1)
+  e4 = En.one(t: hold(4, +g4)&)
+  match <e4
+    .one(t4) =>
+      errdefer <t4
+      print("got", <t4.cancel() catch -1)
+      g5 = *Chan[Int](1)
+      t5 = Tasks[Int!]()
+      errdefer <t5
+      !t5.add(hold(5, +g5)&)
+      overs(<t5)
+    .two => pass
+  if k == 6 or k == -6
+    over(<t3)
+    return 6 if k > 0 else Bad.no
+  !g3.send(0) catch print("full")
+  print("got", >t3 catch -1)
+  3
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  o2 = Ob(id: 2)
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  g7 = *Chan[Int](1)
+  t7 = same(hold(7, +g7)&)
+  errdefer <t7
+  step(k, 8)!
+  g9 = *Chan[Int](1)
+  t9 = hold(9, +g9)&
+  errdefer <t9
+  for i10 in 0..2
+    print("round", i10)
+    o11 = Ob(id: 11)
+  defer print("defer", 12)
+  <t9
+  <t7
+  0
+
+sub main()
+  for k in [-6, 0, 6, 8, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-2410 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
+  errdefer <t2
+  g3 = *Chan[Int](1)
+  t3 = same(hold(3, +g3)&)
+  errdefer <t3
+  <t3
+  !g2.send(1) catch print("full")
+  x2 = >t2!
+  print("got", x2)
+  2
+
+fun go4(k: Int, g4: *Chan[Int], t4: Tasks[Int!]) -> Int!
+  errdefer <t4
+  if k == 5
+    overs(<t4)
+    return 5
+  g6 = *Chan[Int](1)
+  t6 = same(hold(6, +g6)&)
+  errdefer <t6
+  <t6
+  <t4
+  4
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  g2 = *Chan[Int](1)
+  print("call", go2(k, +g2, hold(2, +g2)&, "z")!)
+  g4 = *Chan[Int](1)
+  s4 = Tasks[Int!]()
+  !s4.add(hold(4, +g4)&)
+  print("call", go4(k, +g4, <s4)!)
+  0
+
+sub main()
+  for k in [0, 5, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-2459 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
+  errdefer <t2
+  g3 = *Chan[Int](1)
+  t3 = hold(3, +g3)&
+  errdefer <t3
+  _ = num(k, 4) catch |e| return e
+  !g3.send(1) catch print("full")
+  x3 = >t3!
+  print("got", x3)
+  !g2.send(0) catch print("full")
+  print("got", >t2 catch -1)
+  2
+
+fun way(k: Int) -> Int!
+  defer print("defer", 1)
+  g2 = *Chan[Int](1)
+  print("call", go2(k, +g2, hold(2, +g2)&, "z")!)
+  defer print("defer", 5)
+  0
+
+sub main()
+  for k in [0, 4, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-2482 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
+  errdefer <t1
+  g2 = *Chan[Int](1)
+  t2 = same(hold(2, +g2)&)
+  errdefer <t2
+  over(<t2)
+  over(<t1)
+  1
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  print("call", go1(k, +g1, hold(1, +g1)&, "z")!)
+  l3: List[Task[Int!]] = List()
+  0
+
+sub main()
+  for k in [0, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-2620 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
+  errdefer <t5
+  o6 = Ob(id: 6)
+  print("got", <t5.cancel() catch -1)
+  5
+
+fun way(k: Int) -> Int!
+  if k == 1
+    pass
+    return 1
+  l2: List[Task[Int!]] = List()
+  if k == 5003
+    panic("never")
+  if k == 5004
+    panic("never")
+  g5 = *Chan[Int](1)
+  print("call", go5(k, +g5, hold(5, +g5)&, "z")!)
+  if k == 7
+    pass
+    return 7
+  o8 = Ob(id: 8)
+  g9 = *Chan[Int](1)
+  t9 = hold(9, +g9)&
+  errdefer <t9
+  !g9.send(1) catch print("full")
+  x9 = >t9!
+  print("got", x9)
+  0
+
+sub main()
+  for k in [0, 1, 7, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-2625 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go6` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go6[T](k: Int, g6: *Chan[Int], t6: Task[Int!], z: T) -> Int!
+  errdefer <t6
+  g7 = *Chan[Int](1)
+  t7 = same(hold(7, +g7)&)
+  errdefer <t7
+  print("got", <t7.cancel() catch -1)
+  <t6
+  6
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  t1 = hold(1, +g1)&
+  errdefer <t1
+  if k > 2
+    !g1.send(0) catch print("full")
+    x1 = >t1!
+    print("got", x1)
+  else
+    print("got", <t1.cancel() catch -1)
+  if k == 5003
+    panic("never")
+  g4 = *Chan[Int](1)
+  t4 = hold(4, +g4)&
+  errdefer <t4
+  print("got", <t4.cancel() catch -1)
+  t4 = hold(5, +g4)&
+  !g4.send(0) catch print("full")
+  print("got", >t4 catch -1)
+  g6 = *Chan[Int](1)
+  print("call", go6(k, +g6, hold(6, +g6)&, "z")!)
+  0
+
+sub main()
+  for k in [0, 3, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-2651 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  step(k, 4)!
+  g5 = *Chan[Int](1)
+  o5: Task[Int!]? = hold(5, +g5)&
+  if <o5 as t5
+    errdefer <t5
+    print("num", num(k, 6)!)
+    g7 = *Chan[Int](1)
+    o7: Task[Int!]? = hold(7, +g7)&
+    if <o7 as t7
+      errdefer <t7
+      step(k, 8)!
+      <t7
+    print("got", <t5.cancel() catch -1)
+  !g3.send(1) catch print("full")
+  x3 = >t3!
+  print("got", x3)
+  3
+
+fun way(k: Int) -> Int!
+  print("sum", num(k, 1)! + 1)
+  g2 = *Chan[Int](1)
+  t2 = hold(2, +g2)&
+  errdefer <t2
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  !g2.send(0) catch print("full")
+  x2 = >t2!
+  print("got", x2)
+  0
+
+sub main()
+  for k in [0, 1, 4, 6, 8, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-269 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
+  errdefer <t1
+  g2 = *Chan[Int](1)
+  t2 = same(hold(2, +g2)&)
+  errdefer <t2
+  <t2
+  <t1
+  1
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  print("call", go1(k, +g1, hold(1, +g1)&, "z")!)
+  if k == 5003
+    panic("never")
+  if k == 5004
+    panic("never")
+  0
+
+sub main()
+  for k in [0, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-2726 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
+  errdefer <t2
+  g3 = *Chan[Int](1)
+  t3 = Tasks[Int!]()
+  errdefer <t3
+  !t3.add(hold(3, +g3)&)
+  g4 = *Chan[Int](1)
+  t4 = same(hold(4, +g4)&)
+  errdefer <t4
+  o5 = Ob(id: 5)
+  !g4.send(0) catch print("full")
+  x4 = >t4!
+  print("got", x4)
+  !g3.send(1) catch print("full")
+  x3 = >t3!
+  print("got", x3.len)
+  over(<t2)
+  2
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  t1: Task[Int!] = hold(1, +g1)&
+  errdefer <t1
+  g2 = *Chan[Int](1)
+  print("call", go2(k, +g2, hold(2, +g2)&, "z")!)
+  g6 = *Chan[Int](1)
+  t6 = hold(6, +g6)&
+  errdefer <t6
+  h7 = *Chan[Int](1)
+  print("call", callc(+h7, hold(7, +h7)&, |+k, g7, t7|
+    errdefer <t7
+    <t7
+    7
+  )!)
+  <t6
+  !g1.send(1) catch print("full")
+  x1 = >t1!
+  print("got", x1)
+  0
+
+sub main()
+  for k in [0, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-2848 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go6` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go6[T](k: Int, g6: *Chan[Int], t6: Task[Int!], z: T) -> Int!
+  errdefer <t6
+  g7 = *Chan[Int](1)
+  t7 = Tasks[Int!]()
+  errdefer <t7
+  !t7.add(hold(7, +g7)&)
+  overs(<t7)
+  <t6
+  6
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  o2 = Ob(id: 2)
+  g3 = *Chan[Int](3)
+  t3 = Tasks[Int!]()
+  errdefer <t3
+  !t3.add(hold(3, +g3)&)
+  !t3.add(hold(3, +g3)&)
+  !t3.add(hold(3, +g3)&)
+  return Bad.no if k == 4
+  o5 = Ob(id: 5)
+  g6 = *Chan[Int](1)
+  print("call", go6(k, +g6, hold(6, +g6)&, "z")!)
+  if k > 8
+    overs(<t3)
+  else
+    overs(<t3)
+  step(k, 9)!
+  0
+
+sub main()
+  for k in [0, 4, 9, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-2928 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
+  errdefer <t1
+  o2 = Ob(id: 2)
+  over(<t1)
+  1
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  print("call", go1(k, +g1, hold(1, +g1)&, "z")!)
+  g3 = *Chan[Int](1)
+  t3 = hold(3, +g3)&
+  errdefer <t3
+  g4 = *Chan[Int](1)
+  t4: Task[Int!] = hold(4, +g4)&
+  errdefer <t4
+  if k == 5 or k == -5
+    <t3
+    over(<t4)
+    return 5 if k > 0 else Bad.no
+  !g4.send(0) catch print("full")
+  print("got", >t4 catch -1)
+  <t3
+  0
+
+sub main()
+  for k in [-5, 0, 5, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-2954 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
+  errdefer <t1
+  over(<t1)
+  1
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  print("call", go1(k, +g1, hold(1, +g1)&, "z")!)
+  if k == 2
+    pass
+    return 2
+  g3 = *Chan[Int](1)
+  l3: List[Task[Int!]] = List()
+  !l3.push(hold(3, +g3)&)
+  while !l3.pop() as t3
+    errdefer <t3
+    g4 = *Chan[Int](1)
+    t4 = hold(4, +g4)&
+    errdefer <t4
+    g5 = *Chan[Int](1)
+    t5 = hold(5, +g5)&
+    errdefer <t5
+    g6 = *Chan[Int](1)
+    t6 = hold(6, +g6)&
+    errdefer <t6
+    <t6
+    !g5.send(1) catch print("full")
+    x5 = >t5!
+    print("got", x5)
+    <t4
+    !g3.send(1) catch print("full")
+    x3 = >t3!
+    print("got", x3)
+  0
+
+sub main()
+  for k in [0, 2, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-2955 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go4` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go4[T](k: Int, g4: *Chan[Int], t4: Task[Int!], z: T) -> Int!
+  errdefer <t4
+  o5 = Ob(id: 5)
+  over(<t4)
+  4
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  t1 = hold(1, +g1)&
+  errdefer <t1
+  o2 = Ob(id: 2)
+  <t1
+  t1 = hold(3, +g1)&
+  g4 = *Chan[Int](1)
+  print("call", go4(k, +g4, hold(4, +g4)&, "z")!)
+  !g1.send(1) catch print("full")
+  print("got", >t1 catch -1)
+  0
+
+sub main()
+  for k in [0, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-300 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go11` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go11[T](k: Int, g11: *Chan[Int], t11: Task[Int!], z: T) -> Int!
+  errdefer <t11
+  if k == 12 or k == -12
+    <t11
+    return 12 if k > 0 else Bad.no
+  !g11.send(1) catch print("full")
+  x11 = >t11!
+  print("got", x11)
+  11
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  t1 = same(hold(1, +g1)&)
+  errdefer <t1
+  g2 = *Chan[Int](1)
+  g3 = *Chan[Int](1)
+  t2, t3 = pair(+g2, +g3, 2, 3)
+  errdefer <t2
+  errdefer <t3
+  step(k, 4)!
+  print("got", <t3.cancel() catch -1)
+  g5 = *Chan[Int](1)
+  t5 = hold(5, +g5)&
+  errdefer <t5
+  if k > 6
+    g7 = *Chan[Int](1)
+    o7: Task[Int!]? = hold(7, +g7)&
+    if <o7 as t7
+      errdefer <t7
+      print("num", num(k, 8)!)
+      g9 = *Chan[Int](1)
+      e9 = En.one(t: hold(9, +g9)&)
+      match <e9
+        .one(t9) =>
+          errdefer <t9
+          <t9
+          print("sum", num(k, 10)! + 1)
+        .two => pass
+      !g7.send(1) catch print("full")
+      x7 = >t7!
+      print("got", x7)
+  g11 = *Chan[Int](1)
+  print("call", go11(k, +g11, hold(11, +g11)&, "z")!)
+  g13 = *Chan[Int](1)
+  g14 = *Chan[Int](1)
+  t13, t14 = pair(+g13, +g14, 13, 14)
+  errdefer <t13
+  errdefer <t14
+  print("got", <t14.cancel() catch -1)
+  !g13.send(0) catch print("full")
+  x13 = >t13!
+  print("got", x13)
+  <t5
+  <t2
+  !g1.send(1) catch print("full")
+  x1 = >t1!
+  print("got", x1)
+  0
+
+sub main()
+  for k in [-12, 0, 4, 7, 8, 10, 12, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-3027 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
+  errdefer <t5
+  g6 = *Chan[Int](1)
+  o6: Task[Int!]? = hold(6, +g6)&
+  if <o6 as t6
+    errdefer <t6
+    defer print("defer", 7)
+    if k == 8
+      over(<t5)
+      <t6
+      return 8
+    over(<t6)
+  g9 = *Chan[Int](1)
+  t9 = same(hold(9, +g9)&)
+  errdefer <t9
+  print("num", num(k, 10)!)
+  print("got", <t9.cancel() catch -1)
+  !g5.send(0) catch print("full")
+  x5 = >t5!
+  print("got", x5)
+  5
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  l1: List[Task[Int!]] = List()
+  !l1.push(hold(1, +g1)&)
+  for t1 in <l1
+    errdefer <t1
+    _ = num(k, 2) catch |e| return e
+    o3 = Ob(id: 3)
+    !g1.send(0) catch print("full")
+    x1 = >t1!
+    print("got", x1)
+  if k == 5004
+    panic("never")
+  g5 = *Chan[Int](1)
+  print("call", go5(k, +g5, hold(5, +g5)&, "z")!)
+  if k == 5011
+    panic("never")
+  errdefer print("undo", 12)
+  0
+
+sub main()
+  for k in [0, 2, 8, 10, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-3031 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
+  errdefer <t5
+  print("got", <t5.cancel() catch -1)
+  step(k, 6)!
+  g7 = *Chan[Int](1)
+  l7: List[Task[Int!]] = List()
+  !l7.push(hold(7, +g7)&)
+  for t7 in <l7
+    errdefer <t7
+    print("got", <t7.cancel() catch -1)
+    g8 = *Chan[Int](1)
+    t8 = same(hold(8, +g8)&)
+    errdefer <t8
+    !g8.send(0) catch print("full")
+    x8 = >t8!
+    print("got", x8)
+  5
+
+fun way(k: Int) -> Int!
+  o1 = Ob(id: 1)
+  if k == 2
+    pass
+    return 2
+  if k == 3
+    return Bad.no
+  print("num", num(k, 4)!)
+  g5 = *Chan[Int](1)
+  print("call", go5(k, +g5, hold(5, +g5)&, "z")!)
+  if k == 5009
+    panic("never")
+  0
+
+sub main()
+  for k in [0, 2, 3, 4, 6, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-3126 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
+  errdefer <t1
+  g2 = *Chan[Int](1)
+  t2 = Tasks[Int!]()
+  errdefer <t2
+  !t2.add(hold(2, +g2)&)
+  g3 = *Chan[Int](2)
+  t3 = Tasks[Int!]()
+  errdefer <t3
+  !t3.add(hold(3, +g3)&)
+  !t3.add(hold(3, +g3)&)
+  overs(<t3)
+  overs(<t2)
+  !g1.send(0) catch print("full")
+  x1 = >t1!
+  print("got", x1)
+  1
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  print("call", go1(k, +g1, hold(1, +g1)&, "z")!)
+  g4 = *Chan[Int](1)
+  t4 = same(hold(4, +g4)&)
+  errdefer <t4
+  if k == 5 or k == -5
+    <t4
+    return 5 if k > 0 else Bad.no
+  <t4
+  0
+
+sub main()
+  for k in [-5, 0, 5, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-3142 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
+  errdefer <t5
+  g6 = *Chan[Int](1)
+  t6 = hold(6, +g6)&
+  errdefer <t6
+  !g6.send(1) catch print("full")
+  x6 = >t6!
+  print("got", x6)
+  !g5.send(1) catch print("full")
+  x5 = >t5!
+  print("got", x5)
+  5
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  t1 = same(hold(1, +g1)&)
+  errdefer <t1
+  l2: List[Task[Int!]] = List()
+  o3 = Ob(id: 3)
+  step(k, 4)!
+  g5 = *Chan[Int](1)
+  print("call", go5(k, +g5, hold(5, +g5)&, "z")!)
+  print("got", <t1.cancel() catch -1)
+  0
+
+sub main()
+  for k in [0, 4, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-3146 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
+  errdefer <t2
+  g3 = *Chan[Int](1)
+  t3 = hold(3, +g3)&
+  errdefer <t3
+  <t3
+  <t2
+  2
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  g2 = *Chan[Int](1)
+  print("call", go2(k, +g2, hold(2, +g2)&, "z")!)
+  0
+
+sub main()
+  for k in [0, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-3183 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
+  errdefer <t2
+  g3 = *Chan[Int](2)
+  t3 = Tasks[Int!]()
+  errdefer <t3
+  !t3.add(hold(3, +g3)&)
+  !t3.add(hold(3, +g3)&)
+  <t2
+  return Bad.no if k == 4
+  overs(<t3)
+  2
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  t1: Task[Int!] = hold(1, +g1)&
+  errdefer <t1
+  g2 = *Chan[Int](1)
+  print("call", go2(k, +g2, hold(2, +g2)&, "z")!)
+  !g1.send(0) catch print("full")
+  x1 = >t1!
+  print("got", x1)
+  0
+
+sub main()
+  for k in [0, 4, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-3262 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  if k == 4
+    <t3
+    return 4
+  !g3.send(1) catch print("full")
+  x3 = >t3!
+  print("got", x3)
+  3
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  g2 = *Chan[Int](1)
+  t2 = Tasks[Int!]()
+  errdefer <t2
+  !t2.add(hold(2, +g2)&)
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  _ = num(k, 5) catch return Bad.no
+  <t2
+  0
+
+sub main()
+  for k in [0, 4, 5, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-3270 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  g4 = *Chan[Int](1)
+  t4 = hold(4, +g4)&
+  errdefer <t4
+  defer print("defer", 5)
+  <t4
+  !g3.send(1) catch print("full")
+  x3 = >t3!
+  print("got", x3)
+  3
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  g2 = *Chan[Int](1)
+  t2 = hold(2, +g2)&
+  errdefer <t2
+  <t2
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  0
+
+sub main()
+  for k in [0, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-3272 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go6` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go6[T](k: Int, g6: *Chan[Int], t6: Task[Int!], z: T) -> Int!
+  errdefer <t6
+  <t6
+  g7 = *Chan[Int](1)
+  t7 = hold(7, +g7)&
+  errdefer <t7
+  <t7
+  6
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  t1 = Tasks[Int!]()
+  errdefer <t1
+  !t1.add(hold(1, +g1)&)
+  if k == 2
+    return Bad.no
+  <t1
+  g3 = *Chan[Int](1)
+  g4 = *Chan[Int](1)
+  t3, t4 = pair(+g3, +g4, 3, 4)
+  errdefer <t4
+  errdefer <t3
+  g5 = *Chan[Int](1)
+  t5 = Tasks[Int!]()
+  errdefer <t5
+  !t5.add(hold(5, +g5)&)
+  g6 = *Chan[Int](1)
+  print("call", go6(k, +g6, hold(6, +g6)&, "z")!)
+  !g5.send(1) catch print("full")
+  x5 = >t5!
+  print("got", x5.len)
+  !g4.send(1) catch print("full")
+  print("got", >t4 catch -1)
+  !g3.send(1) catch print("full")
+  print("got", >t3 catch -1)
+  0
+
+sub main()
+  for k in [0, 2, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-3327 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go4` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go4[T](k: Int, g4: *Chan[Int], t4: Task[Int!], z: T) -> Int!
+  errdefer <t4
+  if k == 5 or k == -5
+    over(<t4)
+    return 5 if k > 0 else Bad.no
+  !g4.send(0) catch print("full")
+  print("got", >t4 catch -1)
+  g6 = *Chan[Int](1)
+  e6 = En.one(t: hold(6, +g6)&)
+  match <e6
+    .one(t6) =>
+      errdefer <t6
+      g7 = *Chan[Int](1)
+      e7 = En.one(t: hold(7, +g7)&)
+      match <e7
+        .one(t7) =>
+          errdefer <t7
+          print("got", <t7.cancel() catch -1)
+        .two => pass
+      <t6
+    .two => pass
+  4
+
+fun way(k: Int) -> Int!
+  for i1 in 0..2
+    print("round", i1)
+    print("sum", num(k, 2)! + 1)
+    g3 = *Chan[Int](2)
+    t3 = Tasks[Int!]()
+    errdefer <t3
+    !t3.add(hold(3, +g3)&)
+    !t3.add(hold(3, +g3)&)
+    !g3.send(0) catch print("full")
+    x3 = >t3!
+    print("got", x3.len)
+  g4 = *Chan[Int](1)
+  print("call", go4(k, +g4, hold(4, +g4)&, "z")!)
+  if k == 5008
+    panic("never")
+  g9 = *Chan[Int](1)
+  o9: Task[Int!]? = hold(9, +g9)&
+  if <o9 as t9
+    errdefer <t9
+    o10 = Ob(id: 10)
+    if k == 11 or k == -11
+      over(<t9)
+      return 11 if k > 0 else Bad.no
+    !g9.send(1) catch print("full")
+    print("got", >t9 catch -1)
+  l12: List[Task[Int!]] = List()
+  o13 = Ob(id: 13)
+  l14: List[Task[Int!]] = List()
+  0
+
+sub main()
+  for k in [-11, -5, 0, 2, 5, 11, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-3335 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go9` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go1(k: Int, g1: *Chan[Int], t1: Tasks[Int!]) -> Int!
+  errdefer <t1
+  print("sum", num(k, 2)! + 1)
+  if k == 3 or k == -3
+    <t1
+    return 3 if k > 0 else Bad.no
+  _ = num(k, 4) catch |e| return e
+  overs(<t1)
+  1
+
+fun go9[T](k: Int, g9: *Chan[Int], t9: Task[Int!], z: T) -> Int!
+  errdefer <t9
+  g10 = *Chan[Int](1)
+  t10: Task[Int!] = hold(10, +g10)&
+  errdefer <t10
+  step(k, 11)!
+  g12 = *Chan[Int](1)
+  t12 = hold(12, +g12)&
+  errdefer <t12
+  print("got", <t12.cancel() catch -1)
+  !g10.send(1) catch print("full")
+  x10 = >t10!
+  print("got", x10)
+  !g9.send(1) catch print("full")
+  x9 = >t9!
+  print("got", x9)
+  9
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  s1 = Tasks[Int!]()
+  !s1.add(hold(1, +g1)&)
+  print("call", go1(k, +g1, <s1)!)
+  g5 = *Chan[Int](1)
+  t5 = hold(5, +g5)&
+  errdefer <t5
+  g6 = *Chan[Int](1)
+  t6 = hold(6, +g6)&
+  errdefer <t6
+  if k == 7
+    return Bad.no
+  g8 = *Chan[Int](2)
+  t8 = Tasks[Int!]()
+  errdefer <t8
+  !t8.add(hold(8, +g8)&)
+  !t8.add(hold(8, +g8)&)
+  g9 = *Chan[Int](1)
+  print("call", go9(k, +g9, hold(9, +g9)&, "z")!)
+  overs(<t8)
+  print("got", <t6.cancel() catch -1)
+  over(<t5)
+  0
+
+sub main()
+  for k in [-3, 0, 2, 3, 4, 7, 11, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-3407 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
+  errdefer <t1
+  step(k, 2)!
+  <t1
+  1
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  print("call", go1(k, +g1, hold(1, +g1)&, "z")!)
+  print("sum", num(k, 3)! + 1)
+  0
+
+sub main()
+  for k in [0, 2, 3, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-3408 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
+  errdefer <t2
+  if k == 3
+    return Bad.no
+  !g2.send(1) catch print("full")
+  x2 = >t2!
+  print("got", x2)
+  2
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](3)
+  t1 = Tasks[Int!]()
+  errdefer <t1
+  !t1.add(hold(1, +g1)&)
+  !t1.add(hold(1, +g1)&)
+  !t1.add(hold(1, +g1)&)
+  <t1
+  g2 = *Chan[Int](1)
+  print("call", go2(k, +g2, hold(2, +g2)&, "z")!)
+  0
+
+sub main()
+  for k in [0, 3, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-3460 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
+  errdefer <t2
+  !g2.send(1) catch print("full")
+  x2 = >t2!
+  print("got", x2)
+  for i3 in 0..2
+    print("round", i3)
+    g4 = *Chan[Int](1)
+    t4 = hold(4, +g4)&
+    errdefer <t4
+    g5 = *Chan[Int](1)
+    t5 = Tasks[Int!]()
+    errdefer <t5
+    !t5.add(hold(5, +g5)&)
+    overs(<t5)
+    print("got", <t4.cancel() catch -1)
+  2
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  g2 = *Chan[Int](1)
+  print("call", go2(k, +g2, hold(2, +g2)&, "z")!)
+  if k == 6
+    return Bad.no
+  g7 = *Chan[Int](1)
+  t7 = Tasks[Int!]()
+  errdefer <t7
+  !t7.add(hold(7, +g7)&)
+  g8 = *Chan[Int](1)
+  o8: Task[Int!]? = hold(8, +g8)&
+  if <o8 as t8
+    errdefer <t8
+    print("got", <t8.cancel() catch -1)
+    g9 = *Chan[Int](1)
+    t9 = same(hold(9, +g9)&)
+    errdefer <t9
+    <t9
+  g10 = *Chan[Int](1)
+  t10 = same(hold(10, +g10)&)
+  errdefer <t10
+  <t7
+  over(<t10)
+  0
+
+sub main()
+  for k in [0, 6, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-3489 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  g4 = *Chan[Int](1)
+  t4 = hold(4, +g4)&
+  errdefer <t4
+  print("got", <t4.cancel() catch -1)
+  step(k, 5)!
+  print("got", <t3.cancel() catch -1)
+  3
+
+fun way(k: Int) -> Int!
+  h1 = *Chan[Int](1)
+  print("call", callc(+h1, hold(1, +h1)&, |+k, g1, t1|
+    errdefer <t1
+    !g1.send(1) catch print("full")
+    x1 = >t1!
+    print("got", x1)
+    1
+  )!)
+  if k == 5002
+    panic("never")
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  g6 = *Chan[Int](2)
+  t6 = Tasks[Int!]()
+  errdefer <t6
+  !t6.add(hold(6, +g6)&)
+  !t6.add(hold(6, +g6)&)
+  return Bad.no if k == 7
+  g8 = *Chan[Int](1)
+  g9 = *Chan[Int](1)
+  t8, t9 = pair(+g8, +g9, 8, 9)
+  errdefer <t9
+  errdefer <t8
+  defer print("defer", 10)
+  !g9.send(0) catch print("full")
+  x9 = >t9!
+  print("got", x9)
+  !g8.send(1) catch print("full")
+  x8 = >t8!
+  print("got", x8)
+  <t6
+  0
+
+sub main()
+  for k in [0, 5, 7, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-363 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  for i4 in 0..2
+    print("round", i4)
+    g5 = *Chan[Int](1)
+    t5 = same(hold(5, +g5)&)
+    errdefer <t5
+    print("sum", num(k, 6)! + 1)
+    !g5.send(1) catch print("full")
+    print("got", >t5 catch -1)
+  <t3
+  3
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  g2 = *Chan[Int](1)
+  t2 = hold(2, +g2)&
+  errdefer <t2
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  o7 = Ob(id: 7)
+  g8 = *Chan[Int](1)
+  t8 = Tasks[Int!]()
+  errdefer <t8
+  !t8.add(hold(8, +g8)&)
+  !g8.send(0) catch print("full")
+  x8 = >t8!
+  print("got", x8.len)
+  !g2.send(1) catch print("full")
+  x2 = >t2!
+  print("got", x2)
+  0
+
+sub main()
+  for k in [0, 6, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-37 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
+  errdefer <t2
+  g3 = *Chan[Int](1)
+  t3 = same(hold(3, +g3)&)
+  errdefer <t3
+  g4 = *Chan[Int](1)
+  t4: Task[Int!] = hold(4, +g4)&
+  errdefer <t4
+  <t4
+  print("got", <t3.cancel() catch -1)
+  print("got", <t2.cancel() catch -1)
+  2
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  t1 = hold(1, +g1)&
+  errdefer <t1
+  g2 = *Chan[Int](1)
+  print("call", go2(k, +g2, hold(2, +g2)&, "z")!)
+  g5 = *Chan[Int](1)
+  t5 = hold(5, +g5)&
+  errdefer <t5
+  <t5
+  !g1.send(0) catch print("full")
+  x1 = >t1!
+  print("got", x1)
+  0
+
+sub main()
+  for k in [0, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-403 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
+  errdefer <t1
+  g2 = *Chan[Int](1)
+  t2 = hold(2, +g2)&
+  errdefer <t2
+  <t2
+  <t1
+  1
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  print("call", go1(k, +g1, hold(1, +g1)&, "z")!)
+  g3 = *Chan[Int](1)
+  g4 = *Chan[Int](1)
+  t3, t4 = pair(+g3, +g4, 3, 4)
+  errdefer <t3
+  errdefer <t4
+  g5 = *Chan[Int](1)
+  t5 = same(hold(5, +g5)&)
+  errdefer <t5
+  g6 = *Chan[Int](1)
+  o6: Task[Int!]? = hold(6, +g6)&
+  if <o6 as t6
+    errdefer <t6
+    g7 = *Chan[Int](1)
+    t7 = same(hold(7, +g7)&)
+    errdefer <t7
+    !g7.send(0) catch print("full")
+    x7 = >t7!
+    print("got", x7)
+    over(<t6)
+  o8 = Ob(id: 8)
+  !g5.send(0) catch print("full")
+  x5 = >t5!
+  print("got", x5)
+  <t4
+  <t3
+  0
+
+sub main()
+  for k in [0, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-408 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  step(k, 4)!
+  !g3.send(1) catch print("full")
+  x3 = >t3!
+  print("got", x3)
+  3
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  errdefer print("undo", 2)
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  l5: List[Task[Int!]] = List()
+  if k == 6 or k == -6
+    pass
+    return 6 if k > 0 else Bad.no
+  if k == 5007
+    panic("never")
+  0
+
+sub main()
+  for k in [-6, 0, 4, 6, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-456 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go6` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go6[T](k: Int, g6: *Chan[Int], t6: Task[Int!], z: T) -> Int!
+  errdefer <t6
+  _ = num(k, 7) catch return Bad.no
+  o8 = Ob(id: 8)
+  <t6
+  6
+
+fun way(k: Int) -> Int!
+  if k == 1
+    return Bad.no
+  _ = num(k, 2) catch |e| return e
+  g3 = *Chan[Int](1)
+  t3 = same(hold(3, +g3)&)
+  errdefer <t3
+  for i4 in 0..2
+    print("round", i4)
+    g5 = *Chan[Int](1)
+    t5 = same(hold(5, +g5)&)
+    errdefer <t5
+    !g5.send(1) catch print("full")
+    print("got", >t5 catch -1)
+  <t3
+  g6 = *Chan[Int](1)
+  print("call", go6(k, +g6, hold(6, +g6)&, "z")!)
+  0
+
+sub main()
+  for k in [0, 1, 2, 7, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-507 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
+  errdefer <t5
+  _ = num(k, 6) catch |e| return e
+  if k == 7 or k == -7
+    over(<t5)
+    return 7 if k > 0 else Bad.no
+  <t5
+  5
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  o2 = Ob(id: 2)
+  defer print("defer", 3)
+  if k == 5004
+    panic("never")
+  g5 = *Chan[Int](1)
+  print("call", go5(k, +g5, hold(5, +g5)&, "z")!)
+  print("sum", num(k, 8)! + 1)
+  0
+
+sub main()
+  for k in [-7, 0, 6, 7, 8, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-523 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  <t3
+  3
+
+fun way(k: Int) -> Int!
+  step(k, 1)!
+  step(k, 2)!
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  if k > 4
+    g5 = *Chan[Int](1)
+    t5 = same(hold(5, +g5)&)
+    errdefer <t5
+    o6 = Ob(id: 6)
+    if k == 7
+      over(<t5)
+      return 7
+    !g5.send(0) catch print("full")
+    x5 = >t5!
+    print("got", x5)
+  _ = num(k, 8) catch return Bad.no
+  o9 = Ob(id: 9)
+  if k == 5010
+    panic("never")
+  for i11 in 0..2
+    print("round", i11)
+    step(k, 12)!
+  0
+
+sub main()
+  for k in [0, 1, 2, 5, 7, 8, 12, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-687 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go8` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go8[T](k: Int, g8: *Chan[Int], t8: Task[Int!], z: T) -> Int!
+  errdefer <t8
+  g9 = *Chan[Int](1)
+  t9 = same(hold(9, +g9)&)
+  errdefer <t9
+  over(<t9)
+  !g8.send(0) catch print("full")
+  print("got", >t8 catch -1)
+  8
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  g2 = *Chan[Int](1)
+  g3 = *Chan[Int](1)
+  t2, t3 = pair(+g2, +g3, 2, 3)
+  errdefer <t2
+  errdefer <t3
+  over(<t3)
+  for i4 in 0..2
+    print("round", i4)
+    g5 = *Chan[Int](2)
+    t5 = Tasks[Int!]()
+    errdefer <t5
+    !t5.add(hold(5, +g5)&)
+    !t5.add(hold(5, +g5)&)
+    <t5
+  g6 = *Chan[Int](1)
+  t6 = same(hold(6, +g6)&)
+  errdefer <t6
+  if k == 7
+    <t2
+    over(<t6)
+    return 7
+  g8 = *Chan[Int](1)
+  print("call", go8(k, +g8, hold(8, +g8)&, "z")!)
+  if k > 10
+    !g6.send(1) catch print("full")
+    x6 = >t6!
+    print("got", x6)
+  else
+    !g6.send(1) catch print("full")
+    print("got", >t6 catch -1)
+  <t2
+  0
+
+sub main()
+  for k in [0, 7, 11, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-689 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go7` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go7[T](k: Int, g7: *Chan[Int], t7: Task[Int!], z: T) -> Int!
+  errdefer <t7
+  o8 = Ob(id: 8)
+  for i9 in 0..2
+    print("round", i9)
+    errdefer print("undo", 10)
+    g11 = *Chan[Int](1)
+    t11 = same(hold(11, +g11)&)
+    !g11.send(0) catch print("full")
+    print("got", >t11 catch -1)
+  print("got", <t7.cancel() catch -1)
+  7
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  g2 = *Chan[Int](1)
+  t2 = hold(2, +g2)&
+  errdefer <t2
+  defer print("defer", 3)
+  if k == 4
+    return Bad.no
+  g5 = *Chan[Int](3)
+  t5 = Tasks[Int!]()
+  errdefer <t5
+  !t5.add(hold(5, +g5)&)
+  !t5.add(hold(5, +g5)&)
+  !t5.add(hold(5, +g5)&)
+  return Bad.no if k == 6
+  g7 = *Chan[Int](1)
+  print("call", go7(k, +g7, hold(7, +g7)&, "z")!)
+  overs(<t5)
+  over(<t2)
+  0
+
+sub main()
+  for k in [0, 4, 6, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-718 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go8` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go8[T](k: Int, g8: *Chan[Int], t8: Task[Int!], z: T) -> Int!
+  errdefer <t8
+  if k == 9
+    <t8
+    return 9
+  return Bad.no if k == 10
+  <t8
+  8
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](2)
+  t1 = Tasks[Int!]()
+  errdefer <t1
+  !t1.add(hold(1, +g1)&)
+  !t1.add(hold(1, +g1)&)
+  g2 = *Chan[Int](1)
+  g3 = *Chan[Int](1)
+  t2, t3 = pair(+g2, +g3, 2, 3)
+  errdefer <t2
+  errdefer <t3
+  g4 = *Chan[Int](1)
+  l4: List[Task[Int!]] = List()
+  !l4.push(hold(4, +g4)&)
+  if !l4.pop() as t4
+    errdefer <t4
+    g5 = *Chan[Int](1)
+    t5 = Tasks[Int!]()
+    errdefer <t5
+    !t5.add(hold(5, +g5)&)
+    if k == 6
+      overs(<t1)
+      over(<t2)
+      over(<t3)
+      <t4
+      overs(<t5)
+      return 6
+    <t5
+    over(<t4)
+  print("got", <t3.cancel() catch -1)
+  step(k, 7)!
+  g8 = *Chan[Int](1)
+  print("call", go8(k, +g8, hold(8, +g8)&, "z")!)
+  !g1.send(1) catch print("full")
+  !g1.send(1) catch print("full")
+  x1 = >t1!
+  print("got", x1.len)
+  !g2.send(1) catch print("full")
+  x2 = >t2!
+  print("got", x2)
+  0
+
+sub main()
+  for k in [0, 6, 7, 9, 10, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-759 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go2` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go2[T](k: Int, g2: *Chan[Int], t2: Task[Int!], z: T) -> Int!
+  errdefer <t2
+  g3 = *Chan[Int](1)
+  t3 = hold(3, +g3)&
+  errdefer <t3
+  <t3
+  !g2.send(1) catch print("full")
+  x2 = >t2!
+  print("got", x2)
+  2
+
+fun way(k: Int) -> Int!
+  if k == 1
+    return Bad.no
+  g2 = *Chan[Int](1)
+  print("call", go2(k, +g2, hold(2, +g2)&, "z")!)
+  if k == 5004
+    panic("never")
+  errdefer print("undo", 5)
+  g6 = *Chan[Int](1)
+  t6 = hold(6, +g6)&
+  errdefer <t6
+  !g6.send(0) catch print("full")
+  x6 = >t6!
+  print("got", x6)
+  0
+
+sub main()
+  for k in [0, 1, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-763 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go4` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go4[T](k: Int, g4: *Chan[Int], t4: Task[Int!], z: T) -> Int!
+  errdefer <t4
+  g5 = *Chan[Int](1)
+  t5 = Tasks[Int!]()
+  errdefer <t5
+  !t5.add(hold(5, +g5)&)
+  overs(<t5)
+  print("got", <t4.cancel() catch -1)
+  4
+
+fun way(k: Int) -> Int!
+  _ = num(k, 1) catch return Bad.no
+  print("num", num(k, 2)!)
+  if k == 5003
+    panic("never")
+  g4 = *Chan[Int](1)
+  print("call", go4(k, +g4, hold(4, +g4)&, "z")!)
+  if k == 6
+    pass
+    return 6
+  0
+
+sub main()
+  for k in [0, 1, 2, 6, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-788 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go9` and `go10` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go9[T](k: Int, g9: *Chan[Int], t9: Task[Int!], z: T) -> Int!
+  errdefer <t9
+  <t9
+  9
+
+fun go10[T](k: Int, g10: *Chan[Int], t10: Task[Int!], z: T) -> Int!
+  errdefer <t10
+  if k == 11
+    return Bad.no
+  g12 = *Chan[Int](1)
+  t12: Task[Int!] = hold(12, +g12)&
+  errdefer <t12
+  !g12.send(0) catch print("full")
+  print("got", >t12 catch -1)
+  !g10.send(1) catch print("full")
+  x10 = >t10!
+  print("got", x10)
+  10
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  if k > 2
+    for i3 in 0..2
+      print("round", i3)
+      print("num", num(k, 4)!)
+      if k == 5
+        return Bad.no
+  if k == 5006
+    panic("never")
+  g7 = *Chan[Int](1)
+  t7 = same(hold(7, +g7)&)
+  errdefer <t7
+  g8 = *Chan[Int](1)
+  t8 = same(hold(8, +g8)&)
+  errdefer <t8
+  g9 = *Chan[Int](1)
+  print("call", go9(k, +g9, hold(9, +g9)&, "z")!)
+  g10 = *Chan[Int](1)
+  print("call", go10(k, +g10, hold(10, +g10)&, "z")!)
+  g13 = *Chan[Int](1)
+  g14 = *Chan[Int](1)
+  t13, t14 = pair(+g13, +g14, 13, 14)
+  errdefer <t13
+  errdefer <t14
+  !g14.send(1) catch print("full")
+  x14 = >t14!
+  print("got", x14)
+  print("got", <t13.cancel() catch -1)
+  !g8.send(1) catch print("full")
+  print("got", >t8 catch -1)
+  !g7.send(1) catch print("full")
+  print("got", >t7 catch -1)
+  0
+
+sub main()
+  for k in [0, 3, 4, 5, 11, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-822 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  return Bad.no if k == 4
+  <t3
+  3
+
+fun way(k: Int) -> Int!
+  defer print("defer", 1)
+  g2 = *Chan[Int](1)
+  t2 = hold(2, +g2)&
+  errdefer <t2
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  print("got", <t2.cancel() catch -1)
+  0
+
+sub main()
+  for k in [0, 4, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-834 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  for i4 in 0..2
+    print("round", i4)
+    g5 = *Chan[Int](1)
+    t5: Task[Int!] = hold(5, +g5)&
+    errdefer <t5
+    !g5.send(1) catch print("full")
+    x5 = >t5!
+    print("got", x5)
+  print("got", <t3.cancel() catch -1)
+  3
+
+fun way(k: Int) -> Int!
+  if k > 1
+    errdefer print("undo", 2)
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  if k == 5006
+    panic("never")
+  g7 = *Chan[Int](1)
+  t7 = hold(7, +g7)&
+  errdefer <t7
+  g8 = *Chan[Int](1)
+  t8: Task[Int!] = hold(8, +g8)&
+  errdefer <t8
+  <t8
+  !g7.send(1) catch print("full")
+  x7 = >t7!
+  print("got", x7)
+  0
+
+sub main()
+  for k in [0, 2, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-854 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go1[T](k: Int, g1: *Chan[Int], t1: Task[Int!], z: T) -> Int!
+  errdefer <t1
+  g2 = *Chan[Int](1)
+  t2: Task[Int!] = hold(2, +g2)&
+  errdefer <t2
+  <t2
+  !g1.send(0) catch print("full")
+  x1 = >t1!
+  print("got", x1)
+  1
+
+fun go4(k: Int, g4: *Chan[Int], t4: Task[Int!]) -> Int!
+  errdefer <t4
+  g5 = *Chan[Int](1)
+  t5 = Tasks[Int!]()
+  errdefer <t5
+  !t5.add(hold(5, +g5)&)
+  overs(<t5)
+  !g4.send(1) catch print("full")
+  x4 = >t4!
+  print("got", x4)
+  4
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  print("call", go1(k, +g1, hold(1, +g1)&, "z")!)
+  if k == 5003
+    panic("never")
+  g4 = *Chan[Int](1)
+  print("call", go4(k, +g4, hold(4, +g4)&)!)
+  l6: List[Task[Int!]] = List()
+  if k == 5007
+    panic("never")
+  0
+
+sub main()
+  for k in [0, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-907 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go7` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go7[T](k: Int, g7: *Chan[Int], t7: Task[Int!], z: T) -> Int!
+  errdefer <t7
+  defer print("defer", 8)
+  g9 = *Chan[Int](1)
+  t9 = same(hold(9, +g9)&)
+  errdefer <t9
+  <t9
+  !g7.send(1) catch print("full")
+  x7 = >t7!
+  print("got", x7)
+  7
+
+fun way(k: Int) -> Int!
+  if k == 5001
+    panic("never")
+  l2: List[Task[Int!]] = List()
+  g3 = *Chan[Int](1)
+  g4 = *Chan[Int](1)
+  t3, t4 = pair(+g3, +g4, 3, 4)
+  errdefer <t3
+  errdefer <t4
+  l5: List[Task[Int!]] = List()
+  if k == 6
+    return Bad.no
+  g7 = *Chan[Int](1)
+  print("call", go7(k, +g7, hold(7, +g7)&, "z")!)
+  _ = num(k, 10) catch return Bad.no
+  g11 = *Chan[Int](1)
+  t11: Task[Int!] = hold(11, +g11)&
+  errdefer <t11
+  !l2.push(<t11)
+  !l5.push(<t4)
+  !l2.push(<t3)
+  0
+
+sub main()
+  for k in [0, 6, 10, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-938 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go5` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go5[T](k: Int, g5: *Chan[Int], t5: Task[Int!], z: T) -> Int!
+  errdefer <t5
+  g6 = *Chan[Int](1)
+  t6: Task[Int!] = hold(6, +g6)&
+  print("got", <t6.cancel() catch -1)
+  !g5.send(1) catch print("full")
+  print("got", >t5 catch -1)
+  5
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](3)
+  t1 = Tasks[Int!]()
+  errdefer <t1
+  !t1.add(hold(1, +g1)&)
+  !t1.add(hold(1, +g1)&)
+  !t1.add(hold(1, +g1)&)
+  if k > 2
+    overs(<t1)
+  else
+    !g1.send(1) catch print("full")
+    !g1.send(1) catch print("full")
+    !g1.send(1) catch print("full")
+    x1 = >t1!
+    print("got", x1.len)
+  g3 = *Chan[Int](1)
+  t3: Task[Int!] = hold(3, +g3)&
+  errdefer <t3
+  if k == 4 or k == -4
+    over(<t3)
+    return 4 if k > 0 else Bad.no
+  g5 = *Chan[Int](1)
+  print("call", go5(k, +g5, hold(5, +g5)&, "z")!)
+  over(<t3)
+  0
+
+sub main()
+  for k in [-4, 0, 3, 4, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== gen-11-986 gen
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `go3` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+fun go3[T](k: Int, g3: *Chan[Int], t3: Task[Int!], z: T) -> Int!
+  errdefer <t3
+  o4 = Ob(id: 4)
+  g5 = *Chan[Int](1)
+  t5 = same(hold(5, +g5)&)
+  errdefer <t5
+  !g5.send(1) catch print("full")
+  print("got", >t5 catch -1)
+  <t3
+  3
+
+fun way(k: Int) -> Int!
+  g1 = *Chan[Int](1)
+  t1: Task[Int!] = hold(1, +g1)&
+  errdefer <t1
+  g2 = *Chan[Int](1)
+  t2: Task[Int!] = hold(2, +g2)&
+  errdefer <t2
+  g3 = *Chan[Int](1)
+  print("call", go3(k, +g3, hold(3, +g3)&, "z")!)
+  step(k, 6)!
+  !g2.send(0) catch print("full")
+  x2 = >t2!
+  print("got", x2)
+  <t1
+  0
+
+sub main()
+  for k in [0, 6, 9999]
+    print("k", k)
+    print(way(k) catch -1)
+=== hand-a6-demand-line hand
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `give1` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+sub give1[T](k: Int, x: T)!
+  errdefer <x
+  step(k, 1)!
+  <x
+
+fun way(k: Int) -> Int!
+  g = *Chan[Int](1)
+  give1(k, hold(1, +g)&)!
+  0
+
+sub main()
+  for k in [0, 1]
+    print("k", k)
+    print(way(k) catch -1)
+=== hand-name-captured hand-time
+ref way incomplete `time.within`, a generic of another module
+why std's `time.within` is a generic of another module, whose body the reference does not write out
+fun way(k: Int) -> Int!
+  g = *Chan[Int](1)
+  t = hold(1, +g)&
+  r = time.within(100, |+k, <t|
+    errdefer <t
+    step(k, 1)!
+    <t
+    5
+  )!
+  r
+
+sub main()
+  for k in [0, 1]
+    print("k", k)
+    print(way(k) catch -1)
+=== hand-name-generic-T hand
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `gen` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+sub gen[T](k: Int, t: Task[T!])!
+  errdefer <t
+  step(k, 1)!
+  <t
+
+fun way(k: Int) -> Int!
+  g = *Chan[Int](1)
+  gen(k, hold(1, +g)&)!
+  0
+
+sub main()
+  for k in [0, 1]
+    print("k", k)
+    print(way(k) catch -1)
+=== hand-other-captured-owner hand-time
+ref way incomplete `time.within`, a generic of another module
+why std's `time.within` is a generic of another module, whose body the reference does not write out
+fun way(k: Int) -> Int!
+  t = Ob(id: 1)
+  r = time.within(100, |+k, <t|
+    errdefer <t
+    step(k, 1)!
+    print(t.id)
+    5
+  )!
+  r
+
+sub main()
+  for k in [0, 1]
+    print("k", k)
+    print(way(k) catch -1)
+=== hand-other-generic-number hand
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `gen` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+sub gen[T](k: Int, u: T)!
+  errdefer <u
+  o = Ob(id: 2)
+  step(k, 1)!
+  _ = ?o
+
+fun way(k: Int) -> Int!
+  gen(k, 7)!
+  0
+
+sub main()
+  for k in [0, 1]
+    print("k", k)
+    print(way(k) catch -1)
+=== hand-other-generic-owner hand
+ref way incomplete its body is refused as declared
+why the compiler refuses `errdefer <` in the generic `gen` as declared, so the reference judges no instance of it; it does once the compiler knows the form
+sub gen[T](k: Int, u: T)!
+  errdefer <u
+  o = Ob(id: 2)
+  step(k, 1)!
+  _ = ?o
+
+fun way(k: Int) -> Int!
+  gen(k, Ob(id: 1))!
+  0
+
+sub main()
+  for k in [0, 1]
+    print("k", k)
+    print(way(k) catch -1)
+=== hand-set-within hand-time
+ref way incomplete `time.within`, a generic of another module
+why std's `time.within` is a generic of another module, whose body the reference does not write out
+fun way(k: Int) -> Int!
+  g = *Chan[Int](1)
+  s = Tasks[Int!]()
+  errdefer <s
+  !s.add(hold(1, +g)&)
+  !g.send(1 if k == 0 else 0) catch print("full")
+  r = time.within(100, |<s| >s!)!
+  r.len
+
+sub main()
+  for k in [0, 1]
+    print("k", k)
+    print(way(k) catch -1)

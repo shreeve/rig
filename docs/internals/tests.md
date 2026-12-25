@@ -702,7 +702,11 @@ the oracle's own tests: each of the oracle's header rules (a subject
 that is a place, a made value, a part of one, a view of one, or a
 branching value) has tests that state its verdict, so the change that
 builds a planned rule can rely on the oracle to catch what it gets
-wrong. By hand:
+wrong. Valid programs of a task that can fail, or that is taken out of a
+List, which the oracle doesn't accept, are kept one by one in
+`test/oracle/accounted`, each undecided or refused with its reason;
+`test/cli/oracle_accounted.sh` fails where one decides otherwise, or gives
+another reason. By hand:
 
 ```bash
 bin/rig-oracle -v file.rig            # every function's two verdicts
