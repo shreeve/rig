@@ -16765,7 +16765,11 @@ with `<t` on every path that ends its scope, leaves it by a `return`, a
 `break`, a `continue`, or an `x?`, or writes a new value over it; one
 that some path there still holds is rejected, since its error would be
 lost. So is one no name holds, as in `_ = f()&`. A view of it neither
-settles it nor owes anything.
+settles it nor owes anything. One inside another value (a List, an
+array, a Map, an optional, a field, an enum's payload) is asked about
+once it is taken out as a task by itself, by a name, a call, a loop, an
+`as`, a `match`, or `??`. Dropped or written over before that, alone or
+with what holds it, it loses its error with no message.
 
 An error that leaves the function drops the tasks it still holds, and so
 their errors. The text says so: `errdefer <t`, straight after `t` is
@@ -16775,9 +16779,6 @@ such line, is rejected, and so is one that would drop a set, `Tasks[T!]`.
 In a generic body this is asked of each instance whose type is such a
 task. A task no name owns yet has no line, so it may not be made or moved
 before a `!` of the same statement: in `pair(<t, g()!)` bind `g()!` first.
-A task held in another value (a List, an optional, a field, an enum's
-payload) drops with its holder, unasked; taken out into a name, it is
-asked again.
 
 What is asked, and where:
 

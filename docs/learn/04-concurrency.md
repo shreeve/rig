@@ -116,10 +116,9 @@ A task that can fail carries its error back. One the program forgets
 would lose that error. So where a name holds the task, the compiler asks
 for the wait on every path that ends the scope, leaves it by `return`,
 `break`, `continue`, or `x?`, or writes over the task (`<t` throws a
-task away on purpose). Two things still drop a task unasked, and its
-error with it: an error passed on with `!`, until 0.7.13, and a value
-that holds the task (a List, a Map, an array, an optional, a field, or
-an enum's payload), whenever that value drops it: at its end, when it is
+task away on purpose). One thing still drops a task unasked, and its
+error with it: a value that holds the task (a List, a Map, an array, an
+optional, a field, or an enum's payload), at its end, when it is
 cleared, or when something else is written in the task's place.
 Here `main` forgets `t`:
 

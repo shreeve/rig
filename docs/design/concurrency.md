@@ -138,11 +138,13 @@ task, the program panics, as it does when memory runs out.
   call without `&`.
 - A fallible task that a name holds and some path drops without waiting,
   since its error would vanish: a path that ends the scope, leaves it by
-  `return`, `break`, `continue`, or `x?`, or writes over the task (0.7.12).
-  Where an error passes on with `!` the drop is implicit, until 0.7.13; so
-  it is where a value that holds the task (a List, a Map, an array, an
+  `return`, `break`, `continue`, or `x?`, or writes over the task (0.7.12),
+  or that an error leaves with `!`, unless `errdefer <t` stands straight
+  after the task is declared (0.7.13). The drop is implicit where a value that holds the task (a List, a Map, an array, an
   optional, a field, or an enum's payload) drops it: at its end, when it is
-  cleared, or when something else is written in the task's place.
+  cleared, or when something else is written in the task's place. That
+  what is owed should survive being held is an open design issue
+  ([ROADMAP](../ROADMAP.md#moved-to-later-and-tracked)).
 - A deadline or a `wait_first` over tasks that cannot fail, since they
   cannot be stopped.
 

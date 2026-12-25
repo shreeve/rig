@@ -442,10 +442,10 @@ structure", on [CORE](CORE.md#2-the-core-in-ten-sentences)'s sentence 6.
 ("cannot change `xs` while a read view of it is still in use"); a task thrown
 away as it starts ("this task is dropped as soon as it starts"); a
 fallible task, or a set of them, that a name holds and some path drops
-unwaited, since its error would vanish (an error passed on with `!` still
-drops it, until 0.7.13, and so does a value that holds the task, a List, a
-Map, an array, an optional, a field, or an enum's payload, whenever that
-value drops it: at its end, when it is cleared, or when something else is
+unwaited, since its error would vanish (for the path of an error passed on
+with `!`, `errdefer <t` says it; a value that holds the task, a List, a
+Map, an array, an optional, a field, or an enum's payload, still drops it,
+whenever that value does: at its end, when it is cleared, or when something else is
 written in the task's place);
 a cancel or a deadline over a task that cannot fail; a task holding a write
 view moved, returned, or put in a set; an API object without `Sends`,
