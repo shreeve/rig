@@ -1692,3 +1692,124 @@ test "an errdefer on the ways out that run it", release: true, '''
     at_f_gen_opt_1() catch |e| print("f_gen_opt", e)
     at_f_gen_opt_last_0() catch |e| print("f_gen_opt_last", e)
     at_f_gen_opt_last_1() catch |e| print("f_gen_opt_last", e)
+
+test "errdefer, after the last `!` a type that may fail is no way out", "failed 1\n10 -1\nList[Task[Int!]]\nfailed 1\n8 -1"
+  error E
+    bad
+
+  fun check(n: Int) -> Int!
+    return E.bad if n > 5
+    n
+
+  fun maybe(n: Int) -> Int?
+    return none if n > 5
+    n
+
+  # The `errdefer` reads `v` no later than at the last `!`, so `xs` may change
+  # after it: `Tasks[Int!]()` and `List[Task[Int!]]()` pass no error on.
+  fun after(n: Int) -> Int!
+    xs = [1, 2, 3]
+    v = ?xs
+    errdefer print("failed", v[0])
+    k = check(n)!
+    xs[0] = 9
+    ts = Tasks[Int!]()
+    n0 = ts.len
+    <ts
+    k + xs[0] + n0 + List[Task[Int!]]().len
+
+  fun sizes(n: Int) -> Int!
+    xs = [1, 2, 3]
+    v = ?xs
+    errdefer print("failed", v[0])
+    k = check(n)!
+    xs[0] = 7
+    print($name(List[Task[Int!]]))
+    k + xs[0]
+
+  sub main()
+    print(after(1) catch -1, after(7) catch -1)
+    print(sizes(1) catch -1, sizes(7) catch -1)
+
+fail "errdefer, a real `!` beside such a type", "24:3: cannot assign to `xs[0]` while a read view of `xs` is still in use", "31:3: cannot assign to `xs[0]` while a read view of `xs` is still in use", "38:3: cannot assign to `xs[0]` while a read view of `xs` is still in use", errors: 3
+  error E
+    bad
+
+  obj Bag
+    k: Int
+
+    fun size[T](?@) -> Int
+      @k
+
+  fun check(n: Int) -> Int!
+    return E.bad if n > 5
+    n
+
+  fun make[T](n: Int) -> Int
+    n
+
+  fun bag(n: Int) -> Bag!
+    Bag(k: check(n)!)
+
+  fun given(n: Int) -> Int!
+    xs = [1, 2, 3]
+    v = ?xs
+    errdefer print(v[0])
+    xs[0] = 9
+    make[Task[Int!]](check(n)!)
+
+  fun object(n: Int) -> Int!
+    xs = [1, 2, 3]
+    v = ?xs
+    errdefer print(v[0])
+    xs[0] = 9
+    bag(n)!.size[Task[Int!]]()
+
+  fun cast(n: Int) -> Int!
+    xs = [1, 2, 3]
+    v = ?xs
+    errdefer print(v[0])
+    xs[0] = 9
+    k: I32 = 0
+    raw
+      k = $intCast(check(n)!)
+    Int(k)
+
+  sub main()
+    print(given(1) catch 0, object(1) catch 0, cast(1) catch 0)
+
+test "defer, a type that may be none is no way out while its value is away", "one\nout two\nout one\n1 -1"
+  fun maybe(n: Int) -> Int?
+    return none if n > 5
+    n
+
+  fun back(n: Int) -> Int?
+    s = String("one")
+    defer print("out", s)
+    k = maybe(n)?
+    t = <s
+    z = k + $size(Int?) - $size(Int?) + List[Int?]().len
+    s = String("two")
+    print(t)
+    z
+
+  sub main()
+    print(back(1) ?? -1, back(7) ?? -1)
+
+fail "defer, a real `?` beside such a type while its value is away", "7:22: use of `s` after move", errors: 1
+  fun maybe(n: Int) -> Int?
+    return none if n > 5
+    n
+
+  fun back(n: Int) -> Int?
+    s = String("one")
+    defer print("out", s)
+    k = maybe(n)?
+    t = <s
+    z = k + $size(Int?) - $size(Int?) + maybe(k)? + List[Int?]().len
+    s = String("two")
+    print(t)
+    z
+
+  sub main()
+    print(back(1) ?? -1, back(7) ?? -1)

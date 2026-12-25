@@ -7847,8 +7847,10 @@ pub const SemContext = struct {
     }
 
     /// `exitFails` of a `return`'s operand, or a branch of it; null for one
-    /// that gives no value, a jump. What cannot be told may do either.
-    fn leafFails(self: *const SemContext, e: Sexp) ?Fails {
+    /// that gives no value (`leaves`). What cannot be told may do either.
+    fn leafFails(self: *const SemContext, branch: Sexp) ?Fails {
+        const e = tailOf(branch);
+        if (self.leaves(e)) return null;
         if (self.isFailingLeaf(e)) return .yes;
         if (isNoneLeaf(self, e)) return .no;
         if (e.kind()) |k| switch (k) {
@@ -7858,7 +7860,6 @@ pub const SemContext = struct {
                 for (ir.Match.arms(e)) |arm| out = eitherFails(out, self.leafFails(ir.Arm.body(arm)));
                 return out;
             },
-            .@"return", .@"break", .@"continue", .panic => return null,
             else => {},
         };
         const ty = self.typeOf(e) orelse return .may;

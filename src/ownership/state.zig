@@ -750,7 +750,7 @@ pub const Checker = struct {
     capturing: bool = false,
     reachable: bool = true,
     /// Walking what a builtin such as `$size` is given, which never runs
-    /// (`exits.givenTypes`): an `Int?` there gives up no task.
+    /// (`exits.givenTypes`): an `Int?` there is no way out.
     unrun: bool = false,
     /// Non-zero while computing a loop fixpoint: diagnostics suppressed.
     quiet: u32 = 0,
