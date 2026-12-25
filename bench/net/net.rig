@@ -28,16 +28,32 @@ fun echo(c: net.Stream) -> Int!
     buf = String()
   total
 
+# `echo` and `serve` as tasks that cannot fail: -1 stands for an error, and
+# `sure` makes it one again, which ends the program. A client that fails
+# first, or whose connection the server closes early, ends it too.
+error Bench
+  server
+  closed
+
+fun echoed(c: net.Stream) -> Int
+  echo(<c) catch -1
+
+fun served(l: net.Listener, conns: Int) -> Int
+  serve(<l, conns) catch -1
+
+fun sure(n: Int) -> Int!
+  return Bench.server if n < 0
+  n
+
 # Take `conns` connections, each echoed by a task of its own.
 fun serve(l: net.Listener, conns: Int) -> Int!
-  ts = Tasks[Int!]()
-  errdefer <ts
+  ts = Tasks[Int]()
   for 0..conns
-    !ts.add(echo(l.accept()!)&)
-  xs = >ts!
+    !ts.add(echoed(l.accept()!)&)
+  xs = >ts
   sum = 0
   for x in xs
-    sum += x
+    sum += sure(x)!
   sum
 
 # `trips` round trips of SIZE bytes on a new connection to `port`.
@@ -48,7 +64,7 @@ fun client(port: Int, msg: ?String, trips: Int) -> Int!
     !c.write(msg)!
     got = String()
     while got.len < SIZE
-      _ = !c.read(!got, 4096)!
+      return Bench.closed if !c.read(!got, 4096)! == 0
     back += got.len
   back
 
@@ -62,20 +78,17 @@ called sub pingpong()!
   msg = message()
   l = net.listen("127.0.0.1:0")!
   port = Int(l.port())
-  s = serve(<l, 1)&
-  errdefer <s
+  s = served(<l, 1)&
   t = time.Stopwatch.start()
   back = client(port, ?msg, PING)!
   ns = t.elapsed().ns()
-  echoed = >s!
-  print("pingpong", ns, back + echoed)
+  print("pingpong", ns, back + sure(>s)!)
 
 called sub echoes()!
   msg = message()
   l = net.listen("127.0.0.1:0")!
   port = Int(l.port())
-  s = serve(<l, ECHO_CONNS)&
-  errdefer <s
+  s = served(<l, ECHO_CONNS)&
   t = time.Stopwatch.start()
   cs = Tasks[Int!]()
   for 0..ECHO_CONNS
@@ -85,20 +98,19 @@ called sub echoes()!
   back = 0
   for y in ys
     back += y
-  print("echo", ns, back + >s!)
+  print("echo", ns, back + sure(>s)!)
 
 called sub connects()!
   msg = message()
   l = net.listen("127.0.0.1:0")!
   port = Int(l.port())
-  s = serve(<l, CONNECTS)&
-  errdefer <s
+  s = served(<l, CONNECTS)&
   t = time.Stopwatch.start()
   back = 0
   for 0..CONNECTS
     back += client(port, ?msg, 1)!
   ns = t.elapsed().ns()
-  print("connect", ns, back + >s!)
+  print("connect", ns, back + sure(>s)!)
 
 sub main()!
   pingpong()!
