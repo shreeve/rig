@@ -8853,9 +8853,9 @@ It runs after the values declared after it are
 dropped, so it may not read, through a view, a name declared after it,
 one with nothing to drop included. An exit inside a call's arguments,
 `!v.push(parse(w)!)`, leaves before the call starts, so a deferred body
-it runs may write `v`, the call's self: the call never takes it. A view
-an earlier argument already made, `keep(!v, parse(w)!)`, stays in force
-while it runs. A one-line `defer` or `errdefer` cannot declare a name,
+it runs may write `v`, the call's self: the call never takes it. The same
+goes for a view that an earlier argument made, `keep(!v, parse(w)!)`.
+A one-line `defer` or `errdefer` cannot declare a name,
 nor several results' names (`defer q, r = f()`); a deferred block can.
 Nor is its statement a `defer` or an `errdefer` itself: it runs at the
 exit already.
