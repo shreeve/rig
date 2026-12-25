@@ -400,7 +400,7 @@ pub fn testReport(self: *Checker, node: Sexp) Error![]const u8 {
     const a = self.ctx.arena.allocator();
     const value = if (node.isKind(.@"return")) ir.Return.value(node) else node;
     if (node == .src and std.mem.eql(u8, CallCheck.sourceText(self, node), "false")) {
-        return a.print("reached false on line {d}", .{diag.lineCol(self.ctx.source, self.ctx.span(node).start).line});
+        return a.print("reached false on line {d}", .{self.ctx.lineOf(self.ctx.span(node).start)});
     }
     if (node.isKind(.@"return") and value == .src and std.mem.eql(u8, CallCheck.sourceText(self, value), "false")) {
         const src = self.ctx.source;

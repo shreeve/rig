@@ -6863,6 +6863,13 @@ pub const SemContext = struct {
         return std.mem.concat(self.arena.allocator(), u8, &.{ "Float(", text, ")" });
     }
 
+    /// The line of `pos` in the file it is in, for a message that names one:
+    /// a module of several files is one source.
+    pub fn lineOf(self: *const SemContext, pos: u32) u32 {
+        const at = (diag.File{ .source = self.source, .path = "", .parts = self.parts }).locate(pos);
+        return diag.lineCol(at.text, pos - at.start).line;
+    }
+
     /// The edit that adds `use` of module `row.new` to the file `pos` is
     /// in: after its last `use` at the margin, or, when it has none,
     /// before its first line of code and the comment lines just above
@@ -22513,7 +22520,7 @@ pub fn changeLine(ctx: *const SemContext, id: SymbolId) ?u32 {
         const at = ctx.span(node).start;
         if (at > sym.decl_pos and (first == null or at < first.?)) first = at;
     }
-    return diag.lineCol(ctx.source, first orelse return null).line;
+    return ctx.lineOf(first orelse return null);
 }
 
 /// Why a value Rig needs is not known when it checks the program: the

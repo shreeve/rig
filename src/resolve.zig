@@ -386,7 +386,7 @@ const SymbolResolver = struct {
         const id = ctx.lookupBefore(self.scope, name, leaf.src.pos) orelse {
             // Written before the name exists.
             for (stmts[i + 1 ..]) |s| if (declaredIn(ctx, s, name)) |at| {
-                return ctx.errAt(node, "`errdefer <{s}` is written before `{s}` is declared, on line {d}, so there is no `{s}` to give up here: move it to the line after that", .{ name, name, diag.lineCol(ctx.source, at).line, name });
+                return ctx.errAt(node, "`errdefer <{s}` is written before `{s}` is declared, on line {d}, so there is no `{s}` to give up here: move it to the line after that", .{ name, name, ctx.lineOf(at), name });
             };
             return ctx.errAt(node, "use of unbound name `{s}`", .{name});
         };
@@ -403,7 +403,7 @@ const SymbolResolver = struct {
         else
             false;
         if (placed) return;
-        const line = diag.lineCol(ctx.source, sym.decl_pos).line;
+        const line = ctx.lineOf(sym.decl_pos);
         if (sym.kind == .local and !sym.flags.pattern_bound and !sym.flags.as_bound) {
             try ctx.errAt(node, "`errdefer <{s}` stands straight after `{s}` is declared, and from there covers every error that leaves the function: write it on the line after that, line {d}", .{ name, name, line });
         } else try ctx.errAt(node, "`errdefer <{s}` stands first where `{s}` is known, and from there covers every error that leaves the function: write it as the first line of the block that `{s}`, on line {d}, heads", .{ name, name, name, line });

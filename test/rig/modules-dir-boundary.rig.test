@@ -171,3 +171,97 @@ test "dir boundary nested module", "1"
   file "a/b/one.rig"
     pub fun one() -> Int
       1
+
+fail "dir boundary a line named in a message", "11:3: write it on the line after that, line 9", "15:3: is written before `u` is declared, on line 16", "23:5: the block that `t`, on line 21, heads", "30:8: `k` changes at line 29", "30:17: `k` changes at line 29", errors: 5
+  # A module of several files is one text to the compiler: a line that a
+  # message names is counted from the start of its file, as its own place is.
+  use m
+
+  sub main()
+    print(m.a() catch 0)
+
+  file "m/a.rig"
+    pub fun a() -> Int!
+      1
+
+    # The lines of the first file.
+    #
+    #
+
+  file "m/b.rig"
+    error E
+      bad
+
+    fun f(n: Int) -> Int!
+      return E.bad if n > 1
+      n
+
+    fun late() -> Int!
+      u = f(1)&
+      k = 1
+      errdefer <u
+      k + >u!
+
+    fun early() -> Int!
+      errdefer <u
+      u = f(1)&
+      >u!
+
+    fun late_head(l: List[Task[Int!]]) -> Int!
+      n = 0
+      for t in <l
+        n += 1
+        errdefer <t
+        n += >t!
+      n
+
+    fun size() -> Int
+      k = 2
+      k += 1
+      xs: [k]Int = [k of 0]
+      xs.len
+
+fail "dir boundary a line named at an error passed on", "11:9: write `errdefer <u` on the line after `u` is declared, line 10", "17:14: write `errdefer <t` as the first line of the block that `t`, on line 16, heads", "27:20: write what `t`, on line 27, heads as a block", errors: 3
+  # The same where the line to write is named at a `!`.
+  use m
+
+  sub main()
+    print(m.a() catch 0)
+
+  file "m/a.rig"
+    pub fun a() -> Int!
+      1
+
+    # The lines of the first file.
+    #
+    #
+
+  file "m/b.rig"
+    error E
+      bad
+
+    fun f(n: Int) -> Int!
+      return E.bad if n > 1
+      n
+
+    fun after() -> Int!
+      t = f(0)&
+      u = f(1)&
+      x = >t!
+      x + >u!
+
+    fun heads(l: List[Task[Int!]]) -> Int!
+      n = 0
+      for t in <l
+        n += f(0)!
+        n += >t!
+      n
+
+    enum Job
+      run(t: Task[Int!])
+      idle
+
+    fun one_line(j: Job) -> Int!
+      match <j
+        .run(t) => f(0)! + >t!
+        .idle => 1

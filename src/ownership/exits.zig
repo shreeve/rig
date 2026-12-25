@@ -505,7 +505,7 @@ pub fn checkPassedOn(self: *Checker, node: Sexp) Error!void {
 /// drops `v`; or, where no line can stand between the two, what makes room.
 fn linePlace(self: *Checker, v: state.Var, body: Sexp, node: Sexp) Error![]const u8 {
     const a = self.arena();
-    const line = diag.lineCol(self.sema.source, v.decl).line;
+    const line = self.sema.lineOf(v.decl);
     const sym = if (v.sym) |s| self.sema.symbols.items[s] else return a.print("write `errdefer <{s}` straight after `{s}` is declared, line {d}", .{ v.name, v.name, line });
     const headed = sym.kind != .local or sym.flags.pattern_bound or sym.flags.as_bound;
     if (!headed) return a.print("write `errdefer <{s}` on the line after `{s}` is declared, line {d}", .{ v.name, v.name, line });
@@ -517,7 +517,7 @@ fn linePlace(self: *Checker, v: state.Var, body: Sexp, node: Sexp) Error![]const
     }
     // On one line with its header, or no block at all.
     const starts = if (block.isKind(.block) and ir.Block.stmts(block).len > 0) notes.startOf(self, ir.Block.stmts(block)[0]) else v.decl;
-    if (diag.lineCol(self.sema.source, starts).line == line) return a.print("write what `{s}`, on line {d}, heads as a block, and `errdefer <{s}` first in it", .{ v.name, line, v.name });
+    if (self.sema.lineOf(starts) == line) return a.print("write what `{s}`, on line {d}, heads as a block, and `errdefer <{s}` first in it", .{ v.name, line, v.name });
     if (sym.kind != .local) return a.print("write `errdefer <{s}` as the first line of the {s}", .{ v.name, if (self.scopes.items[bodyScope(self)].kind == .closure) "closure" else "function" });
     return a.print("write `errdefer <{s}` as the first line of the block that `{s}`, on line {d}, heads", .{ v.name, v.name, line });
 }
