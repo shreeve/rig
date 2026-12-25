@@ -17746,6 +17746,8 @@ a `match` on the value runs the winner's body:
   or is canceled has ended as any other, and the select itself fails
   only with its own cancel or deadline. Two task arms are a race: the
   first task to end wins, and the others run on, held as before.
+  Tasks that have ended before the select waits are arms ready at once,
+  and take turns as those do.
   `!t.on_end()` and `<t.on_end()` are rejected, since the arm changes
   and takes nothing.
 
