@@ -75,7 +75,7 @@ program and the rewrite for each thing under "Breaking".
 
 - `wrong` is new: it breaks each program of the repository three ways, and each with an associated type in every place in turn too, and holds `rig check` against the last release's.
 - `guards` is red where it could not time every pass on a quiet machine. It could end green without.
-- `proj` holds the programs whose emitted Zig differs from the last release's against a list with the exact lines, `tools/release/proj/emitted`. A named program still turns it red, and only the owner accepts it, in their own words. 0.7.12 names none.
+- `proj` holds the programs whose emitted Zig differs from the last release's against a list with the exact lines, `tools/release/proj/emitted`. A named program still turns it red, and only the owner accepts it, in their own words. 0.7.12 names one, `examples/generics.rig`: three added lines and none changed, a check while Zig compiles of the types that `larger` is built with. No code that runs comes from them.
 
 ## v0.7.11 (2026-12-24)
 
