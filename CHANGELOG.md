@@ -37,7 +37,7 @@ the `rig` to check with).
 - A `defer` or `errdefer` refused for moving a name is one error. Where the name was moved by the end of the scope too, a second one said that it "was moved" there.
 - **`task.select` and `task.poll` take ready arms by turns, whatever else the program does.** One counter picked the arm to try first, and every send, receive, and other select of the program moved it on too. In a loop that also sends once a round, one of two arms that were always ready could win every time, and the other was never taken. Now each task keeps the turn of each of its selects: an arm that is ready is passed over at most once for each other arm before it is taken. There are no strict turns where a program starts a new task for each select, nor where one task runs a select on more than 32 different sets of channels in turn.
 - **Of the tasks a `task.select` waits for, the first to end wins**, as SPEC says. Where several had ended before the selecting task ran again, the arm named first won.
-- A type such as `List[Task[Int!]]` or `Tasks[Int!]` in a body is no way out of the function. Its `!` was counted as one, so where an `errdefer` reads a value, a change of that value after the last real `!` could be refused.
+- A type such as `List[Task[Int!]]` or `Tasks[Int!]` in a body is no way out of the function. Its `!` was counted as one, so where an `errdefer` reads a value, a change of that value after the last real `!` could be refused. A `?` in a type, `$size(Int?)`, is no way out either: where a `defer` reads `s`, and `s` is moved and given a new value after the last real `?` or `!`, such a type between the two made it a use after move.
 
 ### Documented
 
