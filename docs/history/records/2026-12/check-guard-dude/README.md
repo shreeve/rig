@@ -136,6 +136,21 @@ The commits: 6e6d0d8e5 (2026-11-25), e57e544e5 (0.4.0), 4176621ea (0.5.0), 2a642
   0.4.0, so there was room above it. The guard's run for 0.4.0 skipped the times, because the machine
   was busy. Since 0.7.12 a release's run waits for a quiet machine, and is red without one.
 
+## Three runs of 2026-12-25
+
+On dude, after the restart, with 0.4.0's compiler beside that of 0.7.12 and that of df493f84b, a commit of the work on
+0.7.13, by turns. Each run also has a byte-identical copy of the last one, which shows how far apart one compiler is from itself.
+The total time of `rig check` on the same workload:
+
+| Begun, UTC | 0.7.12 against 0.4.0 | df493f84b against 0.4.0 | df493f84b against its copy |
+|---|---:|---:|---:|
+| 07:36 | 3.62% slower | 3.63% slower | 0.16% apart |
+| 15:37 | 3.56% slower | 3.62% slower | 0.01% apart |
+| 19:30 | 3.75% slower | 3.51% slower | 0.11% apart |
+
+The table above has more, 4.8% for 46654e590, taken before the restart and beside another process. That is why the
+two are not to be subtracted from each other.
+
 ## The old baseline, and why it was red
 
 **The first explanation was wrong.** The request to the owner for a new baseline said that the compiler alone

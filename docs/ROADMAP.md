@@ -182,11 +182,11 @@ change, so that a program migrates once for each. The releases up to 0.7.14 are 
 
   Everything else is additions and speed.
 
-How such a release was decided, up to 0.7.13: its decisions pass a board of three experts of different
-backgrounds before the owner decides: each reviews alone, then answers
-the other two, and the lead brings him one numbered list with defaults,
-agreement, and dissent; the board advises and he decides. Each release
-also reruns the set of small programs AI models wrote (`v1/brief-programs.md`
+How such a release was decided, up to 0.7.13: its decisions passed a board of three experts of different
+backgrounds before the owner decided. Each reviewed alone, then answered
+the other two, and the lead brought him one numbered list with defaults,
+agreement, and dissent; the board advised and he decided. Each release
+also reran the set of small programs AI models wrote (`v1/brief-programs.md`
 in the session notes, [setup.md](internals/process/setup.md) section 6), measuring how
 many build and run on the first try (16 of 30 at 0.5.1; the target is
 about 90%), with programs that stress ownership added from 0.7.
@@ -249,12 +249,15 @@ sub main()
   has every number and how to measure again. The guard's new baseline, of 2026-12-24, does not
   close this: it only holds what is there now, and loosely. It was taken while another process used a
   whole CPU, and is about 8% above what a quiet dude takes; there the baseline before it is green too,
-  12 runs of 12. The restart also moved the instructions of one compiler file by 0.74%, cause not known. The search has started. Goes to: not decided, and no
-  version is promised. It leaves this list only when `rig check`, by turns, takes no more time and no
+  12 runs of 12. The restart also moved the instructions of one compiler file by 0.74%, cause not known.
+  On 2026-12-25 three more runs on dude, each with 0.4.0's compiler beside df493f84b, a commit of the work on 0.7.13, found that one 3.63%, 3.62%, and 3.51%
+  slower ([the record](history/records/2026-12/check-guard-dude/README.md#three-runs-of-2026-12-25)).
+  The loss stays recorded and open. The owner called it worth recovering; no work on it is scheduled in
+  maintenance. `refs/keep/cheaper` would win back a part ([HANDOFF](../HANDOFF.md#what-waits)). The comparison with 0.4.0 is kept: the release notes give it. No gate makes it yet. It leaves this list only when `rig check`, by turns, takes no more time and no
   more instructions than 0.4.0's, or by the owner's word.
-- **The reference checker misses a change right before a `break`** (older than 0.7.14, found 2026-12-25). In
-  `for q in ?l`, after a change of `l` or of what the loop's view sees, and also after a read of `q` that follows
-  it, a `break` makes it count the loop's view as ended. The compiler refuses such programs, and we know of none that does harm. Not scheduled.
+- **The reference checker misses a change that a `break` follows** (older than 0.7.14, found 2026-12-25). In
+  `for q in ?l`, after a change of `l` or of what the loop's view sees, also where `q` is read between the two,
+  a `break` makes it count the loop's view as ended. The compiler refuses such programs, and we know of none that does harm. Not scheduled.
 - **The reference checker refuses a slice taken out of a Map's value, once the Map changes** (new in 0.7.14; its
   release page). After `w = (m.get(0) ?? return).r`, it refuses a change of `m` while `w` is still to be read, though
   `w` views what `r` viewed and not the Map. The compiler accepts it, and is right. A mend is written and

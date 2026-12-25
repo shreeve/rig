@@ -51,11 +51,12 @@ They stand in the release notes: [0.7.14's](docs/releases/v0.7.14.md#known-limit
 we do not claim that there is none. The ones to keep in view:
 
 - **The reference checker, our second one, is blind in places** that the compiler judges alone: a change
-  right before a `break`; generic bodies whose associated type is a write view; and bounds of a call other
+  that a `break` follows; generic bodies whose associated type is a write view; and bounds of a call other
   than `Copy` and `Owned` ([ROADMAP](docs/ROADMAP.md#moved-to-later-and-tracked)). It also abstains on some generic
   shapes ([v0.7.6](docs/releases/v0.7.6.md#known-limits)).
-- **`rig check` takes more than 0.4.0's:** 1.71% more instructions on x86-64, and about 3.6% more time on
-  dude. The cause is not found ([slow rows](docs/internals/slow-rows.md), rows 11 to 14).
+- **`rig check` takes more than 0.4.0's:** 1.71% more instructions on x86-64, and 3.5 to 3.6% more time in three runs on
+  dude. The cause is not found. This stays recorded and open: the owner called it worth recovering, and no work on it is
+  scheduled ([ROADMAP](docs/ROADMAP.md#moved-to-later-and-tracked); [slow rows](docs/internals/slow-rows.md), rows 11 to 14).
 - **Some safe programs are refused,** such as those with a `defer` that changes what a view of a value with a
   name still holds. The notes give the rewrites.
 - **A seeded test that uses the network can fail on a busy machine.** Under a seed the virtual clock waits for
@@ -72,11 +73,11 @@ repository, **not on GitHub**, and in a git bundle. `git for-each-ref refs/keep`
 
 | Under `refs/keep/` | What it holds | Why it isn't in `main` | What it would need |
 |---|---|---|---|
-| `cheaper`; each step alone: `cheaper-trial-1` to `-10` | Ten small speed-ups of the compiler. Together the check takes 0.83% less time on our workload, and 0.57% less on Trig | It is speed work, and no single one is shown to help by itself. A review found the same answers with and without each | Two small corrections that the review asks for, then the gates |
+| `cheaper`; each step alone: `cheaper-trial-1` to `-10` | Ten small speed-ups of the compiler. Together the check takes 0.83% less time on our workload, and 0.57% less on Trig | It is speed work, and no single one is shown to help by itself. A review found the same answers with the ten as without them | Two small corrections that the review asks for, then the gates |
 | `trial-rewrites` | Text viewed after `??` or `catch`, given to a generic call, is accepted | It newly refuses some programs, about 1 in 4,000 in parts of the test grid | Each of those explained, the test areas, the count of its cost, a review |
 | `writing-tasks-all` | `task.all` takes tasks that write and give no write view | It only accepts more, which is a feature | The owner's yes, then a review and the gates |
 | `guard-second` | Another baseline for the check guard, taken on a quiet machine | It tightens the times, but loosens the limit on instructions by 0.7% | Limits set from calibration runs, never looser than today's |
-| `ref-9-map-keys` | The reference checker accepts a slice taken out of a Map's value, once the Map changes, as `rig` does | It lets a check accept more: 72 more of 1,734 test programs, all clean with the sanitizer | The owner's yes |
+| `ref-9-map-keys` | The reference checker accepts a slice taken out of a Map's value, once the Map changes, as `rig` does | It lets a check accept more: 72 more of 1,734 test programs. `rig` refuses 64 of those; let through by a test build, all 72 ran clean | The owner's yes |
 | `swap-views-kept-back` | Generators and tests of swaps of values that hold views | The tests would fix what `rig` accepts, and SPEC says otherwise | An answer to the question on swaps below |
 
 Two tags on GitHub also wait: `archive/debug-trial`, the everyday core with a Debug `rig`, which nobody has timed, and
@@ -87,7 +88,7 @@ work; [archive-tags.md](docs/history/records/archive-tags.md) says what they hol
 
 - SPEC forbids a swap of values that hold views, and `rig` accepts some of them
   ([0.7.14's known limits](docs/releases/v0.7.14.md#known-limits)). Which of the two is to change?
-- Take in the ten speed-ups of `cheaper`?
+- When is the loss of `rig check` since 0.4.0 to be worked on? The ten speed-ups of `cheaper` would win back a part: take them in?
 - New limits for the time of `rig check`, once the calibration runs are done?
 - Take in `ref-9-map-keys`?
 - The test `oracle.trig` takes 199 to 217 seconds of its 300: split it, or raise the limit?
@@ -118,7 +119,7 @@ swarm test/rig.rip -q                  # the core suite, RIG_UNIT_LAUNCHER unset
 - **dude** (`dude.local`, an 18-CPU, 64 GiB Mac) is the fourth. Its Ripsaw pool and toolchain are in
   `~/Data/Ripsaw/env.sh`. The gates `guards`, `dude-all`, `order`, and `loco` run there.
 - **OpenCode, a second AI reviewer,** reads the owner's checkout and writes to `.git/agents-rig.md`, which is not
-  in git. CORE's text decides a disagreement.
+  in git: copy it when moving. CORE's text decides a disagreement.
 
 ## Where things are
 
