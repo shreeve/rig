@@ -1419,6 +1419,22 @@ the task `c` can fail, and this `continue` drops it without waiting for it
 the task `d` can fail, and this `?` drops it without waiting for it
 ```
 
+Write `<a` on the line before the `return`, and so for `break` and `continue`:
+
+```rig fragment
+sub early(n: Int)
+  a = f(1)&
+  if n > 5
+    <a
+    return
+  print(>a catch -1)
+
+fun none_leaves(n: Int?) -> Int?
+  k = n?
+  d = f(1)&
+  k + (>d catch 0)
+```
+
 **A set that is empty on one path.** The compiler asks about a set as it asks about a task, and it does not know that no task was added.
 Our line counter loco had this one place.
 
@@ -1478,22 +1494,6 @@ sub main()!
 
 ```output
 waited for 2
-```
-
-Write `<a` on the line before the `return`, and so for `break` and `continue`:
-
-```rig fragment
-sub early(n: Int)
-  a = f(1)&
-  if n > 5
-    <a
-    return
-  print(>a catch -1)
-
-fun none_leaves(n: Int?) -> Int?
-  k = n?
-  d = f(1)&
-  k + (>d catch 0)
 ```
 
 **Two ways out that are easy to miss.** A later part of a condition fails, with the task taken out already. And an argument leaves, with
