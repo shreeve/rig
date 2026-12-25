@@ -1281,6 +1281,14 @@ pub const Reach = struct {
         return (try self.walk(ctx, holder, try self.targetsOf(ctx, view))).owned;
     }
 
+    /// Whether a slice that a value of type `view` holds may view elements
+    /// a value of type `holder` owns, or reaches through a write view. What
+    /// a closure or a task holds, its type does not show.
+    pub fn ownsSliced(self: *Reach, ctx: *const SemContext, holder: TypeId, view: TypeId) std.mem.Allocator.Error!bool {
+        const t = try self.targetsOf(ctx, view);
+        return (try self.walk(ctx, holder, .{ .any = t.any, .elems = t.elems })).owned;
+    }
+
     /// `owns`, for a view of a value of type `pointee` (a `?T` of a `T`):
     /// it points at the value itself, as well as into what the value's
     /// own views point into.
