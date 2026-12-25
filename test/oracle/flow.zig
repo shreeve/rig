@@ -535,6 +535,11 @@ const Checker = struct {
         }
         if (op.loan) |l| st.same.set(l);
         if (op.kill) |k| {
+            // Where its scope ends, a name of the round is another place in
+            // the next one. Any other kill, `<x` or a new value, leaves the
+            // place, so the bit stays. No program shows it: such a kill
+            // reaches the whole of `k`, itself or in the assignment that
+            // follows it, and is refused while a live name holds a loan of it.
             if (op.scope_end) for (self.f.loans.items, 0..) |l, li| {
                 if (l.root == k) st.same.unset(li);
             };
