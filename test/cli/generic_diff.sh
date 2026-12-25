@@ -13,10 +13,10 @@
 # programs raises them.
 source "$ROOT/test/cli/_lib.sh"
 
-floor=2519
+floor=2533
 bounds_floor=337
 untyped=95
-untyped_decls=285
+untyped_decls=278
 python3 "$ROOT/tools/generic-diff.py" --self-test || fail $? "generic-diff excuses a copy it should not (above)"
 [[ -d ${RIG_TESTS:-} ]] || fail $? "no \$RIG_TESTS"
 python3 "$ROOT/tools/generic-diff.py" --rig "$RIG" --tree "$RIG_TESTS" -j 1 --floor "$floor" --bounds-floor "$bounds_floor" --most-untyped "$untyped" --most-untyped-decls "$untyped_decls" || fail $? "a generic body keeps less than its view instance (above)"
