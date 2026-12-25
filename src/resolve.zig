@@ -63,7 +63,10 @@ pub fn resolveSymbols(ctx: *SemContext, tree: Sexp, module_scope: ScopeId) Error
     var inserted: usize = 0;
     for (r.pending.items) |p| {
         const start = ctx.diagnostics.items.len;
-        if (p.later) |later| try r.reportNothingGivenUp(p.node, p.scope, later) else try r.reportShadowsDeclaration(p.node, p.what);
+        switch (p.why) {
+            .clash => |what| try r.reportShadowsDeclaration(p.node, what),
+            .gives_up => |later| try r.reportNothingGivenUp(p.node, later),
+        }
         const n = ctx.diagnostics.items.len - start;
         if (n == 0) continue;
         const group = try ctx.allocator.dupe(sema.Diagnostic, ctx.diagnostics.items[start..]);
@@ -222,10 +225,10 @@ const SymbolResolver = struct {
     headed: Sexp = .nil,
     heads: ScopeId = 0,
 
-    /// `node` is the name that may clash, called `what`, or, with `later`,
-    /// the `errdefer <u` written in `scope`, and the statements after it.
-    /// `at` is where its diagnostics go.
-    const Pending = struct { node: Sexp, what: []const u8 = "", scope: ScopeId = 0, later: ?[]const Sexp = null, at: usize };
+    /// `node` is the name that may clash, and what it is called, or the
+    /// `errdefer <u`, and the statements after it. `at` is where its
+    /// diagnostics go.
+    const Pending = struct { node: Sexp, at: usize, why: union(enum) { clash: []const u8, gives_up: []const Sexp } };
 
     fn walk(self: *SymbolResolver, sexp: Sexp) Error!void {
         if (self.fresh != 0 and sexp == .list) {
@@ -390,7 +393,7 @@ const SymbolResolver = struct {
         };
         // A name not met yet may be the module's, declared further down.
         const id = ctx.lookupBefore(self.scope, name, leaf.src.pos) orelse
-            return self.pending.append(ctx.allocator, .{ .node = node, .scope = self.scope, .later = stmts[i + 1 ..], .at = ctx.diagnostics.items.len });
+            return self.pending.append(ctx.allocator, .{ .node = node, .at = ctx.diagnostics.items.len, .why = .{ .gives_up = stmts[i + 1 ..] } });
         const sym = ctx.symbols.items[id];
         if (try self.notTheFunctions(node, name, sym)) return;
         try ctx.record(.given_up, node, id);
@@ -417,14 +420,15 @@ const SymbolResolver = struct {
         return true;
     }
 
-    /// `errdefer <u` (`node`), written in `scope` before `later`, names
-    /// nothing the walk had met there: now that the module is walked, `u` is
-    /// the module's, or declared by a statement of `later`, or nothing.
-    fn reportNothingGivenUp(self: *SymbolResolver, node: Sexp, scope: ScopeId, later: []const Sexp) Error!void {
+    /// `errdefer <u` (`node`), written before `later`, names nothing the
+    /// walk had met there: now that the module is walked, `u` is the
+    /// module's, or declared by a statement of `later`, or nothing. A local
+    /// `u` whose own value holds `node` is none of these.
+    fn reportNothingGivenUp(self: *SymbolResolver, node: Sexp, later: []const Sexp) Error!void {
         const ctx = self.ctx;
         const leaf = ir.GivesUp.name(node);
         const name = identAt(ctx.source, leaf).?;
-        if (ctx.lookupBefore(scope, name, leaf.src.pos)) |id| if (try self.notTheFunctions(node, name, ctx.symbols.items[id])) return;
+        if (ctx.lookupBefore(self.module_scope, name, leaf.src.pos)) |id| if (try self.notTheFunctions(node, name, ctx.symbols.items[id])) return;
         for (later) |s| if (declaredIn(ctx, s, name)) |at| {
             return ctx.errAt(node, "`errdefer <{s}` is written before `{s}` is declared, on line {d}, so there is no `{s}` to give up here: move it to the line after that", .{ name, name, ctx.lineOf(at), name });
         };
@@ -645,7 +649,7 @@ const SymbolResolver = struct {
             return;
         }
         if (self.ctx.fileModule(name, srcPos(name_node, 0))) |module| return self.shadowsModule(name_node, what, module);
-        try self.pending.append(self.ctx.allocator, .{ .node = name_node, .what = what, .at = self.ctx.diagnostics.items.len });
+        try self.pending.append(self.ctx.allocator, .{ .node = name_node, .at = self.ctx.diagnostics.items.len, .why = .{ .clash = what } });
     }
 
     fn reportShadowsDeclaration(self: *SymbolResolver, name_node: Sexp, what: []const u8) Error!void {
