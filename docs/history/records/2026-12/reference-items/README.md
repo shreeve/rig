@@ -16,8 +16,9 @@ value that the task writes to. All 1,780 must be refused.
 | undecided: the instance, written out at its types, does not pass the type check | 1,420 |
 | does not judge: the module has type errors of its own | 336 |
 
-0.7.12's compiler refuses all 1,780. 0.7.10 and 0.7.11 accept 1,344 of them, and
-all 1,344 are among the 1,420.
+0.7.12's compiler refuses all 1,780, 1,344 of them by its new rule: those are what 0.7.10 and
+0.7.11 accept. All 1,344 are among the 1,420, so on them the reference gives no answer at all.
+The other 436 test nothing of the rule: 0.7.11 refused them already, for other mistakes.
 
 The debt is paid when the reference refuses all it can judge: today
 24 + 1,420 = 1,444.

@@ -63,8 +63,9 @@ change, so that a program migrates once for each:
   out of a function fail](advisories/2026-12-24-which-ways-out-fail.md). And four
   pieces: a method may bound its type's parameters by itself; a task that can fail,
   held by a name, is settled on every path, though an error passed on with `!` still drops it
-  (until 0.7.13), and so does the end of a List, a Map, an optional, a field, or an enum's
-  payload that holds it; the compiler stops where it has no answer; and
+  (until 0.7.13), and so does a value that holds the task (a List, a Map, an array, an
+  optional, a field, or an enum's payload), whenever that value drops it: at its end, when
+  it is cleared, or when something else is written in the task's place; the compiler stops where it has no answer; and
   0.7.10's fault with a method's own bound is mended ([release
   notes](releases/v0.7.12.md)). The 0.7.11 notes called it the last of the
   language work. It is not: 0.7.13 follows. The reference checker's generic
@@ -250,8 +251,8 @@ dee
   programs that must be refused, in which a generic body gives away a task that holds
   such an item, the reference checker of 0.7.12 refuses 24, for another
   mistake in them, is undecided on 1,420, and does not judge 336, whose types are wrong. All 1,344 that 0.7.11 wrongly accepted are
-  among the 1,420. The compiler refuses all 1,780, but there its answer has no second one
-  beside it. What is missing: the reference reads an instance as an ordinary function,
+  among the 1,420. The compiler refuses all 1,780, 1,344 of them by 0.7.12's rule; on those
+  the reference gives no answer at all. What is missing: the reference reads an instance as an ordinary function,
   written out at its types, and here that form does not pass the type check, so it
   abstains. [The record](history/records/2026-12/reference-items/README.md) has the
   programs and how to count again. Goes to: after 0.7.12, before 0.9's freeze. It leaves

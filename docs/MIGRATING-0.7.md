@@ -270,7 +270,8 @@ All of these are about one thing: a task that can fail, a `Task[T!]` or a `Tasks
 0.7.11 accepted them, and the error was lost with no message.
 [A task that can fail, held by a name, is settled on every path](#a-task-that-can-fail-held-by-a-name-is-settled-on-every-path-0712)
 has a program for each, and names the two things that still drop such a task with no message: an error
-passed on with `!`, and the end of a List, a Map, an optional, a field, or an enum's payload that holds it.
+passed on with `!`, and a value that holds the task (a List, a Map, an array, an optional, a field, or an enum's payload), whenever that value
+drops it: at its end, when it is cleared, or when something else is written in the task's place.
 
 | 0.7.11 | 0.7.12 | The error says |
 |---|---|---|
@@ -1229,7 +1230,7 @@ the program says what becomes of it on every path that ends the scope, leaves it
 or writes over it. Two things still drop such a task with no message, and its error is lost:
 
 - an error passed on with `!`: `x = other(a)!` while `y` is held. 0.7.13 will ask there too;
-- the end of what holds it, where that is a List, a Map, an optional, a field, or an enum's payload. Empty a List first: `for t in <l`, with `>t!` or `<t` in the body.
+- a value that holds the task (a List, a Map, an array, an optional, a field, or an enum's payload), whenever that value drops it: at its end, when it is cleared, or when something else is written in the task's place. So `!l.clear()`, `l[0] = f(2)&`, `h.t = f(2)&`, `o = none`, and `_ = !l.pop()` lose the error too. Once it is taken out as a task by itself, by a name, a call, a loop, an `as`, a `match`, or `??`, it is asked about. Empty a List first: `for t in <l`, with `>t!` or `<t` in the body.
 
 There are four ways to say it:
 
