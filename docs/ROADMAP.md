@@ -58,9 +58,9 @@ change, so that a program migrates once for each:
   ([release notes](releases/v0.7.11.md)).
 - **0.7.12, a task that can fail, and a bound on one method** (owner, 2026-12-24).
   Three memory-safety holes closed: [a task that writes to what its caller
-  reads](advisories/2026-12-24-task-that-writes.md), [an associated type that is a
-  write view](advisories/2026-12-24-item-that-is-a-write-view.md), and [which ways
-  out of a function fail](advisories/2026-12-24-which-ways-out-fail.md). And four
+  reads](advisories/2026-12-25-task-that-writes.md), [an associated type that is a
+  write view](advisories/2026-12-25-item-that-is-a-write-view.md), and [which ways
+  out of a function fail](advisories/2026-12-25-which-ways-out-fail.md). And four
   pieces: a method may bound its type's parameters by itself; a task that can fail,
   held by a name, is settled on every path, though an error passed on with `!` still drops it
   (until 0.7.13), and so does a value that holds the task (a List, a Map, an array, an
