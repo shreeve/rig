@@ -4905,31 +4905,27 @@ const Lowerer = struct {
     /// `?p` or `!p` (Core s4, §4): a new loan on the place, carrying what
     /// the root views; through a read view, a copy of that view.
     fn viewPlace(self: *Lowerer, at: Place, mode: core.Mode, e: Sexp, ty: TypeId) Error!VarId {
-        return self.viewPlaceAs(at, mode, e, ty, mode == .write and self.putsReadLoan(at.ty, ty));
+        return self.viewPlaceAs(at, mode, e, ty, mode == .write and self.putsReadLoan(at.ty, ty), false);
     }
 
     /// The view of place `p` a `for` walks it by, typed as the place. An
     /// array whose elements hold views copies as a view does, but the loop
     /// sees its elements where they stand, as it sees those of a List or
     /// of an array of plain data (SPEC "Names a header binds"): the view
-    /// has a loan on the place.
+    /// has a loan on the place, or carries the one it is reached by.
     fn viewWalked(self: *Lowerer, p: Place, mode: core.Mode, e: Sexp, ty: TypeId) Error!VarId {
-        if (p.via != .own or p.slice or p.handle or self.ctx.types.get(p.ty) != .array or (try self.kinds.of(p.ty)).kind != .read_view) return self.viewPlace(p, mode, e, ty);
-        if (mode != .read and self.isFinding(p.root)) return abstain("an index that makes a write view of its place's root");
-        const pos = self.posOf(e);
-        const loan = try self.viewLoan(p, mode, false, pos);
-        self.f.loans.items[loan].pointer = true;
-        const t = try self.viewTemp(ty, if (mode == .read) .read_view else .write_view, pos);
-        self.f.vars.items[t].walks = true;
-        try self.emit(.{ .pos = pos, .what = .view, .reads = try self.one(p.root), .def = t, .loan = loan, .access = .{ .root = p.root, .path = p.loanPath(), .kind = if (mode == .read) .read else .write } });
+        const walks = !p.slice and self.ctx.types.get(p.ty) == .array and (try self.kinds.of(p.ty)).kind == .read_view;
+        const t = try self.viewPlaceAs(p, mode, e, ty, mode == .write and self.putsReadLoan(p.ty, ty), walks);
+        if (walks) self.f.vars.items[t].walks = true;
         return t;
     }
 
     /// `viewPlace`, told whether a write view puts only a read loan
     /// (`putsReadLoan`): a write view of a value that changes by a marked
     /// call puts a read loan on its place, through a handle on the
-    /// handle's slot (Core §4).
-    fn viewPlaceAs(self: *Lowerer, at: Place, mode: core.Mode, e: Sexp, ty: TypeId, shared: bool) Error!VarId {
+    /// handle's slot (Core §4). `walks`: a place that copies as a view does
+    /// is seen where it stands (`viewWalked`).
+    fn viewPlaceAs(self: *Lowerer, at: Place, mode: core.Mode, e: Sexp, ty: TypeId, shared: bool, walks: bool) Error!VarId {
         const p = if (shared) handleSlot(at) orelse at else at;
         const pos = self.posOf(e);
         const kind: kinds.Kind = if (mode == .read) .read_view else .write_view;
@@ -4975,7 +4971,7 @@ const Lowerer = struct {
         // a view as an owned place's does: `?` copies it, carrying its
         // loans, not a loan on the holder (Core s7).
         const held_view = p.via == .write and mode == .read and p.path.len > 0 and self.ctx.types.get(p.ty) == .read_view and !p.slice and !pointer;
-        if (p.via == .read or (p.via == .own and pk == .read_view and !p.slice and !pointer) or held_view) {
+        if (p.via == .read or (p.via == .own and pk == .read_view and !p.slice and !pointer and !walks) or held_view) {
             if (mode != .read) return abstain("a write view through a read view");
             const t = try self.viewTemp(ty, kind, pos);
             // `?r.hv` of a field declared as a read view is the copy
@@ -5739,7 +5735,7 @@ const Lowerer = struct {
             if (val.isKind(.write)) {
                 const p = try self.writePlace(ir.Write.operand(val));
                 const vt = try self.typeOf(val);
-                try reads.append(self.a, try self.viewPlaceAs(p, .write, val, vt, self.argPutsReadLoan(p.ty, vt, sig, param_at)));
+                try reads.append(self.a, try self.viewPlaceAs(p, .write, val, vt, self.argPutsReadLoan(p.ty, vt, sig, param_at), false));
                 // The call may store a view in what it was given a write
                 // view of (s6).
                 if (try self.storesViews(p)) try gains.append(self.a, p.root);

@@ -159,6 +159,53 @@ sub array_stored()
   more(!xs)
   print(a[0].r)
 
+# An array reached through a view of its owner, or through a handle.
+
+# oracle: array_viewed reject C4
+sub array_viewed()
+  ys = List([1])
+  h = Ho(l: listed(?ys), a: [made(?ys), made(?ys)])
+  k = ?h
+  for q in ?k.a
+    h.a = [made(?ys), made(?ys)]
+    print(q.n)
+
+# oracle: array_viewed_bare reject C4
+sub array_viewed_bare()
+  ys = List([1])
+  h = Ho(l: listed(?ys), a: [made(?ys), made(?ys)])
+  k = ?h
+  for q in k.a
+    h.a = [made(?ys), made(?ys)]
+    print(q.n)
+
+# oracle: array_write_viewed reject C4
+sub array_write_viewed()
+  ys = List([1])
+  h = Ho(l: listed(?ys), a: [made(?ys), made(?ys)])
+  k = !h
+  for q in ?k.a
+    h.a = [made(?ys), made(?ys)]
+    print(q.n)
+
+# oracle: array_handle reject C4
+sub array_handle()
+  ys = List([1])
+  h = *Ho(l: listed(?ys), a: [made(?ys), made(?ys)])
+  for q in ?h.a
+    h = *Ho(l: listed(?ys), a: [made(?ys), made(?ys)])
+    print(q.n)
+
+# oracle: array_in_viewed_list reject C4
+sub array_in_viewed_list()
+  ys = List([1])
+  hs: List[Ho] = List()
+  !hs.push(Ho(l: listed(?ys), a: [made(?ys), made(?ys)]))
+  k = ?hs
+  for q in ?k[0].a
+    hs = List()
+    print(q.n)
+
 # What stays accepted: a change after the loop, of another part, or of what no
 # element views, and a view an element holds, kept past a change of the holder.
 
@@ -223,6 +270,21 @@ sub kept()
   a[0].n = 3
   print(w, a[0].n)
 
+# oracle: viewed_after accept
+sub viewed_after()
+  ys = List([1])
+  h = Ho(l: listed(?ys), a: [made(?ys), made(?ys)])
+  w = ?ys[0..]
+  k = ?h
+  for q in ?k.a
+    w = q.r
+  g = *Ho(l: listed(?ys), a: [made(?ys), made(?ys)])
+  for q in ?g.a
+    w = q.r
+  g = *Ho(l: listed(?ys), a: [made(?ys), made(?ys)])
+  h.a = [made(?ys), made(?ys)]
+  print(w, h.a[0].n, g.a[0].n)
+
 sub main()
   ys = List([1])
   l = listed(?ys)
@@ -233,4 +295,4 @@ wrong=$(grep '^FAIL' <<<"$out")
 [[ -z $wrong ]] || fail "verdicts that differ: $wrong"
 expect_has "$out" "not judged: 0 functions of modules with type errors" "loops.rig"
 expect_has "$out" "; 0 differences" "loops.rig"
-expect_eq "$(grep -c '^# oracle: .* accept$' loops.rig) $(grep -c '^# oracle: .* reject ' loops.rig)" "5 14" "accepted and refused"
+expect_eq "$(grep -c '^# oracle: .* accept$' loops.rig) $(grep -c '^# oracle: .* reject ' loops.rig)" "6 19" "accepted and refused"
