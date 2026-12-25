@@ -26,13 +26,23 @@ the `rig` to check with).
 
 ### Added
 
-- **`errdefer <u` gives `u` up where an error leaves the function.** Alone on its line, straight after `u` is declared, it names the drop that comes there anyway. It runs nothing, adds nothing to the program, and changes no order. It answers for a `!`, and for a `return` whose value is surely an error; a `return` that may succeed asks for `<u` or `>u!` as before. It covers the parameters of a function too, as its first lines, and the names a loop, an `as`, or a match arm binds, as the first line of their block. An `errdefer` with any other body that moves or drops a name of the function is refused as before, and the message offers this line.
+- **`errdefer <u` gives `u` up where an error leaves the function.** Alone on its line, straight after `u` is declared, it names the drop that comes there anyway. It runs nothing, adds nothing to the program, and changes no order. It answers for a `!`, and for a `return` whose every value is surely an error; a `return` that may succeed asks for `<u` or `>u!` as before. It covers the parameters of a function too, as its first lines, and the names a loop, an `as`, or a match arm binds, as the first line of their block. An `errdefer` with any other body that moves or drops a name of the function is refused as before, and the message offers this line.
 
 ### Fixed
 
 - A `defer` or `errdefer` refused for moving a name is one error. Where the name was moved by the end of the scope too, a second one said that it "was moved" there.
 - **`task.select` and `task.poll` take ready arms by turns, whatever else the program does.** One counter picked the arm to try first, and every send, receive, and other select of the program moved it on too. In a loop that also sends once a round, one of two arms that were always ready could win every time, and the other was never taken. Now each task keeps the turn of each of its selects: an arm that is ready is passed over at most once for each other arm before it is taken. A task that runs a select for the first time starts at any of its arms.
 - **Of the tasks a `task.select` waits for, the first to end wins**, as SPEC says. Where several had ended before the selecting task ran again, the arm named first won.
+- A type such as `List[Task[Int!]]` or `Tasks[Int!]` in a body is no way out of the function. Its `!` was counted as one, so where an `errdefer` reads a value, a change of that value after the last real `!` could be refused.
+
+### Documented
+
+Nothing changes in what a program does; the SPEC says now what it left out.
+
+- **What a deferred body may take with `<`:** `defer <u.a` and `defer <l[0]` take an optional out of a field or an element, which leaves `none`; out of a parameter or a captured name that the body owns they take nothing.
+- **A List or an array that is dropped drops its elements last first,** and so does `!l.clear()`.
+- **Which of several waiting tasks gets a channel's next value is not said:** it may be any of them.
+- **The order of a channel's values:** they come out in the order they were sent, also where different tasks send them one after the other. No task is promised a fair share of a channel.
 
 ## v0.7.12 (2026-12-25)
 

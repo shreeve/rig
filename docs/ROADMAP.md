@@ -121,7 +121,12 @@ change, so that a program migrates once for each:
   held, and the task's own error is lost. `errdefer <u` says once, beside the
   task, that it is thrown away where the function fails. `!` then asks for it, as
   `return` does. The declaration adds no work at run time, and changes no order of
-  cleanup. A task whose result is a write view gets a rule of its own: the SPEC
+  cleanup. [MIGRATING-0.7](MIGRATING-0.7.md#from-0712-to-0713) has the rewrite for
+  each form (approved 2026-12-25, as are the details in the SPEC, the order in which a
+  List drops its elements, and that a channel doesn't promise which waiting task gets a
+  value). The 138 functions on which the reference checker and the compiler still differ,
+  and nine right programs that the reference doesn't accept, stay listed one by one in
+  [test/oracle](../test/oracle/), and stay open. A task whose result is a write view gets a rule of its own: the SPEC
   forbids `Task[!T]`, and the compiler takes one where the type is worked out.
 - **0.8, std only.** Purely additive language items wait until
   after 1.0. std's remaining names and shapes, driven by programs

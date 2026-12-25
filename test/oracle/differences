@@ -274,6 +274,10 @@ test/reject/ownership/generic_again_list_direct_push_K.rig go prod-rejects prod-
 # copies it (docs/internals/backlog.md). The line goes with that.
 test/reject/types/method_bounds_program:_ret_twice.rig Bag.m prod-rejects prod-strict `return x, x` of a parameter `x: T`, under `T: Copy`
 
+# The compiler judges a deferred body before the drops of the names declared
+# after it (docs/internals/backlog.md). The line goes with that.
+test/reject/ownership/defer_changes_what_a_later_name_with_a_drop_body_viewed,_stays_rejected.rig f prod-rejects prod-strict `defer b.t = none` before `h = H(v: ?b)`, whose type has a `drop` body: `h` is dropped first
+
 # The migration page's programs for the rule that a task that can fail is
 # settled on every path (0.7.12). It is a rule about lost errors, which the
 # reference checker does not have, as for the tests of the rule above.

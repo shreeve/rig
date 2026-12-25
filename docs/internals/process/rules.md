@@ -141,6 +141,16 @@ in [machines.md](machines.md), "Timing on pup".
   higher. A better algorithm (measurably faster in its own code, or
   strictly less work, with little code and no memory) lands even when
   Trig's total does not move. AGENTS.md, "Working rules", has both.
+- **A new baseline never erases an old regression** (owner, 2026-12-25).
+  Each loss of `rig check` since 0.4.0, in total and pass by pass, has a
+  mark, and the comparison with 0.4.0 stays for good, beside the one with
+  the last release. A mark goes down by itself, with a gain that a second
+  measurement reproduces. It goes up only with the owner's explicit
+  approval: no release, new set of numbers, new Zig, or new machine
+  raises it. Fewer instructions alone are not a gain in time, and a run
+  has the same binary against itself in it, to show how far the
+  measurement varies. Where a limit proves unreliable, mend the
+  measurement first, then bring the owner the new limit.
 - **A slowdown kept for a larger win** needs the owner's acceptance and
   a row in [the slow-rows ledger](../slow-rows.md), to be fixed later.
   Never offer "accept the slower rows" as a default: bring the cause

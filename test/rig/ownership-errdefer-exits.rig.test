@@ -1813,3 +1813,32 @@ fail "defer, a real `?` beside such a type while its value is away", "7:22: use 
 
   sub main()
     print(back(1) ?? -1, back(7) ?? -1)
+
+fail "defer changes what a later name with a drop body viewed, stays rejected", "20:9: cannot assign to `b.t` while a read view of `b` is still in use", errors: 1
+  # oracle: f accept
+  # Right: `h` is dropped before the deferred body runs (docs/internals/backlog.md).
+  error E
+    bad
+
+  obj B
+    t: String?
+
+  obj H
+    v: ?B
+
+    drop(!@)
+      print("H drops, sees", @v.t)
+
+  fun half(n: Int) -> Int!
+    return E.bad if n > 9
+    n
+
+  fun f(b: !B, n: Int) -> Int!
+    defer b.t = none
+    h = H(v: ?b)
+    print("made", h.v.t == none)
+    half(n)!
+
+  sub main()
+    b = B(t: String("a long text", " for the heap"))
+    print(f(!b, 12) catch 0)

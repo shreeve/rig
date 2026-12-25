@@ -8845,13 +8845,17 @@ a `fun f() -> T!`, a `sub f()!`, `sub main()`, a closure whose type can
 fail, or a test. In a function, closure, or `drop` body that cannot
 fail, or inside deferred code, it is rejected: write `defer`. A deferred body may not move or drop
 outer bindings, even one it assigns again (`defer x = f(<x)`), or
-propagate with `!`; `errdefer <u` below names a drop, and is no body. It runs after the values declared after it are
+propagate with `!`; `errdefer <u` below names a drop, and is no body.
+It may take an optional out of a field or an element of one, `defer <u.a`
+or `defer <l[0]`, which leaves `none`, but nothing out of a parameter or
+a captured name that the body owns, `@` included.
+It runs after the values declared after it are
 dropped, so it may not read, through a view, a name declared after it,
 one with nothing to drop included. An exit inside a call's arguments,
 `!v.push(parse(w)!)`, leaves before the call starts, so a deferred body
-it runs may write `v`, the call's self: the call never takes it. A view
-an earlier argument already made, `keep(!v, parse(w)!)`, stays in force
-while it runs. A one-line `defer` or `errdefer` cannot declare a name,
+it runs may write `v`, the call's self: the call never takes it. The same
+goes for a view that an earlier argument made, `keep(!v, parse(w)!)`.
+A one-line `defer` or `errdefer` cannot declare a name,
 nor several results' names (`defer q, r = f()`); a deferred block can.
 Nor is its statement a `defer` or an `errdefer` itself: it runs at the
 exit already.
@@ -8893,11 +8897,13 @@ says so.
   a parameter of, or first in the block that `u` heads: a loop's round,
   the block of an `if` or `while` with `as u`, a match arm. Only other
   lines of this form stand between, so `a, b = mk()` is followed by one
-  for each. It is written once for a `u`, and covers what is assigned to
+  for each. Where the block starts with `rarely`, the line stands right
+  after that. It is written once for a `u`, and covers what is assigned to
   `u` later; `new u` declares another name, with a line of its own.
 - **An error leaves the function** at a `!` that passes one on, and at a
-  `return` whose value is surely an error, `return Bad.no`. The line says
-  nothing about a `return` that gives a value or may give one, a
+  `return` whose every value is surely an error: `return Bad.no`, or
+  `return Bad.no if k > 0 else stop()`, where `stop` never returns. The
+  line says nothing about a `return` that gives a value or may give one, a
   `break`, a `continue`, an `x?`, or the end of the block.
 - **A closure is a function here.** An error that leaves a closure leaves
   the closure only. The line in its body names what the closure declares,
@@ -8909,8 +8915,9 @@ says so.
   before the block, so what it takes the error from is bound to a name
   first.
 - **It has one form,** with no parentheses, block, condition, or second
-  name, and names what the body itself owns: a field, `@`, a module's name,
-  a view, an optional view, and plain data are rejected. In a generic body
+  name, and names what the body itself owns: a field (but an optional one
+  may be emptied there, as a body does), `@`, a module's name, a view, an
+  optional view, and plain data are rejected. In a generic body
   a `T` may turn out to be plain data; there the line does nothing.
 
 ```rig
@@ -9358,7 +9365,8 @@ drop 1
 ```
 
 Automatic drops at the end of a block run in reverse order of
-declaration. So a value whose drop uses its views, in a `drop` body or
+declaration. A List or an array that is dropped drops its elements last
+first, and so does `!l.clear()`. So a value whose drop uses its views, in a `drop` body or
 as a task's handle does, may not view a value declared after it that has
 something to drop: that value is dropped first. A value with nothing to
 drop lasts until every drop in its block has run.
@@ -17696,6 +17704,16 @@ view, at each instance of a generic body that makes one too.
   sent before still come out, and a later send panics, as does a send
   waiting for room, in its own task.
 
+Where several tasks receive from one channel, which of them gets a value
+is not said: it may be any of them.
+
+Values come out in the order they were sent: a value whose send has
+returned comes out before one whose send begins after that, whichever
+tasks send them. How the values of tasks that send at the same time mix
+is not said, nor, where several tasks receive, which of them acts on its
+value first. No task is promised a fair share of a channel, to send or to
+receive; only a select is fair, among its own arms (below).
+
 Sending and receiving change the channel, so each is marked with `!`
 through a handle the task holds, never a read view. The mark leaves
 the handle's place read-only, as a Cell's does, so
@@ -17728,6 +17746,8 @@ a `match` on the value runs the winner's body:
   or is canceled has ended as any other, and the select itself fails
   only with its own cancel or deadline. Two task arms are a race: the
   first task to end wins, and the others run on, held as before.
+  Tasks that have ended before the select waits are arms ready at once,
+  and take turns as those do.
   `!t.on_end()` and `<t.on_end()` are rejected, since the arm changes
   and takes nothing.
 
