@@ -16586,9 +16586,10 @@ task's whole life, so the task reads it in place and nothing changes it
 meanwhile. After `>u`, `xs` can be given a write view again. A task
 given a write view keeps it in use while it runs, and no value holds a
 write view ([Write views](#write-views)), so it is bound to a local
-where it is made, `t = fill(!xs, 3)&`, and waited for there, `>t`; it
-is not moved, held in a list, or returned. A `!x` that leaves `x` only
-read-only, a write view of a cell
+where it is made, `t = fill(!xs, 3)&`, and waited for there, `>t`, or
+dropped there by a statement `<t`, which ends it as the end of its scope
+does; it is not moved, held in a list, or returned. A `!x` that leaves
+`x` only read-only, a write view of a cell
 ([Write views of a cell](#write-views-of-a-cell)), counts for its task
 as a read view: `(!h).bump()&` of a `*Hits` that holds a Cell. A task
 whose views leave their places only read-only goes

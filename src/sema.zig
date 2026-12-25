@@ -11018,11 +11018,19 @@ const AssocFind = struct {
         }
     }
 
+    /// `ty`, or for one that is not known the type that holds everything:
+    /// `substituteType` gives `invalid` for a type an error leaves without
+    /// a part (`One[S.Item]` where what gives `S.Item` is not declared).
+    fn known(ty: ?TypeId) TypeId {
+        const t = ty orelse return type_unresolved;
+        return if (t == type_invalid) type_unresolved else t;
+    }
+
     fn field(w: *AssocFind, ty: TypeId, subst: TypeSubst, by_value: bool, drops: bool, reach: Reach) std.mem.Allocator.Error!void {
         const ctx = w.ctx;
         switch (ctx.types.get(ty)) {
             .type_var => |r| if (symbolAt(ctx, r).assoc_of != null) {
-                try w.add(&w.out, .{ .ty = subst.lookup(r) orelse type_unresolved, .by_value = by_value, .drops = drops, .reach = reach });
+                try w.add(&w.out, .{ .ty = known(subst.lookup(r)), .by_value = by_value, .drops = drops, .reach = reach });
             },
             .optional => |inner| try w.field(inner, subst, by_value, drops, reach),
             .fallible => |f| try w.field(f.ok, subst, by_value, drops, reach),
@@ -11034,7 +11042,10 @@ const AssocFind = struct {
             .results => |parts| for (parts) |part| try w.field(part, subst, by_value, drops, reach),
             .parameterized_nominal => |pn| {
                 const c = symbolAt(ctx, pn.sym).contents;
-                if (c.assoc) try w.add(&w.todo, .{ .ty = try substituteType(ctx, ty, subst), .by_value = by_value, .drops = drops, .reach = reach });
+                if (c.assoc) {
+                    const at = known(try substituteType(ctx, ty, subst));
+                    try w.add(if (at == type_unresolved) &w.out else &w.todo, .{ .ty = at, .by_value = by_value, .drops = drops, .reach = reach });
+                }
                 const inl = by_value and !isHeapBuiltin(ctx, pn.sym);
                 const in: Reach = if (isCellBuiltin(ctx, pn.sym)) reach.within(.string_only) else if (isHeapBuiltin(ctx, pn.sym)) reach.within(.views_only) else reach;
                 for (pn.args, 0..) |arg, i| {
@@ -22840,6 +22851,43 @@ test "TypeStore: many distinct types stay distinct" {
     }
 }
 
+test "AssocFind: a type that an error leaves without an argument holds everything" {
+    // `Texq` is no type, so what `Text` gives `S.Item`, and the `One` that
+    // `Deep[Text]` holds, are not known.
+    var r = try factsOf(
+        \\api Src
+        \\  type Item
+        \\
+        \\  fun make(?@) -> Item from @
+        \\
+        \\obj One[I: Iter]
+        \\  p: I.Item?
+        \\
+        \\obj Deep[S: Src, S.Item: Iter]
+        \\  n: Int
+        \\  it: One[S.Item]
+        \\
+        \\obj Text: Src
+        \\  s: String
+        \\
+        \\  fun make(?@) -> Texq from @
+        \\    ?@s
+        \\
+        \\sub show(d: ?Deep[Text])
+        \\  print(d.n)
+        \\
+    );
+    defer r.deinit();
+    const ctx = &r.ctx;
+    try std.testing.expect(ctx.hasErrors());
+    const text = try ctx.intern(.{ .nominal = ctx.ref(ctx.lookup(module_scope, "Text").?) });
+    const deep = try ctx.intern(.{ .parameterized_nominal = .{ .sym = ctx.ref(ctx.lookup(module_scope, "Deep").?), .args = &.{text} } });
+    const parts = heldAssocParts(ctx, deep);
+    try std.testing.expect(parts.len > 0);
+    for (parts) |p| try std.testing.expect(p.ty == type_unresolved and p.by_value and p.drops and p.reach == Reach.all);
+    try std.testing.expect(moves(ctx, deep) == .yes and !try isPlain(ctx, deep));
+}
+
 test "StandIn.unresolved: each question about what a type holds is answered the safe way" {
     var r = try factsRun(
         \\api Mk
@@ -23268,12 +23316,19 @@ fn isWordChar(c: u8) bool {
 }
 
 fn factsRun(source: []const u8) !FactsRun {
+    var r = try factsOf(source);
+    errdefer r.deinit();
+    for (r.ctx.diagnostics.items) |d| std.debug.print("unexpected diagnostic: {s}\n", .{d.message});
+    try std.testing.expect(!r.ctx.hasErrors());
+    return r;
+}
+
+/// `factsRun` of a program that may have errors.
+fn factsOf(source: []const u8) !FactsRun {
     var r: FactsRun = .{ .p = parser.Parser.init(std.testing.allocator, source), .tree = undefined, .ctx = undefined, .source = source };
     errdefer r.p.deinit();
     r.tree = try r.p.parseProgram();
     r.ctx = try check(std.testing.allocator, source, r.tree, .{});
-    for (r.ctx.diagnostics.items) |d| std.debug.print("unexpected diagnostic: {s}\n", .{d.message});
-    try std.testing.expect(!r.ctx.hasErrors());
     return r;
 }
 

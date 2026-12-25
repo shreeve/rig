@@ -277,8 +277,20 @@ seconds; both run beside the cases. The core gates each
 change; `all`, the full suite, with the matrix and `views-full`, every
 generated ownership test, runs before each major or minor Rig
 release, and optionally before a patch, never on a schedule. `proofs`,
-the differential run of the proven checks, builds each program three
-times, and runs only when named, by hand, after a change to the proofs:
+the differential run of the proven checks, builds each program that has
+one three times, and runs only when named: by hand after a change to the
+proofs, and as a gate of its own in every release
+([gates.md](process/gates.md)). The three builds must do the same. Where
+they differ by design, a comment line in the test says what each does, and
+each build is held to exactly that:
+
+```text
+# proofs: debug panics "MESSAGE"; release prints "TEXT"; plain panics "MESSAGE"
+```
+
+(`plain` is the release build with every check made.) Any other outcome
+fails, and so does a line that leaves out a build, gives all three the
+same, or stands in a program with no proven check:
 
 ```bash
 swarm test/rig.rip              # core, the scripts of test/cli among it
@@ -290,7 +302,7 @@ swarm test/rig.rip std-text     # test/rig/std-text.rig.test alone
 swarm test/rig.rip doc-SPEC     # SPEC.md's examples alone (doc: every doc's)
 swarm test/rig.rip --grep RE    # every area with a case matching RE (--list: only print them; not unit, oracle, matrix, views-full, proofs)
 swarm test/rig.rip tree         # only write the cases out as programs (below)
-swarm test/rig.rip proofs       # by hand (proofs-all: every program)
+swarm test/rig.rip proofs       # by hand, and in a release (proofs-all: every program)
 ```
 
 ## Doc examples

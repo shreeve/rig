@@ -247,7 +247,7 @@ second table give no error. Each fix is by hand.
 | `(!c).compare_swap(a, b)` on a `Cell[T]` in a generic body, called at a `U8` or an optional | `[T: Copy + Eq + Owned]`, and `if c.get() == a` then `(!c).set(b)`. Such a Cell stays on one thread, so nothing comes between the two unless the code between them waits | `` `put[U8]` cannot use `T = U8`: the generic body calls `compare_swap` on a `Cell[T]`, which compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum): change the Cell with `set` or `swap` `` |
 | `(!c).compare_swap(a, b)` on a `Cell[T?]` in a generic body, whatever `T` is, called or not | the same: `if c.get() == a` then `(!c).set(b)` | `` `compare_swap` compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum); this is a `Cell[T?]`: change it with `set` or `swap` `` |
 | `(!c).add(n)` or `(!c).sub(n)` on a `Cell[T]` in a generic body, called at a `U8` or a `Float` | `(!c).set(c.get() + n)`, in code that names the type. **Not for a `Cell[Float]` that tasks share**, where that loses changes: `old = c.get()`, then `while not (!c).compare_swap(old, old + n)` with `old = c.get()` as its body | `` `more[Float]` cannot use `T = Float`: the generic body calls `add` on a `Cell[T]`, which counts, so it is a `Cell[Int]`'s: change the Cell with `set`, `swap`, or `compare_swap` `` |
-| `eat(save(3)&)`, where `sub eat[T](x: T)` lets `x` go out of scope on every path and `save` can fail. Where only some paths do, 0.7.11 accepts it and the error is lost there; 0.7.12 will refuse it, so handle the task on every path now | wait first and pass what it gives, `t = save(3)&` then `eat(>t catch -1)`; or throw it away in the body, `<x`, which drops it at once (`_ = <x` means the same) | `` `eat[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped where its scope ends without being waited for, so its error would be lost: ... `` |
+| `eat(save(3)&)`, where `sub eat[T](x: T)` lets `x` go out of scope on every path and `save` can fail. Where only some paths do, 0.7.11 accepts it and the error is lost there; [0.7.12 refuses it](#a-task-that-can-fail-is-settled-on-every-path-0712) | wait first and pass what it gives, `t = save(3)&` then `eat(>t catch -1)`; or throw it away in the body, `<x`, which drops it at once (`_ = <x` means the same) | `` `eat[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped where its scope ends without being waited for, so its error would be lost: ... `` |
 | the same in the `eq`, `order`, `hash_into`, or `print` of a generic type that names `Eq`, `Ord`, `Hash`, or `Print` on its header: `while !z.pop() as y` with `_ = ?y` as its body, in the `eq` of `obj Kk[T]: Eq`. The error stands where the type is made, `Kk[Task[Int!]](...)`, also where nothing compares two of them: Rig calls these four by itself, with no call written. Every other method is judged where it is called, and `next` where something iterates | `<y` in the method, which drops the task at once | `` `Kk[Task[Int!]].eq` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped where its scope ends without being waited for, so its error would be lost. Rig calls `eq` by itself, so it is checked where the type is made, used or not: throw it away with `<y` where that scope ends, or wait for the task first, and make the type of what it gives `` |
 
 ### What means something else, with no error
@@ -258,6 +258,62 @@ second table give no error. Each fix is by hand.
 | a call through `api A`, which declares `go[M: Mk + Mj]`, of a type whose own `go` writes `[M: Mj + Mk]`, where `Mk` and `Mj` both have a method `tell` and `go` calls `Mk.tell(m)` | ran `Mj`'s `tell` ([advisory](advisories/2026-12-24-two-apis-and-shared-cells.md)) | runs `Mk`'s, as written | nothing: what it did was wrong. Where the program came to rely on it, name the other, `Mj.tell(m)` |
 | a call through `Go`, whose `go[M: Mk]` asks `$plain(M.Item)` and then `$plain(M.Key)`, of a type whose own `go` asks them in the other order, or writes the bounds on `M.Item` and `M.Key` in another order | the type's `go` got each answer for the other's, and could free a value twice | each question gets its own answer | nothing: what it did was wrong |
 | `a * (0.1 if c else 2.5)` in a generic body, with `a` an `F32` of 3 | `0.30000000000000004`, worked out as a `Float` | `0.3`, as an `F32`; [the section below](#a-literal-that-branches-takes-the-type-beside-it-in-generic-code-0711) has the other forms | call the function with a `Float` |
+
+## From 0.7.11 to 0.7.12
+
+Run `rig check`: every form in the first two tables is an error there. The third table has
+the one change that gives no error. Each fix is by hand.
+
+### A task that can fail
+
+All of these are about one thing: a task that can fail, a `Task[T!]` or a `Tasks[T!]`, that is dropped without a wait.
+0.7.11 accepted them, and the error was lost with no message.
+[A task that can fail is settled on every path](#a-task-that-can-fail-is-settled-on-every-path-0712)
+has a program for each.
+
+| 0.7.11 | 0.7.12 | The error says |
+|---|---|---|
+| `y = f(1)&`, then `print(>y catch -1)` in one branch of an `if`, one arm of a `match`, a loop's body before its `break`, or the right side of `and`, `or`, `??`, or `catch` | settle it on the other paths too: `else` with `<y` | ``the task `y` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost there: wait for it there too, `>y!`, or throw it away there, `<y` ``, with a note at the wait |
+| a `task.select` whose `.late` arm leaves the task alone | a block for the arm: `<y`, then what it did | the same |
+| `y = f(0)&` over a `y` that still holds a task | `print(>y catch -1)` or `<y` on the line before | ``the task `y` can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first, `>y!`, or throw it away, `<y` `` |
+| the same through a write view, `y: !Task[Int!]` | wait for it where it is held, and write the new one there | ``the task `y` views can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first where it is held, since a view cannot`` |
+| `return if n > 5` with `y` still held | `if n > 5`, then `<y` and `return` | ``the task `y` can fail, and this `return` drops it without waiting for it, so its error would be lost: before the `return`, wait for it, `>y!`, or throw it away, `<y` `` |
+| `break` or `continue` out of the round that made the task | the same, before the `break` or the `continue` | the same, with `` `break` `` or `` `continue` `` |
+| `k = n?` with `y` still held | ask first, `k = n?`, and start the task after it | the same, with `` `?` `` |
+| `if <o as y and n > 5` | `if <o as y`, and `if n > 5` inside, with an `else` that has `<y` | ``the task `y` can fail, and it is dropped where this condition fails, without being waited for, so its error would be lost: ask it inside, where `y` can be waited for, `>y!`, or thrown away, `<y` `` |
+| `adds(f(1)&, n?)` | `k = n?`, then `adds(f(1)&, k)` | ``the task `f(1)&` can fail, and it is made before `n?` leaves, which drops it without waiting for it, so its error would be lost: bind `n?` to a name first`` |
+| `_ = f(1)&`, `look(?make())`, `_, n = two()` | a name, `t = f(1)&`, then `>t!` or `<t`. `<make()` throws one away without a name | ``the task `f(1)&` can fail, and it is dropped by `_ =` without being waited for, so its error would be lost: name it, `t = ...`, and wait for it, `>t!`, or throw it away, `<t` `` |
+| `for _ in <l`, `if <o as _`, `match <h` with `.one(:n)`, where that leaves out the field with the task | a name in the place of `_`, and the field named, `.one(:n, :t)` | ``the task `_` takes can fail, and it is dropped at once without being waited for, so its error would be lost: name it, `t`, and wait for it, `>t!`, or throw it away, `<t` `` |
+| `eat(f(1)&, 0)`, where `sub eat[T](x: T, n: Int)` lets `x` go on one of its paths | `<x` on that path, in the body; or wait before the call, and pass what it gives | `` `eat[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped on some paths where its scope ends without being waited for, so its error would be lost there: throw it away there, `<x`, or wait for it before the call, and pass what it gives `` |
+
+**What still drops such a task with no message:** an error passed on, `e!`, as the SPEC says; and one held in a
+List, a Map, an optional, a field, or an enum.
+
+### What else 0.7.12 rejects
+
+| 0.7.11 | 0.7.12 | The error says |
+|---|---|---|
+| a task that is given a write view inside something, `opt(some(!a))&` with a `(!X)?`, and is not bound to a name at once and waited for by it: it is returned, put in a field, a list, an optional, or a `l: !Task[Int]`, taken from `x if c else y`, moved, or given to a call. Some of these did harm, others were safe and are refused too ([advisory](advisories/2026-12-24-task-that-writes.md)) | `t = opt(some(!a))&` where the value lives, then `>t`; or give the task the value itself, and take that back, and it may be held in anything; or, where it only reads, a `?a`. [Below](#a-task-that-writes-stays-where-it-is-bound-0712) | ``this task holds a write view while it runs, so it stays where it is bound: `t = opt(some(!a))&`, then `>t` `` |
+| `l = rd(ident(!p))&`, with an `l: !Task[Int]` and `fun ident(a: !X) -> !X from a`, where the task only reads: safe, but refused | a read view, `l = rd(?p)&` | ``this task holds a write view while it runs, so it stays where it is bound: `t = rd(ident(!p))&`, then `>t` `` |
+| the same where a generic function gives the task a value of an associated type, `M.Item`, and that type is a `!X` | the same | `` `start[Z]` breaks a rule in the generic body, where `M.Item = !X` is a write view, or holds one: this gives away a task that holds a write view of `p` while it runs, and such a task is only waited for, canceled, or thrown away where it is bound: `>t` `` |
+| `!c.grow(some(!p))` on an actor, with a `(!X)?`, as a task or not. Waited for in place it was safe, and is refused too | a method that takes the value and gives it back, `fun grown(!@, x: X) -> X`, and `a = !c.grown(<a)`; where it only reads, a `?X` | ``a method an actor runs takes no write view: `some(!p)` is a `(!X)?`, which holds one`` |
+| a generic body, or an API's default body, that views `m` or `@` while it holds an item that came from it, used where that item is a `!X`. Where it is done looking before it uses the item, it was safe, and is refused too ([advisory](advisories/2026-12-24-item-that-is-a-write-view.md)) | use the item up first, look before you make it, or copy what you need before. [Below](#an-associated-type-that-is-a-write-view-0712) | `` `go[Z]` breaks a rule in the generic body, where `M.Item = !X` is a write view, or holds one: cannot use `m` while a write view of it is still in use`` |
+| `errdefer v = "failed"`, where what `v` viewed is gone on a way out that succeeds ([advisory](advisories/2026-12-24-which-ways-out-fail.md)) | let `v` own its text, or let the `errdefer` set a flag. [Below](#an-errdefer-counts-only-where-the-function-fails-0712) | ``cannot reassign `a` while a read view of it is still in use``, ``cannot drop `a` while a read view of it is still in use``, or ``use of `a` after move`` |
+| `return 1 if ok else gone(<a)` beside such an `errdefer`, safe but refused: the move counts on both ways out | `if ok` with `return 1`, then `return gone(<a)` | ``cannot move `a` while a read view of it is still in use`` |
+| `Bad.no` as the last value of a function that gives `(Bad?)!` | `return Bad.no` to fail, as it did; `x: Bad? = Bad.no`, then `x`, to give the error as the result. [Below](#a-last-value-that-is-an-error-in-a-function-that-gives-an-optional-error-0712) | ``an error value meets `Bad?!` only as the operand of `return`: write `return Bad.no`; to give it as the result, hold it first, `x: Bad? = Bad.no` `` |
+| `.no` as the last value there, or `return .no` | `return Bad.no` | `` `.no` is an error, which meets `Bad?!` only as the failure, named with its set: write `return Bad.no` `` |
+| `return w ?? Bad.no` there, with a `w: Bad?` | `e = w ?? Bad.no`, then `return e` | ``type mismatch: expected `Bad?!`, got `Bad` `` |
+| `return e` there, with an `e: ?Bad` | `return +e` | ``type mismatch: expected `Bad?!`, got `?Bad` `` |
+| a generic type or function whose type arguments nest more than 24 function types, `fun(fun(...) -> Int) -> Int` | an object that holds the inner function, and its name as the argument | `` `Q[...]` leads to instances of generic types whose type arguments nest more than 24 deep (through `H[T]`)`` |
+
+### What means something else, with no error
+
+| Program | 0.7.11 | 0.7.12 | To keep what it did |
+|---|---|---|---|
+| `return e` in a function that gives an optional error, `(E?)!`, where `e` is an `error`, or of a set in which some member has a payload, or of a union that holds one: also `num() catch \|e\| return e` ([advisory](advisories/2026-12-24-which-ways-out-fail.md), part 5) | the caller got the error as a good result | the function fails with it, and the caller's `catch` runs | hold it first, `x: E? = <e`, then `x` as the last value, or `return x` |
+
+An error can stand in another place than before: what a method
+asks by a bound of its own is told where the method is called, no more where its type is made.
 
 ## `x =! e` is `x = e`
 
@@ -1163,6 +1219,647 @@ sub main()
 
 ```error
 `P` takes `Named`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `P`, and name `Eq` on its header
+```
+
+## A task that can fail is settled on every path (0.7.12)
+
+A task that can fail holds an error until someone waits for it. So the program says, on every path, what becomes of it.
+There are four ways:
+
+- wait for it: `>y!` passes the error on, and `>y catch -1` handles it;
+- hand it on: `<y` to a call, a List, or a field, or `return y`;
+- cancel it: `<y.cancel()` waits for its end, and gives its value or error;
+- throw it away: `<y` as a statement cancels it, waits for its end, and drops what it gives.
+
+A view of the task, `?y`, settles nothing. A task that cannot fail loses nothing, and is not asked about.
+
+Every program below starts with these lines:
+
+```rig fragment
+error E
+  bad
+
+fun f(n: Int) -> Int!
+  return E.bad if n > 0
+  n
+```
+
+**One path does not wait.**
+
+```rig reject
+error E
+  bad
+
+fun f(n: Int) -> Int!
+  return E.bad if n > 0
+  n
+
+sub go(n: Int)
+  y = f(1)&
+  if n > 0
+    print(>y catch -1)
+  print("left", n)
+
+sub main()
+  go(0)
+```
+
+```error
+the task `y` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost there: wait for it there too, `>y!`, or throw it away there, `<y`
+```
+
+Say what happens on the other path:
+
+```rig
+error E
+  bad
+
+fun f(n: Int) -> Int!
+  return E.bad if n > 0
+  n
+
+sub go(n: Int)
+  y = f(1)&
+  if n > 0
+    print(>y catch -1)
+  else
+    <y
+  print("left", n)
+
+sub main()
+  go(0)
+```
+
+```output
+left 0
+```
+
+The compiler does not compare conditions. `if n > 0` and, later, `if n <= 0` are two questions to it: write one `if` with an `else`.
+
+**A `select` with a time limit.** Where the time runs out, the task is still held.
+
+```rig reject
+use std.task
+use std.time
+
+error E
+  bad
+
+fun f(n: Int) -> Int!
+  return E.bad if n > 0
+  n
+
+sub main()!
+  y = f(1)&
+  match task.select(done: ?y.on_end(), late: time.after(10))!
+    .done => print(>y catch -1)
+    .late => print("late")
+```
+
+```error
+the task `y` can fail, and some path drops it where its scope ends without waiting for it
+```
+
+Make the arm a block, with `<y` and then `print("late")`.
+
+**A new task over an old one.**
+
+```rig reject
+error E
+  bad
+
+fun f(n: Int) -> Int!
+  return E.bad if n > 0
+  n
+
+sub main()
+  y = f(1)&
+  y = f(0)&
+  print(>y catch -1)
+```
+
+```error
+the task `y` can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first, `>y!`, or throw it away, `<y`
+```
+
+**The same through a write view.** A view cannot wait, so the wait goes where the task is held.
+
+```rig reject
+error E
+  bad
+
+fun f(n: Int) -> Int!
+  return E.bad if n > 0
+  n
+
+sub again(y: !Task[Int!])
+  y = f(0)&
+
+sub main()
+  t = f(1)&
+  again(!t)
+  print(>t catch -1)
+```
+
+```error
+the task `y` views can fail, and this writes over it without waiting for it
+```
+
+**A way out: `return`, `break`, `continue`, `x?`.** Each leaves the scope that holds the task.
+
+```rig reject
+error E
+  bad
+
+fun f(n: Int) -> Int!
+  return E.bad if n > 0
+  n
+
+sub early(n: Int)
+  a = f(1)&
+  return if n > 5
+  print(>a catch -1)
+
+sub rounds(n: Int)
+  for i in 0..n
+    b = f(i)&
+    break if i == 2
+    print(>b catch -1)
+
+sub skips(n: Int)
+  for i in 0..n
+    c = f(i)&
+    continue if i == 1
+    print(>c catch -1)
+
+fun none_leaves(n: Int?) -> Int?
+  d = f(1)&
+  k = n?
+  k + (>d catch 0)
+
+sub main()
+  early(0)
+  rounds(0)
+  skips(0)
+  print(none_leaves(0) ?? -1)
+```
+
+```error
+the task `a` can fail, and this `return` drops it without waiting for it, so its error would be lost: before the `return`, wait for it, `>a!`, or throw it away, `<a`
+the task `b` can fail, and this `break` drops it without waiting for it
+the task `c` can fail, and this `continue` drops it without waiting for it
+the task `d` can fail, and this `?` drops it without waiting for it
+```
+
+Write `<a` on the line before the `return`, and so for `break` and `continue`:
+
+```rig fragment
+sub early(n: Int)
+  a = f(1)&
+  if n > 5
+    <a
+    return
+  print(>a catch -1)
+
+fun none_leaves(n: Int?) -> Int?
+  k = n?
+  d = f(1)&
+  k + (>d catch 0)
+```
+
+**Two ways out that are easy to miss.** A later part of a condition fails, with the task taken out already. And an argument leaves, with
+the task made for the one before it.
+
+```rig reject
+error E
+  bad
+
+fun f(n: Int) -> Int!
+  return E.bad if n > 0
+  n
+
+sub taken(n: Int)
+  o: Task[Int!]? = f(1)&
+  if <o as y and n > 5
+    print(>y catch -1)
+
+fun adds(t: Task[Int!], n: Int) -> Int
+  n + (>t catch 0)
+
+fun beside(n: Int?) -> Int?
+  adds(f(1)&, n?)
+
+sub main()
+  taken(0)
+  print(beside(0) ?? -1)
+```
+
+```error
+the task `y` can fail, and it is dropped where this condition fails, without being waited for, so its error would be lost: ask it inside, where `y` can be waited for, `>y!`, or thrown away, `<y`
+the task `f(1)&` can fail, and it is made before `n?` leaves, which drops it without waiting for it, so its error would be lost: bind `n?` to a name first
+```
+
+**A task with no name.**
+
+```rig reject
+error E
+  bad
+
+fun f(n: Int) -> Int!
+  return E.bad if n > 0
+  n
+
+fun make() -> Task[Int!]
+  f(1)&
+
+fun two() -> (Task[Int!], Int)
+  return f(1)&, 2
+
+fun look(t: ?Task[Int!]) -> Bool
+  _ = t
+  true
+
+sub main()
+  _ = make()
+  _, n = two()
+  print(n, look(?make()))
+```
+
+```error
+the task `make()` can fail, and it is dropped by `_ =` without being waited for, so its error would be lost: name it, `t = ...`, and wait for it, `>t!`, or throw it away, `<t`
+the task `_` takes can fail, and it is dropped at once without being waited for
+the task `make()` can fail, and it is dropped where its statement ends without being waited for
+```
+
+Only `<` throws a task away: `<make()` for `_ = make()`. `_ = <t` means the same as `<t`.
+
+**A task that a pattern takes and gives no name.** A loop that only looks, `for _ in l`, takes nothing and stays right.
+
+```rig reject
+error E
+  bad
+
+enum Held
+  one(n: Int, t: Task[Int!])
+  two(k: Int)
+
+fun f(n: Int) -> Int!
+  return E.bad if n > 0
+  n
+
+sub main()
+  l = List[Task[Int!]]()
+  !l.push(f(1)&)
+  for _ in <l
+    print("one")
+  o: Task[Int!]? = f(1)&
+  if <o as _
+    print("some")
+  h = Held.one(n: 2, t: f(1)&)
+  match <h
+    .one(:n) => print(n)
+    .two(k) => print(k)
+```
+
+```error
+the task `_` takes can fail, and it is dropped at once without being waited for, so its error would be lost: name it, `t`, and wait for it, `>t!`, or throw it away, `<t`
+a task `.one(:n)` gives no name can fail, and it is dropped at once without being waited for
+```
+
+**In a generic body.** The call is refused, since only there is `T` a task that can fail. With an `Int` the same body is right.
+
+```rig reject
+error E
+  bad
+
+fun f(n: Int) -> Int!
+  return E.bad if n > 0
+  n
+
+sub eat[T](x: T, n: Int)
+  if n > 0
+    <x
+  print("eaten")
+
+sub main()
+  eat(7, 0)
+  eat(f(1)&, 0)
+```
+
+```error
+`eat[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped on some paths where its scope ends without being waited for
+```
+
+An error passed on, `other(a)!`, still drops a task that is held there, as in every release before. 0.7.13 will ask for it too.
+
+## A task that writes stays where it is bound (0.7.12)
+
+A task that may write to a value stays with the name it is bound to, in the function that has the value, so that nobody reads it before the task is done. 0.7.11 held a task to
+that when it was given a `!X`, and missed a `(!X)?`.
+
+```rig reject
+obj X
+  n: Int
+
+fun some(a: !X) -> (!X)? from a
+  a
+
+fun opt(x: (!X)?) -> Int
+  if <x as w
+    w.n += 1
+    return w.n
+  0
+
+fun start(a: !X) -> Task[Int] from a
+  opt(some(!a))&
+
+sub main()
+  a = X(n: 1)
+  t = start(!a)
+  print(>t)
+```
+
+```error
+this task holds a write view while it runs, so it stays where it is bound: `t = opt(some(!a))&`, then `>t`
+```
+
+The same goes for a field, a list, an optional, a move, and a call that takes the task, and for `x if c else y`. Start it where `a` lives and wait for it by its name, or give the task the value and take
+it back. The second may go anywhere:
+
+```rig
+obj X
+  n: Int
+
+fun some(a: !X) -> (!X)? from a
+  a
+
+fun opt(x: (!X)?) -> Int
+  if <x as w
+    w.n += 1
+    return w.n
+  0
+
+fun work(x: X) -> X
+  new x = <x
+  x.n += 1
+  x
+
+fun start(x: X) -> Task[X]
+  work(<x)&
+
+sub main()
+  a = X(n: 1)
+  t = opt(some(!a))&
+  print(>t)
+  u = start(<a)
+  b = >u
+  print(b.n)
+```
+
+```output
+2
+3
+```
+
+## An associated type that is a write view (0.7.12)
+
+Where a type makes an API's `type Item` a `!X`, an item is the only view of what it came from while it lives. 0.7.11 took it for one that only
+reads.
+
+```rig reject
+obj X
+  s: String
+
+api Mk
+  type Item
+
+  fun make(!@) -> Item from @
+  fun name(?@) -> ?String from @
+
+obj Z: Mk
+  x: X
+
+  fun make(!@) -> !X from @
+    !@x
+
+  fun name(?@) -> ?String from @
+    ?@x.s
+
+sub go[M: Mk](m: !M, f: sub(M.Item))
+  x = !m.make()
+  r = ?m.name()
+  f(<x)
+  print(r)
+
+sub grow(x: !X)
+  !x.s.append(" and more")
+
+sub main()
+  z = Z(x: X(s: String("text")))
+  go(!z, grow)
+```
+
+```error
+`go[Z]` breaks a rule in the generic body, where `M.Item = !X` is a write view, or holds one: cannot use `m` while a write view of it is still in use
+```
+
+Use the item up before you view `m`, `after`, or copy what you need before you make it, `before`:
+
+```rig
+obj X
+  s: String
+
+api Mk
+  type Item
+
+  fun make(!@) -> Item from @
+  fun name(?@) -> ?String from @
+
+obj Z: Mk
+  x: X
+
+  fun make(!@) -> !X from @
+    !@x
+
+  fun name(?@) -> ?String from @
+    ?@x.s
+
+sub after[M: Mk](m: !M, f: sub(M.Item))
+  x = !m.make()
+  f(<x)
+  print(m.name())
+
+sub before[M: Mk](m: !M, f: sub(M.Item))
+  r = String(m.name())
+  f(!m.make())
+  print(r)
+
+sub grow(x: !X)
+  !x.s.append(" and more")
+
+sub main()
+  z = Z(x: X(s: String("text")))
+  after(!z, grow)
+  before(!z, grow)
+```
+
+```output
+text and more
+text and more
+```
+
+## An `errdefer` counts only where the function fails (0.7.12)
+
+An `errdefer` runs only when the function fails. 0.7.11 counted what it assigns on some ways out that succeed too.
+
+```rig reject
+error Bad
+  no
+
+fun f(ok: Bool) -> Int!
+  a = String("the text")
+  v: ?String = "nothing yet"
+  defer print(v)
+  defer a = String("another text")
+  v = ?a[..]
+  errdefer v = "failed"
+  return 1 if ok else Bad.no
+
+sub main()
+  print(f(true) catch -1)
+```
+
+```error
+cannot reassign `a` while a read view of it is still in use
+```
+
+Where the function succeeds, `v` still views the text that `a` gives up. Let `v` own its text, `owns`, or let the `errdefer` set a flag, `flag`:
+
+```rig
+error Bad
+  no
+
+fun owns(ok: Bool) -> Int!
+  a = String("the text")
+  v = String("nothing yet")
+  defer print(v)
+  defer a = String("another text")
+  v = String(a)
+  errdefer v = String("failed")
+  return 1 if ok else Bad.no
+
+fun flag(ok: Bool) -> Int!
+  a = String("the text")
+  failed = false
+  defer print("failed" if failed else "done")
+  defer a = String("another text")
+  v = ?a[..]
+  print(v)
+  errdefer failed = true
+  return 1 if ok else Bad.no
+
+sub main()
+  print(owns(true) catch -1)
+  print(owns(false) catch -1)
+  print(flag(true) catch -1)
+  print(flag(false) catch -1)
+```
+
+```output
+the text
+1
+failed
+-1
+the text
+done
+1
+the text
+failed
+-1
+```
+
+## A last value that is an error, in a function that gives an optional error (0.7.12)
+
+A function that gives `(Bad?)!` can give a `Bad` as its result. With `Bad.no` as its last line, 0.7.11 checked it as the result, and the
+program left with a failure. Every other `T!` rejects such a last line, and now this one does too.
+
+```rig reject
+error Bad
+  no
+
+fun f() -> (Bad?)!
+  Bad.no
+
+sub main()
+  r = f() catch |e|
+    print("failed:", e)
+    return
+  print("gave:", r)
+```
+
+```error
+an error value meets `Bad?!` only as the operand of `return`: write `return Bad.no`; to give it as the result, hold it first, `x: Bad? = Bad.no`
+```
+
+A bare `.no`, as the last value or in `return .no`, is refused there too: name its set, `return Bad.no`. So is `return e` with an `e: ?Bad`, a view
+of an error: write `return +e`.
+
+An error deeper in what is returned is refused too, as in every other `T!`: `return w ?? Bad.no` with a `w: Bad?`. It failed either way. Give the
+error a name first:
+
+```rig
+error Bad
+  no
+  why
+
+fun f(w: Bad?) -> (Bad?)!
+  e = w ?? Bad.no
+  return e
+
+sub show(w: Bad?)
+  r = f(<w) catch |e|
+    print("failed:", e)
+    return
+  print("gave:", r)
+
+sub main()
+  show(none)
+  show(Bad.why)
+```
+
+```output
+failed: Bad.no
+failed: Bad.why
+```
+
+To do what 0.7.11's program did, and fail, write `return`. To give the error as the result, hold it first:
+
+```rig
+error Bad
+  no
+
+fun fails() -> (Bad?)!
+  return Bad.no
+
+fun gives() -> (Bad?)!
+  x: Bad? = Bad.no
+  x
+
+sub main()
+  a = fails() catch |e|
+    print("failed:", e)
+    none
+  print(a == none)
+  b = gives() catch |e|
+    print("failed:", e)
+    none
+  print("gave:", b)
+```
+
+```output
+failed: Bad.no
+true
+gave: Bad.no
 ```
 
 ## A method meets every API that declares it (0.7.11)

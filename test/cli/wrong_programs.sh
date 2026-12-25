@@ -105,6 +105,45 @@ python3 "$W" check r --rig refuses --per 40 >/dev/null || fail $? "empty program
 out=$(python3 "$W" join r --rig refuses) || fail $? "empty programs: $out"
 expect_has "$out" "no place to break 52" "empty programs"
 
+# A program with an associated type is broken in every place in turn too: a fault that one place alone meets is found.
+rm -rf r; mkdir r; python3 - <<'E'
+import json
+json.dump({"assoc": {"main.rig": '''api Src
+  type Item  # An Item of its own
+
+  fun make(?@) -> Item from @
+
+obj Text: Src
+  s: String
+
+  fun make(?@) -> ?String from @
+    print("Item")
+    ?@s
+
+  fun other(?@) -> Int
+    x = f(
+      1
+    )
+
+    x
+
+sub main()
+  pass
+'''}, "plain": {"main.rig": "x = Int(1)\n"}}, open("r/seeds.json", "w"))
+E
+compiler needs_make <<<'[ "$(grep -c "fun make" main.rig)" = 2 ] || kill -SEGV $$; '"$refuse"
+python3 "$W" check r --rig needs_make --base refuses --per 0 >/dev/null || fail $? "every place in turn"
+out=$(python3 "$W" join r --rig needs_make --base refuses); expect_rc $? 1 "every place in turn: $out"
+# 8 type names, 4 functions, and the 5 lines of their bodies that are whole statements.
+expect_has "$out" "wrong programs checked: 17" "every place in turn"
+expect_eq "$(grep "^    id: " <<<"$out" | sort)" "    id: assoc #F1
+    id: assoc #F2" "every place in turn: a function taken away"
+expect_has "$(python3 "$W" show r "assoc #F2")" "      s: String
+
+      fun other(?@) -> Int" "a function taken away, whole"
+expect_has "$(python3 "$W" show r "assoc #L3")" "          nosuch
+        )" "a line made an unknown name"
+
 # An id gives the same program, whatever else there is.
 mv all.json seeds/seeds.json
 a=$(python3 "$W" show seeds "a a sum #2") || fail $? "show"

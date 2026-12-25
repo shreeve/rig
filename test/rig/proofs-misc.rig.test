@@ -1783,7 +1783,10 @@ bomb "text slice inside a rune mut", "slice of text at byte 2, inside a rune", r
 bomb "text slice raw bytes proven end", "slice of text at byte 1, inside a rune: the text holds bytes that are not UTF-8 (made in `raw`, read by std I/O, or embedded)"
   # A slice end proven a rune boundary meets a byte that continues a
   # rune only in text `raw` code made: debug says so, and where. The
-  # text stays in `raw`, whose end debug checks too.
+  # text stays in `raw`, whose end debug checks too. The `raw` code broke
+  # its promise that text is UTF-8: a release build does not test the end
+  # the compiler proved (SPEC, "Strings"), and one with every check made does.
+  # proofs: debug panics "slice of text at byte 1, inside a rune: the text holds bytes that are not UTF-8 (made in `raw`, read by std I/O, or embedded)"; release prints "1"; plain panics "slice of text at byte 1, inside a rune"
 
   fun after(s: ?String, p: ?String) -> Int
     if s.starts_with(p)

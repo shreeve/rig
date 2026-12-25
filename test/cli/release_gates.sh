@@ -292,6 +292,14 @@ expect_has "$out" "has other files than the first build" "same-rigs"
 out=$(sr one); expect_rc $? 0 "same-rigs, a refusal keeps the first build's sums: $out"
 rm "$W/two/rig"; out=$(sr two); expect_rc $? 1 "same-rigs, no rig: $out"
 
+# ---- proofs-ran: the gate `proofs` counts the programs compared, never the jobs.
+mkdir -p "$W/co/bin"; cp "$W/one/rig" "$W/one/rig-oracle" "$W/co/bin/"
+pr() { bash "$ROOT/tools/release/run/proofs-ran" "$W/c" "$W/co/bin" 2>&1; }
+out=$(pr); expect_rc $? 0 "proofs-ran, nothing compared: $out"; expect_has "$out" "proofs compared: 0 programs" "proofs-ran, nothing compared"
+mkdir -p "$W/co/.zig-cache/rig-tests/proofs-ran"; touch "$W/co/.zig-cache/rig-tests/proofs-ran/a" "$W/co/.zig-cache/rig-tests/proofs-ran/b"
+out=$(pr); expect_rc $? 0 "proofs-ran, two compared: $out"; expect_has "$out" "proofs compared: 2 programs" "proofs-ran, two compared"
+echo x >"$W/co/bin/rig"; out=$(pr); expect_rc $? 1 "proofs-ran, another rig: $out"
+
 # ---- A limit given to start reaches the gates; with none, the gates are given none.
 echo 'echo "max ${RIG_VIEWS_MAX:-none} ${RIG_PROJ_MAX:-none}" >>"$HOME/max"' >burst/alpha.sh
 for want in "none none" "7 9"; do

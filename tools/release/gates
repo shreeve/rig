@@ -18,7 +18,8 @@ release-check | burst | - | ^release-check [0-9a-f]+ GREEN: | corpus: ([0-9]+) o
 gate-merge | burst | - | ^== .* PASS: head | ^\.types: baselines written ([0-9]+) | 13000 | Trig full gate
 proj | burst | - | ^proj full GREEN$ | ^  corpus +GREEN ([0-9]+) rows | 100000 | The projection gates
 rule-off | burst | - | ^rule-off GREEN$ | ^  corpus: ([0-9]+) rows | 100000 | The projection gates
-wrong | burst | - | ^wrong-programs GREEN$ | ^wrong programs checked: ([0-9]+)$ | 50000 | Wrong programs
+proofs | burst | - | ^burst-core: GREEN$ | ^proofs compared: ([0-9]+) programs$ | 270 | Proven checks
+wrong | burst | - | ^wrong-programs GREEN$ | ^wrong programs checked: ([0-9]+)$ | 68000 | Wrong programs
 pup-suites | pup | - | ^pup-suites GREEN$ | secs for ([0-9]+) jobs | 1000 | Trig full gate
 guards | dude | - | ^guards GREEN$ | ^guards run: ([0-9]+)$ | 4 | Bench guards
 dude-all | dude | guards | ^swarm exit 0$ | secs for ([0-9]+) jobs | 16000 | Core suite, all

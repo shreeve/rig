@@ -56,11 +56,18 @@ change, so that a program migrates once for each:
   0.7.9's notes promised: `compare_swap` on a `Cell[T]` in a generic body, and a
   task that can fail given to a generic function as a plain `T`
   ([release notes](releases/v0.7.11.md)).
-- **0.7.12, the last of the language work** (owner, 2026-12-23), before 0.8.0
-  starts. A bound on one method; and the compiler stops where it has not
-  established an answer. The reference checker's generic abstentions go on
-  beside it. The allocator's settings (item 3) and the
-  dead variables (item 6) need not hold its tag. The debt items were
+- **0.7.12, a task that can fail, and a bound on one method** (owner, 2026-12-24).
+  Three memory-safety holes closed: [a task that writes to what its caller
+  reads](advisories/2026-12-24-task-that-writes.md), [an associated type that is a
+  write view](advisories/2026-12-24-item-that-is-a-write-view.md), and [which ways
+  out of a function fail](advisories/2026-12-24-which-ways-out-fail.md). And four
+  pieces: a method may bound its type's parameters by itself; a task that can fail
+  is settled on every path; the compiler stops where it has no answer; and
+  0.7.10's fault with a method's own bound is mended ([release
+  notes](releases/v0.7.12.md)). The 0.7.11 notes called it the last of the
+  language work. It is not: 0.7.13 follows. The reference checker's generic
+  abstentions go on beside it. The allocator's settings (item 3) and the dead
+  variables (item 6) need not hold its tag. The debt items were
   named on 2026-12-17 (the seventh on 2026-12-19), each fixed or decided
   before 0.9's freeze:
   1. The checker rewrites a program while checking it (chains become
@@ -106,6 +113,13 @@ change, so that a program migrates once for each:
      the owner accepted it as a trade ([slow-rows](internals/slow-rows.md)
      row 10, closed). An arm64 tuning pass for std.json follows the
      releases (the owner, 2026-12-21).
+- **0.7.13, the error at `!`** (owner, 2026-12-24), before 0.8.0 starts, and the
+  last of the language work. An error passed on, `e!`, drops a task that is still
+  held, and the task's own error is lost. `errdefer <u` says once, beside the
+  task, that it is thrown away where the function fails. `!` then asks for it, as
+  `return` does. The declaration adds no work at run time, and changes no order of
+  cleanup. A task whose result is a write view gets a rule of its own: the SPEC
+  forbids `Task[!T]`, and the compiler takes one where the type is worked out.
 - **0.8, std only.** Purely additive language items wait until
   after 1.0. std's remaining names and shapes, driven by programs
   that AI models and the ports write; Unicode 18, and zero-width
@@ -164,6 +178,69 @@ rows ([slow-rows](internals/slow-rows.md)), the HashMap layout, an LLVM
 backend, arenas, small stacks, packages, allocators, and kernels. After
 that, the owner's em and emdb are ported to Rig. Work on Rip waits until Rig and
 Trig are done (owner, 2026-11-07).
+
+## Moved to later, and tracked
+
+What a release's notes said would come, and did not. An entry leaves this list only
+when it is done, or when the owner drops it. Until then the known limits of each
+release name it. A `pending` program is held by the doc suite: it fails there on
+the day it works.
+
+- **A value of `T` read through a view, beside a call that changes it** (0.7.10's notes,
+  for 0.7.11; then for 0.7.12). It is refused, though safe. Copy the value first,
+  `v = +z`. Goes to: before 0.9's freeze.
+
+```rig pending
+fun two[T: Copy + Owned](a: T, b: T) -> T
+  _ = b
+  a
+
+fun set[T: Copy + Owned](z: !T, y: T) -> T
+  z = y
+  y
+
+fun go[T: Copy + Owned](a: T, y: T) -> T
+  new z = a
+  v = ?z
+  two[T](v, set(!z, y))
+
+sub main()
+  print(go(1, 5))
+```
+
+```output
+1
+```
+
+- **Why `rig check` became slower in 0.7.10** (0.7.10's notes, for 0.7.11; then for 0.7.12).
+  Checking Trig takes 0.39% more instructions than with 0.7.9, and about 0.5% more time;
+  the limit is 0.15% ([slow rows](internals/slow-rows.md), rows 11 to 13). Goes to:
+  before 0.9's freeze.
+- **The signatures of `Map.add_made` and `HashMap.add_made`** (0.7.10's notes, for
+  0.7.11; then for 0.7.12). They do not say that the Map may keep a view that `make`
+  gives it. No program shows it: one reaches them only through `ensure_with`, and there the compiler
+  refuses every `V` that can hold a view. Goes to: 0.8, with std's other signatures.
+- **Text viewed after `??` or `catch`, given to a generic call** (the branch
+  `trial-rewrites`; HANDOFF named it for 0.7.12). It is refused, though the same `??` is
+  right where no `T` is worked out. Goes to: the first release after every program that the
+  branch newly refuses is explained (owner, 2026-12-24). It also lacks the test areas, a
+  count of its cost, and a review.
+
+```rig pending
+fun id[T](v: T) -> T
+  v
+
+fun name() -> String?
+  none
+
+sub main()
+  d = String("dee")
+  print(id(name() ?? ?d))
+```
+
+```output
+dee
+```
 
 ## Language
 

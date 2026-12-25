@@ -30,10 +30,16 @@ A person reads both lists. Each kind has one whole program, and every id.
 
 A program's id is its seed's name and a number, and the number alone decides
 how it is broken, so an id gives the same program while its seed's text is
-the same. A check that does not end in --seconds (60) is run once more by
+the same.
+
+A seed with an associated type (`type Item` in an API, `S.Item`) is broken in
+every place in turn as well, since a few slips at random seldom meet what a
+bound stands on: each type name misspelled (`#T1`, `#T2`, ...), each function
+taken away (`#F1`), and each line of a body made an unknown name (`#L1`). 
+A check that does not end in --seconds (60) is run once more by
 `join`, with no other part running, before it counts.
 
-options: --per N       programs made of each seed (3)
+options: --per N       programs made of each seed at random (3)
          --one-in N    only the programs whose id's checksum N divides
          --seconds S   how long a check may take (60)
 """
@@ -329,8 +335,43 @@ def broken_once(files, r):
     return new if r.choice(WAYS)(new, name, r) and new != files else None
 
 
+ASSOCIATED = re.compile(r"^ +type [A-Z]\w*\s*$|\b[A-Z]\w*\.[A-Z]", re.M)
+# A line of a body that is a whole statement: no header, field, or line that the next one goes on from.
+STATEMENT = re.compile(r"  +(?!(?:pub |inline |once )*(?:fun|sub|type|obj|enum|error|api|if|elif|else|for|while|match|loop|raw|defer|errdefer)\b|\w+: |[)\]}])\S.*(?<![(\[{|,])(?<!=>)")
+
+
+def code(text):
+    """`text` with its comments and strings blank, each place where it was."""
+    return re.sub(r'"(?:\\.|[^"\\\n])*"|#[^\n]*', lambda m: " " * len(m[0]), text)
+
+
+def in_turn(files):
+    """Every single fault of a program with an associated type: {mark: (file, from, to, what stands there instead)}."""
+    texts = {n: code(files[n]) for n in sorted(files) if n.endswith(".rig")}
+    if not any(ASSOCIATED.search(t) for t in texts.values()):
+        return {}
+    found = collections.defaultdict(list)
+    for name, text in texts.items():
+        found["T"] += [(name, m.end(), m.end(), "q") for m in re.finditer(r"\b[A-Z]\w*", text)]
+        found["F"] += [
+            (name, m.start(), m.end(), "")
+            for m in re.finditer(r"^( *)(?:pub |inline |once )*(?:fun|sub) .*\n(?:(?:\1 +\S.*| *)(?:\n|\Z))*", text, re.M)
+        ]
+        at = 0
+        for line in text.split("\n"):
+            bare = line.rstrip()
+            if STATEMENT.fullmatch(bare):
+                found["L"].append((name, at + len(bare) - len(bare.lstrip()), at + len(line), "nosuch"))
+            at += len(line) + 1
+    return {"%s%d" % (kind, k): place for kind, places in found.items() for k, place in enumerate(places, 1)}
+
+
 def broken(name, files):
-    """The wrong program with id `name`; a quarter of them have two faults."""
+    """The wrong program with id `name`; a quarter of those with a number have two faults."""
+    mark = name.rpartition(" #")[2]
+    if not mark.isdigit():
+        file, start, end, new = in_turn(files)[mark]
+        return dict(files, **{file: files[file][:start] + new + files[file][end:]})
     r = random.Random(name)
     for _ in range(20):
         new = broken_once(files, r)
@@ -421,7 +462,7 @@ def option(args, name, default, of=str):
 def check(out, new, base, per, one_in):
     index, count = int(os.environ.get("RIPSAW_INDEX", 1)), int(os.environ.get("RIPSAW_COUNT", 1))
     found = json.load(open(out + "/seeds.json"))
-    ids = [(s, "%s #%d" % (s, k)) for s in sorted(found) for k in range(1, per + 1)]
+    ids = [(s, "%s #%s" % (s, k)) for s in sorted(found) for k in [*range(1, per + 1), *in_turn(found[s])]]
     ids = [(s, i) for s, i in ids if zlib.crc32(i.encode()) % one_in == 0 and not DEEP.search(i)]
     did, findings, folder = collections.Counter(), [], "%s/part-%d" % (out, index)
     for s, i in ids[index - 1 :: count]:
