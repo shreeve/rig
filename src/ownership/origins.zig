@@ -137,9 +137,8 @@ pub fn givesWriter(self: *const Checker, ty: ?TypeId) Error!bool {
 pub fn waitsForTasks(self: *const Checker, node: Sexp) bool {
     const callee = ir.Call.callee(node);
     if (!callee.isKind(.member)) return false;
-    if (self.sema.taskJoinOf(node) != null) return true;
-    if (!ir.Member.object(callee).isKind(.move)) return false;
     const name = types.text(self, ir.Member.name(callee));
+    if (!ir.Member.object(callee).isKind(.move)) return std.mem.eql(u8, name, "all") and self.sema.taskJoinOf(node) != null;
     return std.mem.eql(u8, name, "wait") or std.mem.eql(u8, name, "cancel");
 }
 
