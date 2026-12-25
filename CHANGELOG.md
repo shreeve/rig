@@ -16,9 +16,11 @@ takes a 0.5 program to 0.6.0 with `tools/migrate-0.6.py`, and
 `--once-steps=off` skips its once-only rewrites, and `--rig BIN` names
 the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
-[docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
+[docs/ROADMAP.md](docs/ROADMAP.md) keeps what was planned and not built.
 
-## Unreleased (0.8.0)
+## Unreleased
+
+The version stays 0.7.14. Rig is in maintenance ([ROADMAP](docs/ROADMAP.md)), and no release is planned for what follows: it changes the reference checker and tests, and nothing in `rig`.
 
 ### Tests and checks
 
