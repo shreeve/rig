@@ -5259,6 +5259,8 @@ const Lowerer = struct {
         // type parameter declares (`Map[Int, ?T]`'s `put` value, a `?T`;
         // `paramViews`).
         var param_views: []const ?TypeId = &.{};
+        // The type a method or a function of a type is called on.
+        var recv_type: ?TypeId = null;
         var all_read = false;
         // `print`, `warn`, and `String`, whose arguments are views (Core
         // §6): a view handed over stays in use until the call returns.
@@ -5383,6 +5385,7 @@ const Lowerer = struct {
             } else obj.isKind(.member) and self.ctx.typeOf(obj) == null;
             if (static) {
                 // A variant's constructor, or a function of the type.
+                recv_type = inst;
                 const ft: ?sema.Type = if (self.ctx.typeOf(callee)) |t| self.ctx.types.get(t) else null;
                 if (ft != null and ft.? == .function) {
                     // A built-in's method called through its type, self
@@ -5420,6 +5423,7 @@ const Lowerer = struct {
                 const recv_mode, const fn_params = try self.method(e, callee);
                 const recv_obj = if (obj.isKind(.read) or obj.isKind(.write) or obj.isKind(.move)) ir.get(obj, .operand) else obj;
                 const recv_ty = try self.typeOf(recv_obj);
+                recv_type = recv_ty;
                 // What a channel is sent, it holds until a task takes it:
                 // a channel is a shared home (SPEC "Channels").
                 cell_store = self.sharedHome(recv_ty) and if (fn_params) |fp| fp.builtin or fp.arm else true;
@@ -5674,7 +5678,9 @@ const Lowerer = struct {
             // A view given to a parameter that is one at this instance
             // (`!m.put(1, ?x)` of a `Map[Int, ?Int]`) goes as the view, with
             // its loans (Core s7), and is no read of what it sees.
-            const takes_view = if (param_view) |pv| self.isViewUnder(pv) else false;
+            // So does a write view given to one that an associated type
+            // declares (`x: M.Item`), where that is a write view here.
+            const takes_view = (if (param_view) |pv| self.isViewUnder(pv) else false) or (if (param_at) |fi| try self.itemIsWriteView(e, recv_type, sig.?.ctx, sig.?.f.params[fi]) else false);
             if (bare_view == null and !takes_view and ((arg_how == .take and (!is_ctor or cell_store)) or all_read)) v = try self.readThrough(v, self.posOf(val));
             // Core §6: "Whatever else an earlier argument or operand hands
             // over (a view, which `print` and `String` arguments are; ...)
@@ -6841,6 +6847,43 @@ const Lowerer = struct {
             if (self.wantsWriteView(t)) try out.append(self.a, item);
             try self.addWriteItems(item, home.ref(x), t, out);
         }
+    }
+
+    /// Whether a parameter of what `e` calls, declared `pt` in `ctx`, is an
+    /// associated type (`x: M.Item`, `x: M.Item?`) that is a write view at
+    /// this call: of a type parameter the call gives, or of one of `recv`,
+    /// the type it is called on.
+    fn itemIsWriteView(self: *Lowerer, e: Sexp, recv: ?TypeId, ctx: *const sema.SemContext, pt: TypeId) Error!bool {
+        const at = switch (ctx.types.get(pt)) {
+            .type_var => |v| v,
+            .optional => |inner| return self.itemIsWriteView(e, recv, ctx, inner),
+            .fallible => |f| return self.itemIsWriteView(e, recv, ctx, f.ok),
+            else => return false,
+        };
+        if (sema.symbolAt(self.ctx, at).assoc_of == null) return false;
+        if (self.ctx.genericCallOf(e)) |gc| for (gc.params, 0..) |p, i| {
+            if (i < gc.type_args.len and gc.type_args[i] != sema.type_invalid and try self.writeItemAt(p, gc.type_args[i], at)) return true;
+        };
+        const on = sema.unwrapViews(self.ctx, recv orelse return false);
+        switch (self.ctx.types.get(on)) {
+            .parameterized_nominal => |pn| for (sema.paramRefs(self.ctx, pn.sym), 0..) |p, i| {
+                if (i < pn.args.len and try self.writeItemAt(p, pn.args[i], at)) return true;
+            },
+            else => {},
+        }
+        return false;
+    }
+
+    /// Whether `at` is an associated type `from` leads to, a write view
+    /// where `from` is `base`.
+    fn writeItemAt(self: *Lowerer, from: sema.SymbolRef, base: TypeId, at: sema.SymbolRef) Error!bool {
+        const home = sema.homeOf(self.ctx, from);
+        for (home.symbols.items[from.sym].assoc) |x| {
+            const t = try self.itemAt(home, x, base) orelse continue;
+            if (home.ref(x) == at) return self.wantsWriteView(t);
+            if (try self.writeItemAt(home.ref(x), t, at)) return true;
+        }
+        return false;
     }
 
     /// The marker facts a call's bounds name of the associated types of
