@@ -10,12 +10,12 @@
 An associated type that is a plain value, or a view that only reads, `?X`, is right. So is a function that names the type itself, `m: !Z`:
 there the compiler sees the `!X` and refuses.
 
-**Published:** 2026-12-24. **Affects:** every release from 0.3.0 through 0.7.11.
+**Published:** 2026-12-25. **Affects:** every release from 0.3.0 through 0.7.11.
 0.1.0 through 0.2.9 had no associated types.
 **Fixed in:** 0.7.12. **Severity:** memory safety. The compiler accepts a program, with no `raw`, that reads memory that was
 freed. No task is needed.
 
-0.7.12 also fixes [a hole in tasks that write through a view](2026-12-24-task-that-writes.md) and [one in what an `errdefer` counts for](2026-12-24-which-ways-out-fail.md).
+0.7.12 also fixes [a hole in tasks that write through a view](2026-12-25-task-that-writes.md) and [one in what an `errdefer` counts for](2026-12-25-which-ways-out-fail.md).
 
 ## What is wrong
 

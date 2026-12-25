@@ -22,7 +22,7 @@ without the `errdefer`, it sees what the way that succeeds does. Of the 15 forms
 a union of them, or `error`. For part 4, look at a last line that is an error, and write `return` before it: 0.7.11 then refused all three
 forms we tried. For part 5, look at each `return` of an error; `rig check` does not help there.
 
-**Published:** 2026-12-24. **Affects:** every release, 0.1.0 through 0.7.11:
+**Published:** 2026-12-25. **Affects:** every release, 0.1.0 through 0.7.11:
 
 | Part | Releases |
 |---|---|
@@ -35,7 +35,7 @@ forms we tried. For part 5, look at each `return` of an error; `rig check` does 
 **Fixed in:** 0.7.12. **Severity:** memory safety. The compiler accepts a program, with no `raw`, that reads memory that was
 freed, or writes to it. No task is needed. Part 5 alone: a wrong result.
 
-0.7.12 also fixes [a hole in tasks that write](2026-12-24-task-that-writes.md) and [one in generic functions](2026-12-24-item-that-is-a-write-view.md).
+0.7.12 also fixes [a hole in tasks that write](2026-12-25-task-that-writes.md) and [one in generic functions](2026-12-25-item-that-is-a-write-view.md).
 
 ## What is wrong
 

@@ -39,11 +39,11 @@ previous agents' private notes: what was decided is in this repository.
   release commits, `v0.7.4` is 9624b1b38, `v0.7.3` is 7a571aa52.
 - **0.7.12 holds** ([CHANGELOG](CHANGELOG.md)): three memory-safety holes closed: a task that
   writes through a `(!X)?` or an associated type
-  ([advisory](docs/advisories/2026-12-24-task-that-writes.md)), an associated type
+  ([advisory](docs/advisories/2026-12-25-task-that-writes.md)), an associated type
   that is a write view in a generic body
-  ([advisory](docs/advisories/2026-12-24-item-that-is-a-write-view.md)), and
+  ([advisory](docs/advisories/2026-12-25-item-that-is-a-write-view.md)), and
   an `errdefer` counted on ways out that succeed
-  ([advisory](docs/advisories/2026-12-24-which-ways-out-fail.md), which also has a
+  ([advisory](docs/advisories/2026-12-25-which-ways-out-fail.md), which also has a
   failure reported as success); a method may bound its type's parameters; a task
   that can fail, held by a name, is settled on every path, though an error passed on with `!`
   still drops it (until 0.7.13), and so does a value that holds the task (a List, a Map, an
