@@ -505,6 +505,7 @@ pub fn walkList(self: *Checker, ex: lowered.Expr, kind: Tag) Error!Value {
         .@"continue" => try exits.walkJump(self, ex, .cont),
         .panic => try walkPanic(self, ex),
         .@"defer", .@"errdefer" => try exits.walkDefer(self, ex),
+        .gives_up => try exits.walkGivesUp(self, sexp),
         else => return switch (kind) {
             .block => walkBlock(self, ex),
             .move => blk: {
@@ -1304,6 +1305,7 @@ pub fn moveVar(self: *Checker, id: VarId, pos: u32, verb: MoveVerb) Error!Value 
     if (v.payload_view and !payloadHoldsView(self, v)) return movePayload(self, id, pos, vt);
 
     if (try rules.conflicts(self, id, whole_path, .{ .consume = vt }, pos)) return .{};
+    if (verb != .capture and !try origins.keepsWriter(self, v, pos)) return .{};
     // Emit arms a drop flag only for a binding a use may move
     // (`SemContext.moved`), so no other may move.
     const ctx = self.sema;
@@ -2537,7 +2539,18 @@ pub fn walkCall(self: *Checker, call: lowered.Expr) Error!Value {
     const vars_mark: VarId = @intCast(self.vars.items.len);
     const once_mark = self.once_uses.items.len;
     const used = try rules.onceUses(self, node);
+    const saved_waits = self.waits;
+    const waits = origins.waitsForTasks(self, node);
+    if (waits) self.waits = node;
+    const temps_start = self.temps.items.len;
     const v = try walkCallBody(self, call);
+    self.waits = saved_waits;
+    // The tasks it was given have ended, however it returns: what the
+    // statement still holds of them is what its value holds, which a
+    // `catch` ends where the wait failed (`endCarried`).
+    if (waits) for (self.temps.items[@min(temps_start, self.temps.items.len)..]) |*l| {
+        l.running = false;
+    };
     self.once_uses.shrinkRetainingCapacity(once_mark);
     // A `once` parameter called, or passed to another, is used up.
     for (used) |u| if (self.flowLive(u.id)) try self.markInvalid(u.id, .moved, u.pos);
@@ -3114,7 +3127,12 @@ pub fn callResults(self: *Checker, node: Sexp, temps_start: usize, stored: Value
     for (parts, 0..) |a, i| for (a.loans) |l| {
         if (l.kind != .write) continue;
         for (parts, 0..) |b, k| if (k != i) for (b.loans) |m| if (m.root == l.root and self.paths.overlap(m.path, l.path)) {
-            try notes.err(self, notes.startOf(self, node), "the results of this call would view `{s}` twice while one of them writes it: a write view is the only view of what it views while it lives", .{self.vars.items[l.root].name});
+            if (ctx.taskJoinOf(node) != null) {
+                // Each value keeps what every task of the call was given.
+                const args = ir.Call.args(node);
+                const other = notes.spanText(self, args[k]);
+                try notes.err(self, notes.startOf(self, args[k]), "`{s}` gives a view, `{s}`, beside the write view `{s}` gives, and what `task.all` gives keeps every view its tasks were given, so both would view `{s}`: wait for `{s}` on its own, `>t`", .{ other, try sema.formatTypeIn(ctx, self.arena(), tys[k]), notes.spanText(self, args[i]), self.vars.items[l.root].name, other });
+            } else try notes.err(self, notes.startOf(self, node), "the results of this call would view `{s}` twice while one of them writes it: a write view is the only view of what it views while it lives", .{self.vars.items[l.root].name});
             self.results_of = .{ .node = node, .parts = parts };
             return whole;
         };
@@ -3750,7 +3768,13 @@ pub fn applyCapture(self: *Checker, cap: Sexp, value: lowered.Expr) Error!Value 
         try notes.err(self, pos, "cannot capture closure `{s}`; closures cannot be copied. Capture a read view of it with `|?{s}|`", .{ name, name });
         return .{};
     }
-    if (mode == .cap_move) return moveVar(self, id, pos, .capture);
+    if (mode == .cap_move) {
+        if (!self.sema.isOnceCapture(cap_sym) and try origins.givesWriter(self, v.ty)) {
+            try notes.err(self, pos, "`{s}` is a task that gives a write view, and only a closure called once, as `time.within` calls its own, may take it: wait for it first, `w = >{s}`, and capture `!w`", .{ name, name });
+            return .{};
+        }
+        return moveVar(self, id, pos, .capture);
+    }
     // `|?x|` / `|!x|` view `x` for as long as the closure lives.
     if (mode == .cap_read or mode == .cap_write) return (try viewVar(self, id, whole_path, if (mode == .cap_read) .read else .write, pos)) orelse .{};
     if (!try rules.checkCapturable(self, id, pos)) return .{};
@@ -3810,12 +3834,12 @@ pub fn walkPropagate(self: *Checker, ex: lowered.Expr) Error!Value {
     // value owns or holds a write view (`checkNoImplicitCopy`).
     const copies = node.isKind(.propagate_none) and types.owningKind(self, ty) == null and !types.carriesWriteView(self, ty);
     const v = try walkTailPartE(self, lowered.operand(self, ex, 0), if (copies) null else passedOn(t, .propagated));
-    if (self.reachable) {
+    if (self.reachable and !self.unrun) {
         const at = self.point;
         defer self.point = at;
         live.atFailure(self, ex);
         // What `e?` passes on is no error, so one it drops is lost unseen.
-        if (node.isKind(.propagate_none) and !self.unrun) try exits.checkGivenUp(self, node, "?");
+        if (node.isKind(.propagate_none)) try exits.checkGivenUp(self, node, "?") else try exits.checkPassedOn(self, node);
         _ = try exits.exitTo(self, .{ .exit = .{ .propagate = self.sema.exitFails(node) } });
     }
     return v;

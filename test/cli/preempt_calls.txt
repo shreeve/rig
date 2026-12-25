@@ -60,6 +60,8 @@ compiler_rt.*memset*        fills bytes, in compiler-rt: as memset
 compiler_rt.*memmove*       copies bytes, in compiler-rt: as memcpy
 compiler_rt.strlen          a C string's length, in compiler-rt: as strlen
 Thread.getCpuCount          the runtime's start, once: how many workers to run
+Thread.LinuxThreadImpl.getCpuCount  as Thread.getCpuCount, whose body it is: a call has either name, as LLVM inlines the one into the other
+Thread.PosixThreadImpl.getCpuCount  the same on macOS
 rig.runtime.cpus            the runtime's start, once: task.cpus() reads the system's CPU files before the workers are placed
 fmt.parseInt                the runtime's start, once: RIG_WORKERS and the CPU files' numbers
 rig.ordered.*.probePastHome a Map's probe past its home group: a few groups at most, bounded by the table's load, and kept beside the table's code, where bench/hash's speed holds

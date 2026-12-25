@@ -39,6 +39,7 @@ test "wait failure", seeds: 20, '''
   fun both(a: Int, b: Int) -> Int!
     t = half(a)&
     u = half(b)&
+    errdefer <u
     >t! + >u!
 
   print(both(2, 6) catch -1, both(4, 3) catch -1)

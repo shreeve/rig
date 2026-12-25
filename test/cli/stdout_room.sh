@@ -77,7 +77,9 @@ sub main()!
   lines = Int.parse(os.args()[1])!
   a = talk(1, lines)&
   b = talk(2, lines)&
+  errdefer <b
   c = talk(3, lines)&
+  errdefer <c
   total = >a! + >b! + >c!
   print("done", total)
 EOF2

@@ -95,6 +95,21 @@ pub fn checkStmt(self: *Checker, stmt: Sexp) Error!void {
         .@"continue" => _ = try FlowCheck.resolveJump(self, stmt),
         .panic => _ = try NeverCheck.checkPanic(self, stmt),
         .pass, .rarely => {},
+        .gives_up => {
+            // Where it stands is the resolver's (`placeGivesUp`), and with no
+            // name recorded the error is told.
+            const name = ir.GivesUp.name(stmt);
+            const id = self.ctx.givenUp(stmt) orelse return;
+            try checkErrdeferCanRun(self, stmt);
+            const ty = self.ctx.symbols.items[id].ty;
+            if (self.isPoison(ty)) return;
+            var seen = ty;
+            while (self.ctx.types.get(seen) == .optional) seen = self.ctx.types.get(seen).optional;
+            if (sema.isReadOrWriteView(self.ctx, seen) or self.ctx.types.get(seen) == .slice or seen == self.t().string_view_id) return self.errAt(stmt, "`errdefer <{s}` gives up nothing: `{s}` is a view, which owns nothing", .{ self.text(name), self.text(name) });
+            if (sema.holdsNoLoanButText(self.ctx, ty) and !sema.mayHoldView(self.ctx, ty)) {
+                try self.errAt(stmt, "`errdefer <{s}` gives up nothing: `{s}` is plain data", .{ self.text(name), self.text(name) });
+            }
+        },
         .@"defer", .@"errdefer" => {
             if (head == .@"errdefer") try checkErrdeferCanRun(self, stmt);
             const saved = self.body;
@@ -168,6 +183,10 @@ pub fn checkErrdeferCanRun(self: *Checker, stmt: Sexp) Error!void {
         .deferred => return self.errAt(stmt, "an `errdefer` inside deferred code never runs, since deferred code cannot fail; write its statement in the block directly", .{}),
         .drop => "a `drop` body",
     };
+    if (stmt.isKind(.gives_up)) {
+        const name = self.text(ir.GivesUp.name(stmt));
+        return self.errAt(stmt, "`errdefer` runs only when the function fails, and {s} cannot fail: write `<{s}`, or wait for it, before each way out", .{ what, name });
+    }
     try self.errAt(stmt, "`errdefer` runs only when the function fails, and {s} cannot fail; use `defer`", .{what});
 }
 
@@ -381,7 +400,7 @@ pub fn testReport(self: *Checker, node: Sexp) Error![]const u8 {
     const a = self.ctx.arena.allocator();
     const value = if (node.isKind(.@"return")) ir.Return.value(node) else node;
     if (node == .src and std.mem.eql(u8, CallCheck.sourceText(self, node), "false")) {
-        return a.print("reached false on line {d}", .{diag.lineCol(self.ctx.source, self.ctx.span(node).start).line});
+        return a.print("reached false on line {d}", .{self.ctx.lineOf(self.ctx.span(node).start)});
     }
     if (node.isKind(.@"return") and value == .src and std.mem.eql(u8, CallCheck.sourceText(self, value), "false")) {
         const src = self.ctx.source;

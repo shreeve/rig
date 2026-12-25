@@ -8845,13 +8845,17 @@ a `fun f() -> T!`, a `sub f()!`, `sub main()`, a closure whose type can
 fail, or a test. In a function, closure, or `drop` body that cannot
 fail, or inside deferred code, it is rejected: write `defer`. A deferred body may not move or drop
 outer bindings, even one it assigns again (`defer x = f(<x)`), or
-propagate with `!`. It runs after the values declared after it are
+propagate with `!`; `errdefer <u` below names a drop, and is no body.
+It may take an optional out of a field or an element of one, `defer <u.a`
+or `defer <l[0]`, which leaves `none`, but nothing out of a parameter or
+a captured name that the body owns, `@` included.
+It runs after the values declared after it are
 dropped, so it may not read, through a view, a name declared after it,
 one with nothing to drop included. An exit inside a call's arguments,
 `!v.push(parse(w)!)`, leaves before the call starts, so a deferred body
-it runs may write `v`, the call's self: the call never takes it. A view
-an earlier argument already made, `keep(!v, parse(w)!)`, stays in force
-while it runs. A one-line `defer` or `errdefer` cannot declare a name,
+it runs may write `v`, the call's self: the call never takes it. The same
+goes for a view that an earlier argument made, `keep(!v, parse(w)!)`.
+A one-line `defer` or `errdefer` cannot declare a name,
 nor several results' names (`defer q, r = f()`); a deferred block can.
 Nor is its statement a `defer` or an `errdefer` itself: it runs at the
 exit already.
@@ -8878,6 +8882,89 @@ sub main()
 
 ```error
 `errdefer` runs only when the function fails, and `log` cannot fail; use `defer`
+```
+
+**`errdefer <u`.** Alone on its line, straight after `u` is declared, this
+says that `u` is given up where an error leaves the function. It runs
+nothing and changes no order: what `u` still holds there is dropped in its
+turn, as it would be without the line, and a `u` that was moved or waited
+for by then has nothing to drop. A task that can fail needs it before a
+`!` that would drop it ([§18](#18-tasks)); on any other owner it only
+says so.
+
+- **Straight after** is a rule of the text alone. The line stands right
+  after the statement that declares `u`, or first in the body that `u` is
+  a parameter of, or first in the block that `u` heads: a loop's round,
+  the block of an `if` or `while` with `as u`, a match arm. Only other
+  lines of this form stand between, so `a, b = mk()` is followed by one
+  for each. Where the block starts with `rarely`, the line stands right
+  after that. It is written once for a `u`, and covers what is assigned to
+  `u` later; `new u` declares another name, with a line of its own.
+- **An error leaves the function** at a `!` that passes one on, and at a
+  `return` whose every value is surely an error: `return Bad.no`, or
+  `return Bad.no if k > 0 else stop()`, where `stop` never returns. The
+  line says nothing about a `return` that gives a value or may give one, a
+  `break`, a `continue`, an `x?`, or the end of the block.
+- **A closure is a function here.** An error that leaves a closure leaves
+  the closure only. The line in its body names what the closure declares,
+  takes as a parameter, or, where it is called once, captures with `<`,
+  never a name of the function around it.
+- **Where there is no room** for a line (an arm or a closure on one line, a
+  ternary with `as u`) it cannot be written: write that part as a block.
+  A `!` in an arm's guard, or in the same condition as the `as u`, stands
+  before the block, so what it takes the error from is bound to a name
+  first.
+- **It has one form,** with no parentheses, block, condition, or second
+  name, and names what the body itself owns: a field (but an optional one
+  may be emptied there, as a body does), `@`, a module's name, a view, an
+  optional view, and plain data are rejected. In a generic body
+  a `T` may turn out to be plain data; there the line does nothing.
+
+```rig
+error Bad
+  no
+
+obj Noisy
+  n: Int
+  drop(!@)
+    print("drop", @n)
+
+fun check(n: Int) -> Int!
+  return Bad.no if n > 1
+  n
+
+fun f(n: Int) -> Int!
+  a = Noisy(n: 1)
+  errdefer <a
+  b = Noisy(n: 2)
+  check(n)! + a.n + b.n
+
+sub main()
+  print(f(5) catch -1)
+```
+
+```output
+drop 2
+drop 1
+-1
+```
+
+```rig reject
+fun work(n: Int) -> Int!
+  n
+
+fun f() -> Int!
+  u = work(1)&
+  k = 2
+  errdefer <u
+  k + work(3)! + >u!
+
+sub main()
+  print(f() catch 0)
+```
+
+```error
+`errdefer <u` stands straight after `u` is declared
 ```
 
 ---
@@ -9278,7 +9365,8 @@ drop 1
 ```
 
 Automatic drops at the end of a block run in reverse order of
-declaration. So a value whose drop uses its views, in a `drop` body or
+declaration. A List or an array that is dropped drops its elements last
+first, and so does `!l.clear()`. So a value whose drop uses its views, in a `drop` body or
 as a task's handle does, may not view a value declared after it that has
 something to drop: that value is dropped first. A value with nothing to
 drop lasts until every drop in its block has run.
@@ -16588,8 +16676,12 @@ given a write view keeps it in use while it runs, and no value holds a
 write view ([Write views](#write-views)), so it is bound to a local
 where it is made, `t = fill(!xs, 3)&`, and waited for there, `>t`, or
 dropped there by a statement `<t`, which ends it as the end of its scope
-does; it is not moved, held in a list, or returned. A `!x` that leaves
-`x` only read-only, a write view of a cell
+does; it is not moved, held in a list, or returned. A closure that is
+called once and takes it, `|<t|`, may move it, pass it on, or hold it in
+a list of its own, but neither gives it back nor stores it outside
+itself; a task that gives a write view it does not move either
+([below](#tasks-that-give-a-write-view)). A `!x` that leaves `x` only
+read-only, a write view of a cell
 ([Write views of a cell](#write-views-of-a-cell)), counts for its task
 as a read view: `(!h).bump()&` of a `*Hits` that holds a Cell. A task
 whose views leave their places only read-only goes
@@ -16685,12 +16777,37 @@ with `<t` on every path that ends its scope, leaves it by a `return`, a
 `break`, a `continue`, or an `x?`, or writes a new value over it; one
 that some path there still holds is rejected, since its error would be
 lost. So is one no name holds, as in `_ = f()&`. A view of it neither
-settles it nor owes anything. Only where an error passes on (`!`) is the
-task dropped. One inside another value (a List, an array, a Map, an
-optional, a field, an enum's payload) is asked about once it is taken
-out as a task by itself, by a name, a call, a loop, an `as`, a `match`,
-or `??`. Dropped or written over before that, alone or with what holds
-it, it loses its error with no message.
+settles it nor owes anything. One inside another value (a List, an
+array, a Map, an optional, a field, an enum's payload) is asked about
+once it is taken out as a task by itself, by a name, a call, a loop, an
+`as`, a `match`, or `??`. Dropped or written over before that, alone or
+with what holds it, it loses its error with no message.
+
+An error that leaves the function drops the tasks it still holds, and so
+their errors. The text says so: `errdefer <t`, straight after `t` is
+declared ([defer and errdefer](#defer-and-errdefer)), gives `t` up at every
+`!` after it. A `!` that would drop a task some path still holds, with no
+such line, is rejected, and so is one that would drop a set, `Tasks[T!]`.
+In a generic body this is asked of each instance whose type is such a
+task. A task no name owns yet has no line, so it may not be made or moved
+before a `!` of the same statement: in `pair(<t, g()!)` bind `g()!` first.
+
+What is asked, and where:
+
+- `<t`, `_ = <t`, and `<make()` each give a task up.
+- **Writing over a task** loses its error too, also through a write view of
+  it: `w = f()&` with `w: !Task[Int!]` is rejected. Writing over a part of
+  another value, `l[0] = f()&`, `b.t = f()&`, `o = none`, is not asked.
+- **A condition of several parts**, `if <o as t and n > 3`, is rejected:
+  `t` would be lost where `n > 3` is false. Ask the second inside.
+- **A guard** that is false gives the payload back to the subject, so an arm
+  `.one(t) if n > 3` is not asked. A guard that fails, `if g()! > 3`, is.
+- **What a pattern takes and does not name**, a payload's field that
+  `.one(:n)` leaves out, or the `_` of `for _ in <l`, is rejected.
+- **A generic body** is judged where it is called with such a task as its
+  `T`; a method nothing calls is not asked. Only `eq`, `order`,
+  `hash_into`, and `print`, of a type whose header names their API, are
+  judged where the type is made, since Rig calls them by itself.
 
 ```rig
 error Parity
@@ -16703,6 +16820,7 @@ fun half(x: Int) -> Int!
 fun both(a: Int, b: Int) -> Int!
   t = half(a)&
   u = half(b)&
+  errdefer <u
   x = >t!
   y = >u!
   x + y
@@ -16715,6 +16833,23 @@ sub main()
 ```output
 4
 -1
+```
+
+```rig reject
+fun half(x: Int) -> Int!
+  x / 2
+
+fun both(a: Int, b: Int) -> Int!
+  t = half(a)&
+  u = half(b)&
+  >t! + >u!
+
+sub main()
+  print(both(2, 6) catch -1)
+```
+
+```error
+the task `u` can fail, and an error passed on by this `!` drops it
 ```
 
 **Cancellation.** Canceling a task asks it to stop. Only a task that
@@ -16800,6 +16935,71 @@ started with a signal ignored (`nohup`) keeps ignoring it. `rig run`
 waits for its program to end: one that catches the cancel and runs on
 keeps it waiting, until the program ends or a second interrupt ends it.
 
+### Tasks that give a write view
+
+A task may give a write view, `w = >t`, also a `(!X)?` or a `(!X)!`: the
+task does not store it. `w` keeps every view that the task was given,
+also where the function's `from` names fewer: of `t = pick(!xs, !log)&`,
+`log` is free again only after `w`'s last use. Where the wait fails there
+is no view, so what the task was given is free again in the handler of
+its `catch`.
+
+Such a task is waited for or dropped where it is bound, or given to a
+call that waits for it: `task.all` ([Sets of tasks](#sets-of-tasks)), or
+a closure called once ([Closures called once](#closures-called-once))
+that takes it, `|<t|`. The closure waits for it, drops it, or gives it to
+`task.all`, and does not move it on. A closure that is not known to be
+called once can't take it. The type, `Task[!X]`, is never written, and
+stands for no type parameter. A generic body's `Task[S.Item]` is held to
+the same wherever `S.Item` is a write view.
+
+```rig
+error Bad
+  low
+
+fun pick(xs: !List[Int], log: !List[Int]) -> !Int from xs
+  !log.push(xs.len)
+  !xs[0]
+
+fun above(x: !Int, low: Int) -> (!Int)!
+  return Bad.low if x < low
+  x
+
+sub main()
+  xs = List([1, 2])
+  log: List[Int] = List()
+  t = pick(!xs, !log)&
+  w = >t
+  w += 10
+  print(xs, log)
+  n = 3
+  u = above(!n, 5)&
+  v = >u catch |e|
+    print(e, n)
+    return
+  v += 1
+```
+
+```output
+[11, 2] [2]
+Bad.low 3
+```
+
+```rig reject
+fun pick(xs: !List[Int]) -> !Int
+  !xs[0]
+
+sub main()
+  xs = List([1, 2])
+  t = pick(!xs)&
+  f = |<t| 1
+  print(f())
+```
+
+```error
+`t` is a task that gives a write view, and only a closure called once, as `time.within` calls its own, may take it: wait for it first, `w = >t`, and capture `!w`
+```
+
 ### Sets of tasks
 
 `Tasks[T]` holds tasks of one type. `!ts.add(f(x)&)` moves a task in,
@@ -16880,7 +17080,59 @@ A task that cannot fail meets that cancel as any task does: each of
 its waits that can fail fails with `task.Error.canceled`, which it catches
 as its code says, and it runs on to its end. Only a cancel it is
 handed by name, `<t.cancel()`, is rejected for it. The views its
-tasks keep end where it returns.
+tasks keep end where it returns, but for those its values keep. When it
+fails, every task has ended before it returns, so what they were given
+is free again.
+
+One of its tasks may give a write view
+([Tasks that give a write view](#tasks-that-give-a-write-view)),
+`w, n = task.all(pick(!xs)&, count(?ys)&)`, made in the call or given by
+its name, `<t`. `w` keeps every view that the tasks of the call were
+given: `ys` is read-only until `w`'s last use. A call takes one such task
+at most. Beside it, a task whose value could view what the write view
+writes is rejected: a `?String` beside a `!List[Int]` is taken, beside a
+`!List[String]` it is not. A task that is given a write view and gives
+none is waited for by its name, `>t`.
+
+```rig
+use std.task
+
+fun pick(xs: !List[Int]) -> !Int
+  !xs[0]
+
+fun count(ys: ?List[Int]) -> Int
+  ys.len
+
+sub main()
+  xs = List([1, 2])
+  ys = List([3, 4, 5])
+  w, n = task.all(pick(!xs)&, count(?ys)&)
+  w += n
+  !ys.push(6)
+  print(xs, ys)
+```
+
+```output
+[4, 2] [3, 4, 5, 6]
+```
+
+```rig reject
+use std.task
+
+fun pick(xs: !List[Int]) -> !Int
+  !xs[0]
+
+sub main()
+  a = List([1])
+  b = List([2])
+  v, w = task.all(pick(!a)&, pick(!b)&)
+  v += w
+  print(a, b)
+```
+
+```error
+`task.all` gives one write view at most, and `pick(!a)&` and `pick(!b)&` each give one: wait for one of them on its own, `t = f(!x)&`, then `w = >t`
+```
 
 ```rig
 use std.task
@@ -17573,6 +17825,16 @@ view, at each instance of a generic body that makes one too.
   sent before still come out, and a later send panics, as does a send
   waiting for room, in its own task.
 
+Where several tasks receive from one channel, which of them gets a value
+is not said: it may be any of them.
+
+Values come out in the order they were sent: a value whose send has
+returned comes out before one whose send begins after that, whichever
+tasks send them. How the values of tasks that send at the same time mix
+is not said, nor, where several tasks receive, which of them acts on its
+value first. No task is promised a fair share of a channel, to send or to
+receive; only a select is fair, among its own arms (below).
+
 Sending and receiving change the channel, so each is marked with `!`
 through a handle the task holds, never a read view. The mark leaves
 the handle's place read-only, as a Cell's does, so
@@ -17605,6 +17867,8 @@ a `match` on the value runs the winner's body:
   or is canceled has ended as any other, and the select itself fails
   only with its own cancel or deadline. Two task arms are a race: the
   first task to end wins, and the others run on, held as before.
+  Tasks that have ended before the select waits are arms ready at once,
+  and take turns as those do.
   `!t.on_end()` and `<t.on_end()` are rejected, since the arm changes
   and takes nothing.
 
@@ -17632,6 +17896,7 @@ fun take(ch: !Chan[Int]) -> Int!
 sub main()!
   c = *Chan[Int](2)
   t = take(!c)&
+  errdefer <t
   !c.send(5)!
   !c.send(6)!
   print(>t!, !c.recv()! ?? -1)
@@ -17682,6 +17947,7 @@ sub produce(ch: *Chan[Int], n: Int)!
 sub main()!
   ch = *Chan[Int](4)
   p = produce(+ch, 5)&
+  errdefer <p
   sum = 0
   loop
     v = !ch.recv()! ?? -1
@@ -17725,7 +17991,9 @@ fun fetch(n: Int, ms: Int) -> Int!
 
 sub main()!
   near = fetch(1, 1)&
+  errdefer <near
   far = fetch(2, 5000)&
+  errdefer <far
   match task.select(
     near: ?near.on_end(),
     far:  ?far.on_end(),
@@ -17772,6 +18040,7 @@ sub main()!
   ch = *Chan[Int](4)
   print(task.poll(got: !ch.on_recv()) == none)
   p = produce(+ch, 4)&
+  errdefer <p
   sum = 0
   open = true
   while open

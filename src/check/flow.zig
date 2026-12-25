@@ -1374,7 +1374,7 @@ pub fn noLoopValue(self: *Checker, e: Sexp, expected: ?TypeId) Error!?TypeId {
 pub fn yieldsNoValue(self: *Checker, e: Sexp) bool {
     const h = e.kind() orelse return false;
     return switch (h) {
-        .set, .@"while", .@"for", .drop, .pass, .rarely, .@"defer", .@"errdefer", .@"return", .@"break", .@"continue", .panic, .labeled => !isValueLoop(self, e),
+        .set, .@"while", .@"for", .drop, .gives_up, .pass, .rarely, .@"defer", .@"errdefer", .@"return", .@"break", .@"continue", .panic, .labeled => !isValueLoop(self, e),
         else => false,
     };
 }

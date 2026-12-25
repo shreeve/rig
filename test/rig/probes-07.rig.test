@@ -197,7 +197,7 @@ test "audit-tests-probes-y01 errdefer", '''
   print(make(false)!)
   print(make(true) catch -1)
 
-fail "audit-tests-probes-y04 errdefer moves", "a `defer` body cannot move or drop `r`; it runs when the scope exits"
+fail "audit-tests-probes-y04 errdefer moves", "an `errdefer` body cannot move or drop `r`; of the names outside it, an `errdefer` may only give one up"
   error E
     bad
 

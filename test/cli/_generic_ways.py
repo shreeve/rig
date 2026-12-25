@@ -20,11 +20,12 @@ The cells are built as a few programs, each once for every kind of
 `deep` (KINDS). One breaks an ownership rule where a `K` has a `drop`
 that reads its view; the others ask of a `K` what it does not give, as a
 `Table` that holds no view. `rig check` must refuse each once for every
-cell. The last, `safe`, must build and run sanitizer-clean, where an
-ownership check that was not asked is a compiler bug the emitted program
-reports as it is built. What a body requires of a type has no such
-report, so there `rig check` alone finds a miss. Prints each failure and
-exits 1 if any.
+cell. The last, `safe`, must build and run sanitizer-clean, with the body
+of every cell run as often as its two ways reach it, each counted under
+the cell's own number. There an ownership check that was not asked is a
+compiler bug the emitted program reports as it is built. What a body
+requires of a type has no such report, so there `rig check` alone finds a
+miss. Prints each failure and exits 1 if any.
 """
 import argparse, os, re, subprocess, sys
 
@@ -320,7 +321,7 @@ def program(needs, some, kind):
         o, i = f"L{number[outer]}", f"L{number[inner]}"
         lines, declares = ENTRIES[entry]
         text += re.sub(r"\bEnd\b", f"End{n}", declares).replace("h: H", f"h: {o}[{i}[B[K{n}]]]")
-        text += f"# {entry}; {' of '.join(outer)}; {' of '.join(inner)}\nsub cell{n}()\n"
+        text += f"# {entry}; {' of '.join(outer)}; {' of '.join(inner)}\nsub cell{n}()\n  print(\"cell {n}\")\n"
         text += f'  h = {o}(b: {i}(b: B(c: K{n}(own: String("a text long enough for the heap, ", 2){given}))))\n'
         text += "".join(f"  {l}\n" for l in lines).replace("End(", f"End{n}(") + "\n"
         calls += f"  cell{n}()\n"
@@ -363,8 +364,15 @@ def judge(rig, path, kind, names):
     code, out, err = run([rig, "run", path], RIG_SANITIZE="1", RIG_OUT_DIR=path + ".out")
     if code != 0:
         return [f"{file}: `rig run` exits {code}:\n{(err or out)[-3000:]}"]
-    reached = out.split("\n").count("in")
-    return [] if reached >= len(names) else [f"{file}: `deep` ran {reached} times for {len(names)} cells"]
+    ran, n = dict.fromkeys(names, 0), 0
+    for line in out.split("\n"):
+        if m := re.fullmatch(r"cell (\d+)", line):
+            n = int(m[1])
+        elif line == "in":
+            ran[n] += 1
+    # Each cell reaches its body once, and twice for each layer whose method runs twice.
+    want = {n: 2 ** names[n].count("recur_two of") for n in names}
+    return [f"{file}: `deep[K{n}]` ran {ran[n]} times, not {want[n]} ({names[n]})" for n in names if ran[n] != want[n]]
 
 def main():
     ap = argparse.ArgumentParser()

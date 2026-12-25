@@ -52,17 +52,21 @@ const srcPos = sema.srcPos;
 
 pub fn resolveSymbols(ctx: *SemContext, tree: Sexp, module_scope: ScopeId) Error!void {
     var r: SymbolResolver = .{ .ctx = ctx, .scope = module_scope, .module_scope = module_scope };
-    defer r.pending_shadows.deinit(ctx.allocator);
+    defer r.pending.deinit(ctx.allocator);
     try r.walk(tree);
     try recordHeaderConformances(ctx);
     // Module-level names are visible throughout the module, so the
-    // clash with them is judged once all are declared.
+    // clash with them, and an `errdefer <u` whose name the walk had not
+    // met, are judged once all are declared.
     // Each lands where the walk met it, so diagnostics stay in the
     // order a one-pass check would give.
     var inserted: usize = 0;
-    for (r.pending_shadows.items) |p| {
+    for (r.pending.items) |p| {
         const start = ctx.diagnostics.items.len;
-        try r.reportShadowsDeclaration(p.name_node, p.what);
+        switch (p.why) {
+            .clash => |what| try r.reportShadowsDeclaration(p.node, what),
+            .gives_up => |later| try r.reportNothingGivenUp(p.node, later),
+        }
         const n = ctx.diagnostics.items.len - start;
         if (n == 0) continue;
         const group = try ctx.allocator.dupe(sema.Diagnostic, ctx.diagnostics.items[start..]);
@@ -116,7 +120,7 @@ pub fn resolveIterWhile(ctx: *SemContext, loop: Sexp, w: rig.Parser.IterWhile) E
 pub fn resolveFlattened(ctx: *SemContext, def: Sexp, nominal_sym: SymbolId, flats: []const rig.Parser.Flattened) Error!void {
     const scope = ctx.scopeOf(def) orelse return;
     var r: SymbolResolver = .{ .ctx = ctx, .scope = scope, .module_scope = sema.module_scope };
-    defer r.pending_shadows.deinit(ctx.allocator);
+    defer r.pending.deinit(ctx.allocator);
     for (flats) |f| for (f.params) |leaf| {
         _ = try r.declare(leaf, .param, .{ .group_field = true });
     };
@@ -168,7 +172,7 @@ pub fn bindGroup(ctx: *SemContext, f: rig.Parser.Flattened) Error!void {
 /// body's block, as the loop's `new x = item` binds them.
 pub fn resolveChains(ctx: *SemContext, chains: []const rig.Chain, loops: []const rig.Parser.ChainLoop, fresh: parser.NodeId) Error!void {
     var r: SymbolResolver = .{ .ctx = ctx, .scope = sema.module_scope, .module_scope = sema.module_scope, .fresh = fresh, .loops = loops, .chains = chains };
-    defer r.pending_shadows.deinit(ctx.allocator);
+    defer r.pending.deinit(ctx.allocator);
     r.walked = try ctx.allocator.alloc(bool, loops.len);
     defer ctx.allocator.free(r.walked);
     @memset(r.walked, false);
@@ -199,9 +203,10 @@ const SymbolResolver = struct {
     misplaced: sema.FastMap(u32, void) = .empty,
     /// The type whose method is about to be walked (`ownerBounds`).
     owner: Sexp = .nil,
-    /// Parameters and locals whose clash with a module-level
-    /// declaration is checked after the whole module is walked.
-    pending_shadows: std.ArrayList(PendingShadow) = .empty,
+    /// What is judged after the whole module is walked: parameters and
+    /// locals whose clash with a module-level declaration is checked, and
+    /// each `errdefer <u` whose name none before it declares.
+    pending: std.ArrayList(Pending) = .empty,
     /// The declaration about to be walked is `pub` (a function, a type,
     /// or a `pub` method of a `pub` type), as the error that its type
     /// parameters state their bounds names it (`markStated`). The walk
@@ -211,8 +216,19 @@ const SymbolResolver = struct {
     /// the field's name where it is bound by name (`:file`, `file: f`),
     /// and "" where by position (`.not_found(f)`).
     field_binding: ?[]const u8 = null,
+    /// The block whose statements are being walked, for `errdefer <u`
+    /// (`placeGivesUp`).
+    block: Sexp = .nil,
+    /// The body last headed by names (a function's or a closure's
+    /// parameters, the names of an `if`, a loop, an arm, or a `catch`),
+    /// and the first of their scopes: its first lines may give them up.
+    headed: Sexp = .nil,
+    heads: ScopeId = 0,
 
-    const PendingShadow = struct { name_node: Sexp, what: []const u8, at: usize };
+    /// `node` is the name that may clash, and what it is called, or the
+    /// `errdefer <u`, and the statements after it. `at` is where its
+    /// diagnostics go.
+    const Pending = struct { node: Sexp, at: usize, why: union(enum) { clash: []const u8, gives_up: []const Sexp } };
 
     fn walk(self: *SymbolResolver, sexp: Sexp) Error!void {
         if (self.fresh != 0 and sexp == .list) {
@@ -322,8 +338,12 @@ const SymbolResolver = struct {
                 }
                 const prev = try self.enter(sexp, .block);
                 defer self.scope = prev;
+                const within = self.block;
+                defer self.block = within;
+                self.block = sexp;
                 for (ir.Block.stmts(sexp)) |c| try self.walk(c);
             },
+            .gives_up => try self.placeGivesUp(sexp),
             .@"for" => try self.walkFor(sexp),
             .@"if" => try self.walkConditional(ir.If.cond(sexp), &.{ir.If.then(sexp)}, ir.If.@"else"(sexp)),
             .write => {
@@ -342,6 +362,87 @@ const SymbolResolver = struct {
             .@"catch" => try self.walkCatch(sexp),
             else => for (rig.children(sexp)) |c| try self.walk(c),
         }
+    }
+
+    /// Walk `body`, whose names from scope `heads` on head it.
+    fn walkHeaded(self: *SymbolResolver, body: Sexp, heads: ScopeId) Error!void {
+        self.headed = body;
+        self.heads = heads;
+        try self.walk(body);
+    }
+
+    /// `errdefer <u` (`node`), a statement of a block, names `u`: it stands
+    /// straight after the statement that declares `u`, or, where `u` heads the
+    /// block, first in it. Only others of its form stand between. It is a rule
+    /// of the text alone (CORE, "Defer").
+    fn placeGivesUp(self: *SymbolResolver, node: Sexp) Error!void {
+        const ctx = self.ctx;
+        const leaf = ir.GivesUp.name(node);
+        const name = identAt(ctx.source, leaf) orelse return;
+        const stmts: []const Sexp = if (self.block == .nil) &.{} else ir.Block.stmts(self.block);
+        const i = for (stmts, 0..) |s, i| {
+            if (s == .list and s.list.id == node.list.id) break i;
+        } else {
+            // Alone where a block could stand: nothing declares a name before it.
+            return ctx.errAt(node, "`errdefer <{s}` stands on a line of its own, straight after `{s}` is declared: there is no room for it here, so write what this is part of as a block", .{ name, name });
+        };
+        var first = i;
+        while (first > 0 and stmts[first - 1].isKind(.gives_up)) first -= 1;
+        for (stmts[first..i]) |e| if (std.mem.eql(u8, identAt(ctx.source, ir.GivesUp.name(e)) orelse "", name)) {
+            return ctx.errAt(node, "`errdefer <{s}` is written twice: one line covers every error that leaves the function", .{name});
+        };
+        // A name not met yet may be the module's, declared further down.
+        const id = ctx.lookupBefore(self.scope, name, leaf.src.pos) orelse
+            return self.pending.append(ctx.allocator, .{ .node = node, .at = ctx.diagnostics.items.len, .why = .{ .gives_up = stmts[i + 1 ..] } });
+        const sym = ctx.symbols.items[id];
+        if (try self.notTheFunctions(node, name, sym)) return;
+        try ctx.record(.given_up, node, id);
+        const placed = if (first == 0 or (first == 1 and stmts[0].isKind(.rarely)))
+            self.headed == .list and self.headed.list.id == self.block.list.id and sym.scope >= self.heads and sym.scope != self.scope
+        else if (declaredIn(ctx, stmts[first - 1], name)) |at|
+            at == sym.decl_pos
+        else
+            false;
+        if (placed) return;
+        const line = ctx.lineOf(sym.decl_pos);
+        if (sym.kind == .local and !sym.flags.pattern_bound and !sym.flags.as_bound) {
+            try ctx.errAt(node, "`errdefer <{s}` stands straight after `{s}` is declared, and from there covers every error that leaves the function: write it on the line after that, line {d}", .{ name, name, line });
+        } else try ctx.errAt(node, "`errdefer <{s}` stands first where `{s}` is known, and from there covers every error that leaves the function: write it as the first line of the block that `{s}`, on line {d}, heads", .{ name, name, name, line });
+    }
+
+    /// Whether `sym`, which `errdefer <{name}` (`node`) names, is no value
+    /// of the function's, after saying so.
+    fn notTheFunctions(self: *SymbolResolver, node: Sexp, name: []const u8, sym: Symbol) Error!bool {
+        switch (sym.kind) {
+            .local, .param, .capture => if (sym.scope != self.module_scope) return false else try self.ctx.errAt(node, "`errdefer <{s}` gives up nothing: `{s}` is the module's, not the function's", .{ name, name }),
+            else => try self.ctx.errAt(node, "`{s}` names no value, so there is nothing to give up", .{name}),
+        }
+        return true;
+    }
+
+    /// `errdefer <u` (`node`), written before `later`, names nothing the
+    /// walk had met there: now that the module is walked, `u` is the
+    /// module's, or declared by a statement of `later`, or nothing. A local
+    /// `u` whose own value holds `node` is none of these.
+    fn reportNothingGivenUp(self: *SymbolResolver, node: Sexp, later: []const Sexp) Error!void {
+        const ctx = self.ctx;
+        const leaf = ir.GivesUp.name(node);
+        const name = identAt(ctx.source, leaf).?;
+        if (ctx.lookupBefore(self.module_scope, name, leaf.src.pos)) |id| if (try self.notTheFunctions(node, name, ctx.symbols.items[id])) return;
+        for (later) |s| if (declaredIn(ctx, s, name)) |at| {
+            return ctx.errAt(node, "`errdefer <{s}` is written before `{s}` is declared, on line {d}, so there is no `{s}` to give up here: move it to the line after that", .{ name, name, ctx.lineOf(at), name });
+        };
+        try ctx.errAt(node, "use of unbound name `{s}`", .{name});
+    }
+
+    /// Where `stmt` binds `name`, by the name's own leaf, if it does.
+    fn declaredIn(ctx: *const SemContext, stmt: Sexp, name: []const u8) ?u32 {
+        const sets: []const Sexp = if (stmt.isKind(.destructure)) ir.Destructure.targets(stmt).items() else &.{stmt};
+        for (sets) |s| if (s.isKind(.set)) {
+            const target = ir.Set.target(s);
+            if (target == .src and std.mem.eql(u8, identAt(ctx.source, target) orelse "", name)) return target.src.pos;
+        };
+        return null;
     }
 
     /// Walk `loops[i]`, a chain's loop, in `scope`: the scope the chain
@@ -548,7 +649,7 @@ const SymbolResolver = struct {
             return;
         }
         if (self.ctx.fileModule(name, srcPos(name_node, 0))) |module| return self.shadowsModule(name_node, what, module);
-        try self.pending_shadows.append(self.ctx.allocator, .{ .name_node = name_node, .what = what, .at = self.ctx.diagnostics.items.len });
+        try self.pending.append(self.ctx.allocator, .{ .node = name_node, .at = self.ctx.diagnostics.items.len, .why = .{ .clash = what } });
     }
 
     fn reportShadowsDeclaration(self: *SymbolResolver, name_node: Sexp, what: []const u8) Error!void {
@@ -604,7 +705,7 @@ const SymbolResolver = struct {
             }
             try self.markStated(node, tparams, ids.items, public);
         }
-        try self.walk(ir.get(node, .body));
+        try self.walkHeaded(ir.get(node, .body), self.scope);
     }
 
     /// The type parameters `ids` of generic declaration `node`, whose
@@ -709,7 +810,7 @@ const SymbolResolver = struct {
             try self.ctx.errAt(sema.captureNameNode(cap).?, "capture `{s}` or `{s}`, not both: one holds the other", .{ outer, inner });
         };
         try self.bindParams(ir.Lambda.params(node), .run_time, .nil, captures, .nil);
-        try self.walk(ir.Lambda.body(node));
+        try self.walkHeaded(ir.Lambda.body(node), self.scope);
     }
 
     /// `params`: a parameter group, or `_`. `earlier`: the group bound
@@ -1419,7 +1520,7 @@ const SymbolResolver = struct {
             defer self.scope = prev;
             _ = try self.bindFresh(ir.For.@"var"(node), "`for` binding");
             _ = try self.bindFresh(ir.For.index(node), "`for` binding");
-            try self.walk(ir.For.body(node));
+            try self.walkHeaded(ir.For.body(node), self.scope);
         }
     }
 
@@ -1431,8 +1532,9 @@ const SymbolResolver = struct {
         if (rig.bindsInCondition(cond)) {
             const prev = self.scope;
             defer self.scope = prev;
+            const heads: ScopeId = @intCast(self.ctx.scopes.items.len);
             try self.walkConditionParts(cond);
-            for (bodies) |b| try self.walk(b);
+            for (bodies) |b| try self.walkHeaded(b, heads);
         } else {
             try self.walk(cond);
             for (bodies) |b| try self.walk(b);
@@ -1486,7 +1588,7 @@ const SymbolResolver = struct {
             const prev = try self.enter(node, .block);
             defer self.scope = prev;
             _ = try self.bindFresh(name, "`catch` binding");
-            try self.walk(ir.Catch.handler(node));
+            try self.walkHeaded(ir.Catch.handler(node), self.scope);
         } else {
             try self.walk(ir.Catch.handler(node));
         }
@@ -1577,7 +1679,7 @@ const SymbolResolver = struct {
         try self.bindPattern(pattern, in_test);
         // A guard sees the pattern's bindings.
         try self.walk(ir.Arm.guard(node));
-        try self.walk(ir.Arm.body(node));
+        try self.walkHeaded(ir.Arm.body(node), self.scope);
     }
 };
 

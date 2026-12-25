@@ -14,6 +14,7 @@ test "cancel check", seeds: 20, '''
       task.check()!
 
   t = count()&
+  errdefer <t
   time.sleep(ms: 1)!
   r = <t.cancel() catch |e|
     print(e, e matches task.Error.canceled)
@@ -72,6 +73,7 @@ test "cancel through wait", seeds: 20, '''
     x + 1
 
   o = outer()&
+  errdefer <o
   time.sleep(ms: 10)!
   print(<o.cancel() catch -1)
 
@@ -97,6 +99,7 @@ test "cancel infallible wait", seeds: 20, '''
     n
 
   p = patient()&
+  errdefer <p
   time.sleep(ms: 10)!
   print(<p.cancel() catch -1)
 
@@ -143,6 +146,7 @@ test "cancel passes to owned", seeds: 20, '''
     1
 
   o = owner()&
+  errdefer <o
   time.sleep(ms: 10)!
   print(<o.cancel() catch -1)
 
@@ -369,6 +373,7 @@ test "cancel par canceled", seeds: 20, '''
     0
 
   t = run()&
+  errdefer <t
   time.sleep(ms: 1)!
   print(<t.cancel() catch -1)
 

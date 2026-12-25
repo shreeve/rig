@@ -595,8 +595,9 @@ fn bodyFinding(a: std.mem.Allocator, c: Callee, strict: bool) Error!ItemCheck {
 
 /// Whether generic body `c` stores a value of one of `writes`, associated
 /// types that are write views at an instance (Core §5, "Write views are
-/// not stored": a `List[M.Item]`). `unknown` when the body abstains, or
-/// passes its parameters to other generic bodies.
+/// not stored": a `List[M.Item]`), or gives a task that gives one away
+/// inside a closure (T2). `unknown` when the body abstains, or passes its
+/// parameters to other generic bodies.
 fn writeFinding(a: std.mem.Allocator, c: Callee, writes: []const kinds.Held.Var) Error!ItemCheck {
     const saved_reason = abstain_reason;
     defer abstain_reason = saved_reason;
@@ -615,7 +616,9 @@ fn writeFinding(a: std.mem.Allocator, c: Callee, writes: []const kinds.Held.Var)
         error.Abstain => return .unknown,
         else => |x| return x,
     };
-    if (l.f.early) |f| if (f.rule == .W1) return .{ .found = f };
+    // `writes` is asked about by these two rules alone. Another's finding
+    // is the body's at every instance, which its own check reports.
+    if (l.f.early) |f| if (f.rule == .W1 or f.rule == .T2) return .{ .found = f };
     return if (l.t_calls.items.len > 0 or l.f.unsure != null) .unknown else .clean;
 }
 
@@ -672,6 +675,20 @@ const Lowerer = struct {
     defer_vars: VarId = 0,
     /// In deferred code: `Op.later`.
     defer_later: []const VarId = &.{},
+    /// The names an `errdefer <u` gives up where an error leaves the
+    /// function (Core §7).
+    given_up: std.AutoHashMapUnmanaged(VarId, void) = .empty,
+    /// The scope being left is a match arm's whose guard failed.
+    put_back: bool = false,
+    /// What a closure called once took: its body owns it (T3).
+    taken: std.ArrayList(VarId) = .empty,
+    /// The names a header, a pattern, or a function binds for the body
+    /// that comes next (`bodyNames`).
+    fresh: std.ArrayList(VarId) = .empty,
+    /// For the statement being lowered: the names of the body it stands in,
+    /// and the statements before it there (`straightAfter`).
+    body_names: []const VarId = &.{},
+    before: []const Sexp = &.{},
     /// The payloads a pattern binds of a place the function owns.
     owned_payloads: std.AutoHashMapUnmanaged(VarId, void) = .empty,
     /// The elements a `for` binds, each with the var that views what the
@@ -765,7 +782,9 @@ const Lowerer = struct {
     fn lowerBody(self: *Lowerer, b: Sexp, returns: bool) Error!void {
         const stmts = ir.Block.stmts(b);
         try self.regions.append(self.a, .{});
+        const names = try self.bodyNames();
         for (stmts, 0..) |s, i| {
+            self.standsIn(names, stmts[0..i]);
             if (returns and i + 1 == stmts.len and self.isValue(s)) {
                 try self.reachable();
                 try self.retValue(s);
@@ -798,6 +817,8 @@ const Lowerer = struct {
             try self.vars.put(self.a, sym_id, v);
             try self.f.params.append(self.a, v);
             if (self.f.vars.items[v].kind == .write_view) try self.write_params.append(self.a, v);
+            if (self.f.vars.items[v].owes()) try self.taken.append(self.a, v);
+            try self.fresh.append(self.a, v);
         }
         for (ir.Lambda.params(e).items()) |p| {
             try self.param(p);
@@ -932,12 +953,14 @@ const Lowerer = struct {
         const sym_id = self.ctx.symbolOf(name) orelse return abstain("a parameter without a symbol");
         const sym = self.ctx.symbols.items[sym_id];
         const v = try self.newVar(sym.name, sym.ty, false, name.src.pos);
+        try self.writtenType(sym.ty, name.src.pos);
         self.f.vars.items[v].param = true;
         // A function value passed by value is a function or a closure
         // that carries no loan: a stack closure is only viewed (`?fun`).
         if (self.ctx.types.get(sym.ty) == .function) self.f.vars.items[v].holds_views = false;
         try self.vars.put(self.a, sym_id, v);
         try self.f.params.append(self.a, v);
+        try self.fresh.append(self.a, v);
         // The caller owns what a view parameter sees; an owned parameter
         // is dropped where the function ends (Core s3).
         if (self.f.vars.items[v].kind == .owning) try self.regions.items[0].vars.append(self.a, v);
@@ -954,7 +977,7 @@ const Lowerer = struct {
         return switch (k) {
             .@"while" => self.loopValueType(s) != null,
             .labeled => self.loopValueType(ir.Labeled.stmt(s)) != null,
-            .set, .destructure, .drop, .pass, .rarely, .@"for", .@"return", .@"break", .@"continue", .panic, .@"defer", .@"errdefer" => false,
+            .set, .destructure, .drop, .pass, .rarely, .@"for", .@"return", .@"break", .@"continue", .panic, .@"defer", .@"errdefer", .gives_up => false,
             .@"if" => ir.If.@"else"(s) != .nil,
             .raw_block => blk: {
                 const stmts = ir.Block.stmts(ir.RawBlock.body(s));
@@ -1020,14 +1043,174 @@ const Lowerer = struct {
             .drop_reads = info.drop_reads,
             .hidden = hidden,
             .task = sema.isTask(self.ctx, ty),
+            .gives_write = sema.isTask(self.ctx, ty) and try self.givesWrite(ty),
             .holds_task = info.holds_task,
+            .can_fail = self.canFail(ty),
             .pos = pos,
         });
         return @intCast(self.f.vars.items.len - 1);
     }
 
-    /// Core §5, "Write views are not stored".
-    fn storesNoWrite(self: *Lowerer, ty: TypeId, pos: u32) Error!void {
+    /// Whether `ty` is a task, or a set of tasks, that can fail (T3).
+    fn canFail(self: *const Lowerer, ty: TypeId) bool {
+        const of = switch (self.ctx.types.get(ty)) {
+            .parameterized_nominal => |pn| pn,
+            else => return false,
+        };
+        if (!sema.isTask(self.ctx, ty) and !sema.isTaskSet(self.ctx, ty)) return false;
+        return of.args.len == 1 and self.ctx.types.get(of.args[0]) == .fallible;
+    }
+
+    /// `v`, an optional's or a fallible's value found to be there on this
+    /// path: a task that can fail in it is held by nothing but the
+    /// statement now, until something takes it (T3).
+    fn present(self: *Lowerer, v: ?VarId, pos: u32) Error!void {
+        const x = v orelse return;
+        const vv = self.f.vars.items[x];
+        if (!vv.hidden or vv.kind != .owning or vv.alias) return;
+        var ty = vv.ty;
+        while (true) switch (self.ctx.types.get(ty)) {
+            .optional => |inner| ty = inner,
+            .fallible => |f| ty = f.ok,
+            else => break,
+        };
+        if (ty != vv.ty and self.canFail(ty)) try self.emit(.{ .pos = pos, .what = .use, .asks = try self.one(x) });
+    }
+
+    /// A call's results on the path where it failed, or gave `none`.
+    fn absent(self: *Lowerer, parts: []const VarId, pos: u32) Error!void {
+        for (parts) |p| if (self.f.vars.items[p].owes()) return self.emit(.{ .pos = pos, .what = .use, .absent = parts });
+    }
+
+    /// The names bound for the body whose statements are lowered next.
+    fn bodyNames(self: *Lowerer) Error![]const VarId {
+        defer self.fresh = .empty;
+        return self.fresh.items;
+    }
+
+    /// The next statement stands in a body of `names`, after `before`.
+    fn standsIn(self: *Lowerer, names: []const VarId, before: []const Sexp) void {
+        self.body_names = names;
+        self.before = before;
+    }
+
+    /// The name an `errdefer <u` gives up; null for any other `errdefer`,
+    /// one with a block or parentheses included (Core §7, "one form").
+    fn givesUp(self: *Lowerer, s: Sexp) ?Sexp {
+        if (!s.isKind(.gives_up)) return null;
+        const name = ir.get(s, .name);
+        if (name != .src) return null;
+        // The word, then `<`, then the name: read back from the name.
+        var line = std.mem.trimEnd(u8, self.src[0..name.src.pos], " ");
+        if (!std.mem.endsWith(u8, line, "<")) return null;
+        line = std.mem.trimEnd(u8, line[0 .. line.len - 1], " ");
+        return if (std.mem.endsWith(u8, line, "errdefer")) name else null;
+    }
+
+    /// Deferred code that drops a name it did not declare is refused where
+    /// it is written, run by some exit or not.
+    fn dropsNoOuter(self: *Lowerer, body: Sexp) Error!void {
+        for (if (body.isKind(.block)) ir.Block.stmts(body) else &.{body}) |s| {
+            if (!s.isKind(.drop) or ir.Drop.target(s) != .src) continue;
+            const x = self.varOf(ir.Drop.target(s)) orelse continue;
+            return self.found(.B2, self.posOf(s), "deferred code does not move or drop `{s}`, which it did not declare", .{self.f.vars.items[x].name});
+        }
+    }
+
+    /// Whether the statement being lowered stands straight after `x` is
+    /// declared: right after the statement that declares it, or first in the
+    /// body that `x` is a name of, with only other `errdefer <u` between
+    /// (Core §7).
+    fn straightAfter(self: *Lowerer, sym: SymbolId, x: VarId) bool {
+        var n = self.before.len;
+        while (n > 0 and self.givesUp(self.before[n - 1]) != null) n -= 1;
+        // `rarely`, a block's first line, never changes what a program means.
+        if (n == 1 and self.before[0].isKind(.rarely)) n = 0;
+        if (n == 0) return std.mem.findScalar(VarId, self.body_names, x) != null;
+        const s = self.before[n - 1];
+        if (s.isKind(.set)) return self.declaresIt(s, sym);
+        if (!s.isKind(.destructure)) return false;
+        for (ir.Destructure.targets(s).items()) |t| if (t.isKind(.set) and self.declaresIt(t, sym)) return true;
+        return false;
+    }
+
+    /// Whether `s`, an assignment, declares `sym`.
+    fn declaresIt(self: *Lowerer, s: Sexp, sym: SymbolId) bool {
+        const target = ir.Set.target(s);
+        return target == .src and self.ctx.symbolOf(target) == sym and self.ctx.symbols.items[sym].decl_pos == target.src.pos;
+    }
+
+    /// `errdefer <u` (Core §7): `u` is given up where an error leaves the
+    /// function. It drops nothing itself: what `u` holds there is dropped in
+    /// its turn, as without the line. It names, once, what the body owns and
+    /// may drop with `<u`: no plain data, view, or element a loop walks.
+    /// What a type parameter stands for may be plain data in an instance.
+    fn giveUp(self: *Lowerer, s: Sexp) Error!void {
+        const pos = self.posOf(s);
+        if (self.givesUp(s) == null) return abstain("an `errdefer <u` not written so");
+        const sym = self.ctx.givenUp(s) orelse {
+            // The front end names nothing for a line it refused as the second.
+            var n = self.before.len;
+            while (n > 0) : (n -= 1) {
+                const other = self.givesUp(self.before[n - 1]) orelse break;
+                const name = leafText(self.givesUp(s).?, self.src);
+                if (std.mem.eql(u8, leafText(other, self.src), name)) return self.found(.B2, pos, "`errdefer <{s}` is written once", .{name});
+            }
+            return abstain("an `errdefer <u` of no name known there");
+        };
+        const x = self.vars.get(sym) orelse return abstain("an `errdefer <u` of something not a local");
+        const xv = self.f.vars.items[x];
+        if (!self.straightAfter(sym, x)) return self.found(.B2, pos, "deferred code does not drop `{s}`, which it did not declare: `errdefer <{s}` stands straight after `{s}` is declared", .{ xv.name, xv.name, xv.name });
+        if (self.viewOfCaller(x)) return self.found(.C5, pos, "a parameter's view is the caller's; it is not dropped here", .{});
+        try self.keptByClosure(x, pos);
+        if (self.given_up.contains(x)) return self.found(.B2, pos, "`errdefer <{s}` is written once", .{xv.name});
+        if (self.loop_elems.contains(x)) return self.found(.C7, pos, "`{s}` is an element of what the loop walks, which keeps it", .{xv.name});
+        if (!self.of_instance and self.ctx.types.get(xv.ty) != .type_var) switch (xv.kind) {
+            .plain, .read_view, .write_view => return self.found(.B2, pos, "`errdefer <{s}` gives up nothing: the body owns nothing in `{s}`", .{ xv.name, xv.name }),
+            else => {},
+        };
+        if (xv.alias) return self.found(.C7, pos, "a payload seen through a view is not dropped; take the subject with `<`", .{});
+        try self.given_up.put(self.a, x, {});
+    }
+
+    /// Whether `x` is a parameter's view, which its caller owns (SPEC §7
+    /// "Drop").
+    fn viewOfCaller(self: *Lowerer, x: VarId) bool {
+        const xv = self.f.vars.items[x];
+        return xv.param and self.ctx.types.get(xv.ty) != .string_view and !self.standsForText(xv.ty) and xv.kind != .owning and xv.kind != .plain;
+    }
+
+    /// Whether `ty` is a task that gives a write view, or a view of one.
+    fn givesWrite(self: *Lowerer, ty: TypeId) Error!bool {
+        const t = sema.unwrapViews(self.ctx, ty);
+        if (!sema.isTask(self.ctx, t)) return false;
+        var held: kinds.Held = .{ .a = self.a, .writes = self.write_items };
+        const writes = try held.storesWrite(self.ctx, t, null, false);
+        if (!writes) if (held.unread) |why| return abstain(why);
+        return writes;
+    }
+
+    /// Core §5: a type that is written stores no write view, nor is it a
+    /// task's that gives one.
+    fn writtenType(self: *Lowerer, ty: TypeId, pos: u32) Error!void {
+        if (try self.givesWrite(ty)) return self.found(.W1, pos, "the type of a task that gives a write view, `{s}`, is never written (Core §5)", .{try sema.formatTypeIn(self.ctx, self.a, ty)});
+    }
+
+    /// Core §5: no type parameter stands for a write view, nor for a task
+    /// that gives one, or for anything that would store either.
+    fn standsForNoWrite(self: *Lowerer, type_args: []const TypeId, pos: u32) Error!void {
+        for (type_args) |t| {
+            if (t == sema.type_invalid or self.ctx.types.get(t) == .ct_value) continue;
+            var held: kinds.Held = .{ .a = self.a, .writes = self.write_items };
+            if (try held.storesWrite(self.ctx, t, null, true)) return self.found(.W1, pos, "a type parameter stands for `{s}`, which is or stores a write view (Core §5)", .{try sema.formatTypeIn(self.ctx, self.a, t)});
+            if (held.unread) |why| return abstain(why);
+        }
+    }
+
+    /// Core §5, "Write views are not stored". A task does not store the
+    /// write view it gives; it may give nothing that stores one.
+    fn storesNoWrite(self: *Lowerer, given: TypeId, pos: u32) Error!void {
+        const ty = if (try self.givesWrite(given)) sema.taskResult(self.ctx, sema.unwrapViews(self.ctx, given)).? else given;
         const got = try self.stores_write.getOrPut(self.a, ty);
         if (!got.found_existing) {
             got.value_ptr.* = false;
@@ -1144,7 +1327,8 @@ const Lowerer = struct {
             }
             if (i == 0) break;
             i -= 1;
-            if (!self.keepsValue(r.vars.items[i])) try self.emit(.{ .pos = pos, .what = .kill, .kill = r.vars.items[i], .scope_end = true });
+            const v = r.vars.items[i];
+            if (!self.keepsValue(v)) try self.emit(.{ .pos = pos, .what = .kill, .kill = v, .scope_end = true, .given_up = self.put_back or (fails and self.given_up.contains(v)) });
         }
         i = r.vars.items.len;
         while (i > 0) {
@@ -1171,7 +1355,13 @@ const Lowerer = struct {
         const saved_loops = self.loop_floor;
         const saved_in = self.in_defer;
         const saved_vars = self.defer_vars;
+        const saved_fresh = self.fresh;
+        const saved_names = self.body_names;
+        const saved_before = self.before;
+        self.fresh = .empty;
         defer {
+            self.fresh = saved_fresh;
+            self.standsIn(saved_names, saved_before);
             self.defer_vars = saved_vars;
             self.tail_floor = saved_floor;
             self.label = saved_label;
@@ -1187,8 +1377,14 @@ const Lowerer = struct {
         self.defer_vars = @intCast(self.f.vars.items.len);
         try self.pushRegion();
         if (body.isKind(.block)) {
-            for (ir.Block.stmts(body)) |s| try self.stmt(s);
-        } else try self.stmt(body);
+            for (ir.Block.stmts(body), 0..) |s, i| {
+                self.standsIn(&.{}, ir.Block.stmts(body)[0..i]);
+                try self.stmt(s);
+            }
+        } else {
+            self.standsIn(&.{}, &.{});
+            try self.stmt(body);
+        }
         try self.popRegion(self.posOf(body));
     }
 
@@ -1229,6 +1425,7 @@ const Lowerer = struct {
         const r = self.regions.items.len - 1 - under;
         try self.regions.items[r].vars.append(self.a, v);
         try self.region_of.put(self.a, v, r);
+        if (under == 0) try self.fresh.append(self.a, v);
         return v;
     }
 
@@ -1293,7 +1490,9 @@ const Lowerer = struct {
             },
             // Registered on the scope under the statement's temporaries;
             // its body runs at the scope's exits (`killRegion`).
+            .gives_up => try self.giveUp(s),
             .@"defer", .@"errdefer" => {
+                if (k == .@"errdefer") try self.dropsNoOuter(ir.get(s, .body));
                 const scope = &self.regions.items[self.regions.items.len - 2];
                 try scope.defers.append(self.a, .{ .body = ir.get(s, .body), .err = k == .@"errdefer", .at = scope.vars.items.len });
             },
@@ -1323,7 +1522,9 @@ const Lowerer = struct {
                 _ = try self.resultsValue(rhs, self.regions.items.len - 1);
                 return;
             }
-            _ = try self.eval(rhs, .take, try self.discardedValue(rhs));
+            // One written `_ = <t` is given up there, by its `<` (T3).
+            const v = try self.eval(rhs, .take, try self.discardedValue(rhs));
+            if (rhs.isKind(.move)) if (v) |x| if (self.f.vars.items[x].owes()) try self.absent(try self.one(x), pos);
             return;
         }
         if (assignedThrough(target)) return self.assignThrough(target, rhs, op.operator() != null, pos);
@@ -1337,6 +1538,7 @@ const Lowerer = struct {
                 return abstain("an assignment to a name the lowering did not bind");
             }
             if (declares) {
+                if (ir.Set.type(s) != .nil) try self.writtenType(sym.ty, pos);
                 // The value first, then the binding (Core §6).
                 // A stack closure is bound to a local, which is fixed
                 // (Core §7, SPEC "Stack closures").
@@ -1390,7 +1592,7 @@ const Lowerer = struct {
                 // into a field (`readWanted`), so `w = ?a` writes an Int.
                 const want = try self.innerOf(xv.ty);
                 const v = try self.readWanted(try self.eval(rhs, .take, want), want, pos);
-                try self.emit(.{ .pos = pos, .what = .assign, .reads = try self.list(v), .uses = try self.one(x), .weak = x, .through = try self.one(x), .access = .{ .root = x, .deref = true, .kind = .write } });
+                try self.emit(.{ .pos = pos, .what = .assign, .reads = try self.list(v), .uses = try self.one(x), .weak = x, .through = try self.one(x), .access = .{ .root = x, .deref = true, .kind = .write }, .writes_over = self.canFail(want) });
                 return;
             }
             const v = try self.storedValue(rhs, xv.ty);
@@ -1532,7 +1734,7 @@ const Lowerer = struct {
             try self.emit(.{ .pos = pos, .what = .assign, .reads = try self.list(v), .uses = try self.one(w), .access = .{ .root = w, .deref = true, .kind = .write } });
             return;
         }
-        try self.emit(.{ .pos = pos, .what = .assign, .reads = try self.list(v), .uses = try self.one(w), .weak = w, .through = try self.one(w), .access = .{ .root = w, .deref = true, .kind = .write } });
+        try self.emit(.{ .pos = pos, .what = .assign, .reads = try self.list(v), .uses = try self.one(w), .weak = w, .through = try self.one(w), .access = .{ .root = w, .deref = true, .kind = .write }, .writes_over = self.canFail(try self.innerOf(view_ty)) });
     }
 
     /// Whether assignment target `e` is assigned through: a call, or a
@@ -1582,6 +1784,7 @@ const Lowerer = struct {
                 const on = try self.newBlock();
                 try self.branch(on, exit);
                 self.cur = exit;
+                try self.absent(parts, pos);
                 if (slot) |sl| try self.propagateError(sl, pos) else try self.ret(&.{}, pos, .no);
                 self.cur = on;
                 return parts;
@@ -1596,6 +1799,7 @@ const Lowerer = struct {
                 const other = try self.newBlock();
                 try self.branch(ok, other);
                 self.cur = other;
+                try self.absent(parts, pos);
                 // The error a `catch` binds lives in its handler.
                 const binds = if (slot) |sl| try self.catchError(sl, ir.Catch.name(value), pos) else false;
                 if (handler.isKind(.@"return") or handler.isKind(.panic) or self.ctx.neverReturns(handler)) try self.stmtIn(handler) else try self.jump(handler);
@@ -1865,13 +2069,14 @@ const Lowerer = struct {
     fn dropStmt(self: *Lowerer, s: Sexp) Error!void {
         const name = ir.Drop.target(s);
         if (name != .src) {
-            _ = try self.eval(name, .take, null);
+            // Given up where it stands, by its `<` (T3).
+            if (try self.eval(name, .take, null)) |v| if (self.f.vars.items[v].owes()) try self.absent(try self.one(v), self.posOf(s));
             return;
         }
         const x = self.varOf(name) orelse return abstain("a drop of something not a local");
         const xv = self.f.vars.items[x];
         // What a parameter views, the caller owns (SPEC §7 "Drop").
-        if (xv.param and self.ctx.types.get(xv.ty) != .string_view and !self.standsForText(xv.ty) and xv.kind != .owning and xv.kind != .plain) {
+        if (self.viewOfCaller(x)) {
             return self.found(.C5, self.posOf(s), "a parameter's view is the caller's; it is not dropped here", .{});
         }
         try self.keptByDefer(x, self.posOf(s));
@@ -1885,7 +2090,7 @@ const Lowerer = struct {
         }
         // A payload seen through a view is the subject's (§5).
         if (xv.alias) return self.found(.C7, self.posOf(s), "a payload seen through a view is not dropped; take the subject with `<`", .{});
-        try self.emit(.{ .pos = self.posOf(s), .what = .kill, .uses = try self.one(x), .kill = x, .access = .{ .root = x, .kind = .whole } });
+        try self.emit(.{ .pos = self.posOf(s), .what = .kill, .uses = try self.one(x), .kill = x, .given_up = true, .access = .{ .root = x, .kind = .whole } });
     }
 
     /// An `if`, as a statement (`j` null) or a value stored in `j`.
@@ -1894,6 +2099,9 @@ const Lowerer = struct {
         const floor = self.tail_floor;
         self.tail_floor = null;
         defer self.tail_floor = floor;
+        const outer = self.fresh;
+        self.fresh = .empty;
+        defer self.fresh = outer;
         var held: ?Held = null;
         var held_parts: ?[]const VarId = null;
         if (cond.isKind(.as)) {
@@ -1909,7 +2117,8 @@ const Lowerer = struct {
         const x = try self.newBlock();
         const els = ir.If.@"else"(e);
         if (els == .nil and j != null) return abstain("an `if` value without `else`");
-        const el = if (els == .nil) x else try self.newBlock();
+        // A call that gave none on the other path has no results there.
+        const el = if (els == .nil and held_parts == null) x else try self.newBlock();
         try self.branch(t, el);
         self.cur = t;
         // A branch is no statement of its own (Core §3): a value branch's
@@ -1925,9 +2134,13 @@ const Lowerer = struct {
         self.kinds.widen(mark);
         if (region) try self.popRegion(self.posOf(e));
         try self.goto(x);
-        if (els != .nil) {
+        self.fresh = .empty;
+        if (el != x) {
             self.cur = el;
-            if (j) |jv| try self.valueInto(els, how, jv) else if (els.isKind(.@"if")) try self.stmt(els) else try self.blockStmts(els);
+            if (held_parts) |hp| try self.absent(hp, self.posOf(e));
+            if (els != .nil) {
+                if (j) |jv| try self.valueInto(els, how, jv) else if (els.isKind(.@"if")) try self.stmt(els) else try self.blockStmts(els);
+            }
             try self.goto(x);
         }
         self.cur = x;
@@ -1953,6 +2166,7 @@ const Lowerer = struct {
         self.kinds.widen(mark);
         for (0..pushed) |_| try self.popRegion(self.posOf(e));
         try self.goto(x);
+        self.fresh = .empty;
         if (els != .nil) {
             self.cur = el;
             if (j) |jv| try self.valueInto(els, how, jv) else if (els.isKind(.@"if")) try self.stmt(els) else try self.blockStmts(els);
@@ -2017,6 +2231,7 @@ const Lowerer = struct {
             try self.branch(ok, no);
             // A failing part leaves the regions of the parts so far.
             self.cur = no;
+            if (held_parts) |hp| try self.absent(hp, self.posOf(p));
             var k: usize = 0;
             while (k < pushed) : (k += 1) try self.killRegion(self.regions.items[self.regions.items.len - 1 - k], self.posOf(p), false);
             try self.goto(fail);
@@ -2533,6 +2748,9 @@ const Lowerer = struct {
     fn matchInto(self: *Lowerer, e: Sexp, how: How, j: ?VarId) Error!void {
         const label = self.label;
         self.label = null;
+        const outer = self.fresh;
+        self.fresh = .empty;
+        defer self.fresh = outer;
         const pos = self.posOf(e);
         const floor = self.tail_floor;
         self.tail_floor = null;
@@ -2557,6 +2775,7 @@ const Lowerer = struct {
             if (sure or !falls) try self.goto(body) else try self.branch(body, next);
             self.cur = body;
             try self.pushRegion();
+            self.fresh = .empty;
             if (!gone) try self.bindPattern(pattern, h);
             const mark = try self.kinds.narrow(if (guard != .nil) try self.plainTests(guard) else &.{});
             defer self.kinds.widen(mark);
@@ -2565,9 +2784,13 @@ const Lowerer = struct {
                 const held_blk = try self.newBlock();
                 const fail = try self.newBlock();
                 try self.branch(held_blk, if (falls) fail else held_blk);
-                // A failed guard leaves the arm's bindings.
+                // A failed guard leaves the arm's bindings, and what they
+                // took of the subject in it.
                 self.cur = fail;
+                self.put_back = true;
                 try self.killRegion(self.regions.items[self.regions.items.len - 1], self.posOf(guard), false);
+                self.put_back = false;
+                if (self.f.vars.items[h.v].owes()) try self.emit(.{ .pos = self.posOf(guard), .what = .use, .asks = try self.one(h.v) });
                 try self.goto(next);
                 self.cur = held_blk;
             }
@@ -2782,6 +3005,7 @@ const Lowerer = struct {
     fn labeledBlock(self: *Lowerer, label: []const u8, b: Sexp) Error!void {
         const x = try self.newBlock();
         try self.loops.append(self.a, .{ .label = label, .brk = x, .cont = null, .depth = self.regions.items.len, .value = null });
+        self.fresh = .empty;
         try self.blockStmts(b);
         _ = self.loops.pop();
         try self.goto(x);
@@ -2789,15 +3013,25 @@ const Lowerer = struct {
     }
 
     fn blockStmts(self: *Lowerer, b: Sexp) Error!void {
-        if (!b.isKind(.block)) return self.stmt(b);
+        const names = try self.bodyNames();
+        if (!b.isKind(.block)) {
+            self.standsIn(names, &.{});
+            return self.stmt(b);
+        }
         try self.pushRegion();
-        for (ir.Block.stmts(b)) |s| try self.stmt(s);
+        for (ir.Block.stmts(b), 0..) |s, i| {
+            self.standsIn(names, ir.Block.stmts(b)[0..i]);
+            try self.stmt(s);
+        }
         try self.popRegion(self.posOf(b));
     }
 
     fn whileStmt(self: *Lowerer, s: Sexp, loop_value: ?VarId) Error!void {
         const label = self.label;
         self.label = null;
+        const outer = self.fresh;
+        self.fresh = .empty;
+        defer self.fresh = outer;
         const cond = ir.While.cond(s);
         if (rig.bindsInCondition(cond)) return self.whileChain(s, label, loop_value);
         const h = try self.newBlock();
@@ -2891,6 +3125,9 @@ const Lowerer = struct {
     fn forStmt(self: *Lowerer, s: Sexp, loop_value: ?VarId) Error!void {
         const label = self.label;
         self.label = null;
+        const outer = self.fresh;
+        self.fresh = .empty;
+        defer self.fresh = outer;
         const mode = ir.For.mode(s).tag;
         const source = ir.For.source(s);
         const pos = self.posOf(s);
@@ -3004,7 +3241,11 @@ const Lowerer = struct {
             const iv = try self.bind(idx_leaf, 0);
             try self.emit(.{ .pos = pos, .what = .make, .def = iv });
         }
-        for (ir.Block.stmts(ir.For.body(s))) |st| try self.stmt(st);
+        const names = try self.bodyNames();
+        for (ir.Block.stmts(ir.For.body(s)), 0..) |st, i| {
+            self.standsIn(names, ir.Block.stmts(ir.For.body(s))[0..i]);
+            try self.stmt(st);
+        }
         try self.popRegion(pos);
         try self.goto(h);
         _ = self.loops.pop();
@@ -3089,11 +3330,33 @@ const Lowerer = struct {
         try self.popRegion(self.posOf(e));
         if (self.cur == null) return;
         // The function fails when it returns an error value (SPEC
-        // "Failing"): always for one, on some paths for a branching value
-        // with an error leaf.
+        // "Failing"): always where every branch gives one, on some paths
+        // for a branching value with an error leaf.
         const ty = self.f.vars.items[r].ty;
-        const fails: Fails = if (sema.isErrorValue(self.ctx, ty)) .yes else if (self.ctx.types.get(ty) == .fallible) .maybe else .no;
+        const fails: Fails = if (try self.surelyFails(e)) .yes else if (self.ctx.types.get(ty) == .fallible) .maybe else .no;
         try self.ret(try self.one(r), self.posOf(e), fails);
+    }
+
+    /// Whether the function surely fails by giving `e`: `e` is an error
+    /// value, or branches, and each branch that gives a value gives one
+    /// (Core s3: "a `return` that may also succeed is not such a place").
+    fn surelyFails(self: *Lowerer, e: Sexp) Error!bool {
+        // A `fun` whose result cannot fail gives an error as its value; a
+        // `sub`'s result is `void`, whether it can fail or not.
+        if (self.ret_ty) |rt| switch (self.ctx.types.get(rt)) {
+            .fallible, .void => {},
+            else => return false,
+        };
+        var leaves: std.ArrayList(Sexp) = .empty;
+        if (!try self.joinLeaves(e, &leaves)) try leaves.append(self.a, e);
+        var gives = false;
+        for (leaves.items) |leaf| {
+            // A branch that gives nothing leaves by a way of its own.
+            if (leaf.isKind(.@"return") or leaf.isKind(.panic) or self.ctx.neverReturns(leaf)) continue;
+            if (!sema.isErrorValue(self.ctx, try self.typeOf(leaf))) return false;
+            gives = true;
+        }
+        return gives;
     }
 
     /// `return a, b`: each part leaves the function as `return x` does,
@@ -3173,6 +3436,9 @@ const Lowerer = struct {
 
     fn retPath(self: *Lowerer, r: []const VarId, pos: u32, fails: bool) Error!void {
         try self.unwind(0, pos, fails);
+        // An error that leaves a closure called once gives up what its body
+        // names of what it took.
+        if (fails) for (self.taken.items) |v| if (self.given_up.contains(v)) try self.absent(try self.one(v), pos);
         // A write parameter's caller sees what it holds (Core s7).
         try self.emit(.{ .pos = pos, .what = .ret, .reads = r, .keep = self.write_params.items });
         self.cur = null;
@@ -3243,9 +3509,14 @@ const Lowerer = struct {
             .block => {
                 const stmts = ir.Block.stmts(e);
                 if (stmts.len == 0) return abstain("an empty block value");
+                const names = try self.bodyNames();
                 try self.pushRegion();
-                for (stmts[0 .. stmts.len - 1]) |s| try self.stmt(s);
+                for (stmts[0 .. stmts.len - 1], 0..) |s, i| {
+                    self.standsIn(names, stmts[0..i]);
+                    try self.stmt(s);
+                }
                 const last = stmts[stmts.len - 1];
+                self.standsIn(names, stmts[0 .. stmts.len - 1]);
                 if (self.isValue(last)) {
                     try self.reachable();
                     const saved = self.tail_floor;
@@ -3308,7 +3579,7 @@ const Lowerer = struct {
                 if (ours) try out.append(self.a, e);
                 return;
             },
-            .lambda, .@"defer", .@"errdefer" => return,
+            .lambda, .@"defer", .@"errdefer", .gives_up => return,
             // A loop inside labeled `label` too: every jump inside names it.
             .labeled => if (label != null and std.mem.eql(u8, leafText(ir.Labeled.label(e), self.src), label.?)) return,
             // An inner `for`'s source is outside it.
@@ -3328,6 +3599,9 @@ const Lowerer = struct {
     /// the parent's context).
     fn fallback(self: *Lowerer, e: Sexp, how: How, j: VarId) Error!void {
         const pos = self.posOf(e);
+        const outer = self.fresh;
+        self.fresh = .empty;
+        defer self.fresh = outer;
         const left = if (e.isKind(.@"??")) ir.get(e, .left) else ir.Catch.value(e);
         const slot = if (e.isKind(.@"catch")) try self.errorSlot(left, pos) else null;
         // The left value is unwrapped, not the value itself: a bare name
@@ -3338,6 +3612,7 @@ const Lowerer = struct {
         const x = try self.newBlock();
         try self.branch(ok, other);
         self.cur = ok;
+        try self.present(v, pos);
         if (if (self.read_leaves.get(j) == null) try self.viewsMadeLeft(e, left, v) else null) |ty| {
             // The value a made left gives, viewed (`?mk() ?? r` is): a
             // temporary of its statement, held where its error is
@@ -3507,8 +3782,7 @@ const Lowerer = struct {
         const pos = self.posOf(e);
         var reads: std.ArrayList(VarId) = .empty;
         for (ir.Builtin.args(e)) |arg| {
-            // An operand that names a type (`$sizeOf(Int)`).
-            if (self.ctx.typeOf(arg) == null) continue;
+            if (self.namesType(arg)) continue;
             if (try self.eval(arg, .read, null)) |v| try reads.append(self.a, v);
         }
         try self.emit(.{ .pos = pos, .what = .use, .uses = reads.items });
@@ -3516,6 +3790,16 @@ const Lowerer = struct {
         if (ty == self.ctx.types.void_id) return null;
         if ((try self.kinds.of(ty)).kind != .plain) return abstain("a builtin's result that is no plain data");
         return null;
+    }
+
+    /// Whether an operand of a builtin names a type (`$size(Int)`), one that
+    /// may be none or fail among them: the `?` of `$size(Int?)` unwraps
+    /// nothing, and nothing leaves there.
+    fn namesType(self: *Lowerer, arg: Sexp) bool {
+        var x = arg;
+        while (x.isKind(.propagate) or x.isKind(.propagate_none)) x = ir.get(x, .value);
+        if (self.ctx.instanceOf(x)) |i| return i == .type;
+        return self.ctx.typeOf(x) == null;
     }
 
     /// `e`, what `e!`, `e?`, `e ?? d`, or `e catch h` unwraps: a
@@ -3660,6 +3944,7 @@ const Lowerer = struct {
                 // holds; `e?` returns `none`.
                 if (slot) |sl| try self.propagateError(sl, pos) else try self.ret(&.{}, pos, .no);
                 self.cur = on;
+                try self.present(v, pos);
                 return v;
             },
             .array => {
@@ -4301,7 +4586,15 @@ const Lowerer = struct {
             const v = switch (sema.captureModeOf(cap).?) {
                 .cap_read => try self.viewPlace(p, .read, leaf, sym.ty),
                 .cap_write => try self.viewPlace(p, .write, leaf, sym.ty),
-                .cap_move => try self.moveWhole(outer, leaf.src.pos),
+                .cap_move => blk: {
+                    const t = try self.moveWhole(outer, leaf.src.pos);
+                    // Called once, it waits for the task it takes. Another
+                    // drops it, which a task that gives a write view is
+                    // not given away for (Core §5).
+                    const tv = &self.f.vars.items[t];
+                    if (tv.task and (self.ctx.isOnceCapture(sym_id) or !tv.gives_write)) tv.waits = true;
+                    break :blk t;
+                },
                 .cap_clone, .cap_weak => blk: {
                     // `|+x|` makes what `+x` makes (Core §7): through a
                     // view, a value that carries no loan on what the view
@@ -4338,6 +4631,7 @@ const Lowerer = struct {
         // A closure made where `$plain` narrowed runs only there.
         try inner.kinds.narrowed.appendSlice(self.a, self.kinds.narrowed.items);
         inner.module = self.module;
+        inner.write_items = self.write_items;
         inner.runClosure(e) catch |err| switch (err) {
             error.Found => {},
             else => |x| return x,
@@ -4355,12 +4649,16 @@ const Lowerer = struct {
         // An owned closure's environment is dropped by its last count,
         // wherever that goes.
         if (drops and owned) return abstain("an owned closure holding a value with a `drop` body");
+        var lets_out: std.ArrayList(VarId) = .empty;
+        for (parts.items, 0..) |pv, i| {
+            if (std.mem.findScalar(VarId, inner.f.lets_out.items, inner.f.params.items[i]) != null) try lets_out.append(self.a, pv);
+        }
         const t = try self.temp(try self.typeOf(e), pos);
         // A stack closure's environment is dropped where the closure is
         // (Core §7: its life ends at its last use, and its drop then runs
         // its captures' drops), so it keeps their loans until then.
         self.f.vars.items[t].drop_reads = drops;
-        try self.emit(.{ .pos = pos, .what = .make, .moves = parts.items, .def = t, .no_loans = owned });
+        try self.emit(.{ .pos = pos, .what = .make, .moves = parts.items, .def = t, .no_loans = owned, .lets_out = lets_out.items });
         // Its calls may store what it captured through what it captured
         // to write, as a call's write arguments may (SPEC §11 "Captures";
         // what one call received it never stores there, as checked in
@@ -5009,6 +5307,8 @@ const Lowerer = struct {
         // type parameter declares (`Map[Int, ?T]`'s `put` value, a `?T`;
         // `paramViews`).
         var param_views: []const ?TypeId = &.{};
+        // The type a method or a function of a type is called on.
+        var recv_type: ?TypeId = null;
         var all_read = false;
         // `print`, `warn`, and `String`, whose arguments are views (Core
         // §6): a view handed over stays in use until the call returns.
@@ -5133,6 +5433,7 @@ const Lowerer = struct {
             } else obj.isKind(.member) and self.ctx.typeOf(obj) == null;
             if (static) {
                 // A variant's constructor, or a function of the type.
+                recv_type = inst;
                 const ft: ?sema.Type = if (self.ctx.typeOf(callee)) |t| self.ctx.types.get(t) else null;
                 if (ft != null and ft.? == .function) {
                     // A built-in's method called through its type, self
@@ -5170,6 +5471,7 @@ const Lowerer = struct {
                 const recv_mode, const fn_params = try self.method(e, callee);
                 const recv_obj = if (obj.isKind(.read) or obj.isKind(.write) or obj.isKind(.move)) ir.get(obj, .operand) else obj;
                 const recv_ty = try self.typeOf(recv_obj);
+                recv_type = recv_ty;
                 // What a channel is sent, it holds until a task takes it:
                 // a channel is a shared home (SPEC "Channels").
                 cell_store = self.sharedHome(recv_ty) and if (fn_params) |fp| fp.builtin or fp.arm else true;
@@ -5424,7 +5726,9 @@ const Lowerer = struct {
             // A view given to a parameter that is one at this instance
             // (`!m.put(1, ?x)` of a `Map[Int, ?Int]`) goes as the view, with
             // its loans (Core s7), and is no read of what it sees.
-            const takes_view = if (param_view) |pv| self.isViewUnder(pv) else false;
+            // So does a write view given to one that an associated type
+            // declares (`x: M.Item`), where that is a write view here.
+            const takes_view = (if (param_view) |pv| self.isViewUnder(pv) else false) or (if (param_at) |fi| try self.itemIsWriteView(e, recv_type, sig.?.ctx, sig.?.f.params[fi]) else false);
             if (bare_view == null and !takes_view and ((arg_how == .take and (!is_ctor or cell_store)) or all_read)) v = try self.readThrough(v, self.posOf(val));
             // Core §6: "Whatever else an earlier argument or operand hands
             // over (a view, which `print` and `String` arguments are; ...)
@@ -5488,6 +5792,7 @@ const Lowerer = struct {
         // (`closure`), never in what its call is given: its call stores
         // none of its own loans.
         if (called) |cv| if (std.mem.findScalar(VarId, no_store.items, cv) == null) try no_store.append(self.a, cv);
+        if (self.ctx.taskJoinOf(e) != null) try self.joinsTasks(moves.items, pos);
         const rt = try self.typeOf(e);
         const rinfo = self.ctx.types.get(rt);
         // An arm is a value the select reads, which holds what the arm was
@@ -5578,7 +5883,14 @@ const Lowerer = struct {
             .task_writes = ir.Call.task(e) != .nil,
         });
         if (elem_from) |from| if (result) |r| {
-            try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(from), .def = r });
+            // A task taken out through a write view of the List is what the
+            // List held: it carries the List's own loans (Core §5,
+            // `untake`), and only reads by them, as none that writes gets
+            // into a List (T2). The write loan on the List stays with it
+            // too (`heldLoans`), so while the task may run, `l.len` and
+            // `<l` are refused there: more than the Core asks, and before
+            // the loan on what the task reads is come to.
+            try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(from), .def = r, .untake = self.f.vars.items[r].holds_task });
         };
         // A slice the call returns views the elements of what its
         // arguments view, so a view reached through it carries their
@@ -5599,7 +5911,7 @@ const Lowerer = struct {
                     if (std.mem.findScalar(VarId, whole.no_result, v) == null) try self.ownLoans(result.?, v, pos);
                 };
             } else if (result) |r| if (self.f.vars.items[r].holds_views) for ([_][]const VarId{ reads.items, moves.items }) |g| for (g) |v| {
-                if (std.mem.findScalar(VarId, whole.no_result, v) == null) try self.heldLoans(r, v, pos);
+                if (std.mem.findScalar(VarId, whole.no_result, v) == null) try self.heldLoans(r, v, ir.Call.task(e) != .nil, pos);
             };
         }
         // A `from` that names paths of self (Core s7): the result carries
@@ -5799,14 +6111,17 @@ const Lowerer = struct {
     /// it is reached through from `from` (Core s7): it gets a write loan
     /// of its own on what that view's write loans are on, which the call's
     /// read result leaves out, so the view stays live while `r` does. The
-    /// loan points as the view's does.
-    fn heldLoans(self: *Lowerer, r: VarId, from: VarId, pos: u32) Error!void {
+    /// loan points as the view's does. A task `r` holds keeps the loan, and
+    /// does not write by it (`core.Loan.stored`), unless the call `makes`
+    /// it: it comes out of a place, and none that writes gets into one (T2).
+    fn heldLoans(self: *Lowerer, r: VarId, from: VarId, makes: bool, pos: u32) Error!void {
         var loans: std.ArrayList(core.LoanId) = .empty;
         var held: std.ArrayList(core.LoanId) = .empty;
         try self.viewLoans(from, &loans, &held);
         for (held.items) |l| if (self.f.loans.items[l].mode != .read) {
             var own = self.f.loans.items[l];
             own.pos = pos;
+            if (!makes and self.f.vars.items[r].holds_task) own.stored = true;
             try self.f.loans.append(self.a, own);
             const id: core.LoanId = @intCast(self.f.loans.items.len - 1);
             try self.emit(.{ .pos = pos, .what = .view, .reads = try self.one(r), .def = r, .loan = id });
@@ -5890,6 +6205,20 @@ const Lowerer = struct {
             if (std.mem.findScalar(VarId, carried.items, v) == null and std.mem.findScalar(VarId, no_result.items, v) == null) try no_result.append(self.a, v);
         };
         return .{ .no_result = no_result.items, .result_loan = result_loan, .by_paths = by_paths };
+    }
+
+    /// `task.all` waits for what it takes, `given`: a task that gives a
+    /// write view may be among them (Core §5), but one, as at most one of
+    /// a call's several results is a write view (Core §7).
+    fn joinsTasks(self: *Lowerer, given: []const VarId, pos: u32) Error!void {
+        var writes = false;
+        for (given) |v| {
+            const vv = &self.f.vars.items[v];
+            if (!vv.gives_write) continue;
+            if (writes) return self.found(.W1, pos, "two of a call's results are write views", .{});
+            writes = true;
+            vv.waits = true;
+        }
     }
 
     /// Whether `ty` is a List, or a view of one.
@@ -6314,6 +6643,7 @@ const Lowerer = struct {
     /// a generic body, a call at its own type parameters is that body's
     /// to answer for its instances (`t_calls`).
     fn genericCall(self: *Lowerer, e: Sexp, type_args: []const TypeId) Error!void {
+        try self.standsForNoWrite(type_args, self.posOf(e));
         try self.boundFacts(e, type_args);
         try self.writeItems(e, type_args);
         if (self.instanceWritten()) return;
@@ -6565,7 +6895,7 @@ const Lowerer = struct {
         const c = self.calleeDecl(e) orelse return self.deferAbstain("a generic instance whose associated type is a write view");
         switch (try writeFinding(self.a, c, writes.items)) {
             .clean, .pending => {},
-            .found => |x| return self.found(.W1, self.posOf(e), "at this instance, whose associated type is a write view, the body breaks a rule ({s})", .{x.reason}),
+            .found => |x| return self.found(x.rule, self.posOf(e), "at this instance, whose associated type is a write view, the body breaks a rule ({s})", .{x.reason}),
             .unknown => try self.deferAbstain("a generic instance whose associated type is a write view"),
         }
     }
@@ -6581,6 +6911,43 @@ const Lowerer = struct {
             if (self.wantsWriteView(t)) try out.append(self.a, item);
             try self.addWriteItems(item, home.ref(x), t, out);
         }
+    }
+
+    /// Whether a parameter of what `e` calls, declared `pt` in `ctx`, is an
+    /// associated type (`x: M.Item`, `x: M.Item?`) that is a write view at
+    /// this call: of a type parameter the call gives, or of one of `recv`,
+    /// the type it is called on.
+    fn itemIsWriteView(self: *Lowerer, e: Sexp, recv: ?TypeId, ctx: *const sema.SemContext, pt: TypeId) Error!bool {
+        const at = switch (ctx.types.get(pt)) {
+            .type_var => |v| v,
+            .optional => |inner| return self.itemIsWriteView(e, recv, ctx, inner),
+            .fallible => |f| return self.itemIsWriteView(e, recv, ctx, f.ok),
+            else => return false,
+        };
+        if (sema.symbolAt(self.ctx, at).assoc_of == null) return false;
+        if (self.ctx.genericCallOf(e)) |gc| for (gc.params, 0..) |p, i| {
+            if (i < gc.type_args.len and gc.type_args[i] != sema.type_invalid and try self.writeItemAt(p, gc.type_args[i], at)) return true;
+        };
+        const on = sema.unwrapViews(self.ctx, recv orelse return false);
+        switch (self.ctx.types.get(on)) {
+            .parameterized_nominal => |pn| for (sema.paramRefs(self.ctx, pn.sym), 0..) |p, i| {
+                if (i < pn.args.len and try self.writeItemAt(p, pn.args[i], at)) return true;
+            },
+            else => {},
+        }
+        return false;
+    }
+
+    /// Whether `at` is an associated type `from` leads to, a write view
+    /// where `from` is `base`.
+    fn writeItemAt(self: *Lowerer, from: sema.SymbolRef, base: TypeId, at: sema.SymbolRef) Error!bool {
+        const home = sema.homeOf(self.ctx, from);
+        for (home.symbols.items[from.sym].assoc) |x| {
+            const t = try self.itemAt(home, x, base) orelse continue;
+            if (home.ref(x) == at) return self.wantsWriteView(t);
+            if (try self.writeItemAt(home.ref(x), t, at)) return true;
+        }
+        return false;
     }
 
     /// The marker facts a call's bounds name of the associated types of

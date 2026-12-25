@@ -36,6 +36,7 @@ sub main()!
   l = net.listen("127.0.0.1:0")!
   port = l.port()
   t = serve_file(<l)&
+  errdefer <t
   c = net.connect(String("127.0.0.1:", port))!
   got = file.create("out/got.txt")!
   print(io.copy(!c, !got)!, >t!)

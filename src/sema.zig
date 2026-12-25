@@ -2895,6 +2895,10 @@ pub const Facts = struct {
     /// `E.name` nodes that name a member of an error set `E`, through
     /// its module or an alias.
     error_members: FastMap(NodeKey, void) = .empty,
+    /// `errdefer <u` lines -> `u`. The name's leaf is in no other column,
+    /// so no pass that looks for uses of `u` finds one: the line reads
+    /// nothing and changes nothing of the code made of `u`.
+    given_up: FastMap(NodeKey, SymbolId) = .empty,
     /// `T.name` reading a constant of type `T` (`Field.is_constant`),
     /// which emit writes as the call of its method.
     type_constants: FastMap(NodeKey, void) = .empty,
@@ -4175,7 +4179,7 @@ fn witnessBaseName(home: *const SemContext, a: std.mem.Allocator, index: u32) st
 fn writeFactValue(ctx: *const SemContext, a: std.mem.Allocator, w: *std.Io.Writer, comptime name: []const u8, v: anytype) !void {
     const V = @TypeOf(v);
     if (V == void) return;
-    if (comptime std.mem.eql(u8, name, "names")) {
+    if (comptime std.mem.eql(u8, name, "names") or std.mem.eql(u8, name, "given_up")) {
         const sym = ctx.symbols.items[v];
         return w.print(" {s} {s}", .{ sym.name, @tagName(sym.kind) });
     }
@@ -5484,7 +5488,7 @@ pub const BodyFailure = struct {
     /// it or an early way out, and whether `<name` there would throw it away.
     pub const Lost = struct {
         name: []const u8,
-        where: enum { end, some_paths, earlier },
+        where: enum { end, some_paths, earlier, passed_on },
         discard: bool,
     };
 };
@@ -6859,6 +6863,13 @@ pub const SemContext = struct {
         return std.mem.concat(self.arena.allocator(), u8, &.{ "Float(", text, ")" });
     }
 
+    /// The line of `pos` in the file it is in, for a message that names one:
+    /// a module of several files is one source.
+    pub fn lineOf(self: *const SemContext, pos: u32) u32 {
+        const at = (diag.File{ .source = self.source, .path = "", .parts = self.parts }).locate(pos);
+        return diag.lineCol(at.text, pos - at.start).line;
+    }
+
     /// The edit that adds `use` of module `row.new` to the file `pos` is
     /// in: after its last `use` at the margin, or, when it has none,
     /// before its first line of code and the comment lines just above
@@ -7836,8 +7847,10 @@ pub const SemContext = struct {
     }
 
     /// `exitFails` of a `return`'s operand, or a branch of it; null for one
-    /// that gives no value, a jump. What cannot be told may do either.
-    fn leafFails(self: *const SemContext, e: Sexp) ?Fails {
+    /// that gives no value (`leaves`). What cannot be told may do either.
+    fn leafFails(self: *const SemContext, branch: Sexp) ?Fails {
+        const e = tailOf(branch);
+        if (self.leaves(e)) return null;
         if (self.isFailingLeaf(e)) return .yes;
         if (isNoneLeaf(self, e)) return .no;
         if (e.kind()) |k| switch (k) {
@@ -7847,7 +7860,6 @@ pub const SemContext = struct {
                 for (ir.Match.arms(e)) |arm| out = eitherFails(out, self.leafFails(ir.Arm.body(arm)));
                 return out;
             },
-            .@"return", .@"break", .@"continue", .panic => return null,
             else => {},
         };
         const ty = self.typeOf(e) orelse return .may;
@@ -7869,6 +7881,12 @@ pub const SemContext = struct {
 
     pub fn isErrorMember(self: *const SemContext, node: Sexp) bool {
         return self.facts.error_members.contains(nodeKey(node) orelse return false);
+    }
+
+    /// The binding the line `node`, `errdefer <u`, names; null where the
+    /// resolver reported it.
+    pub fn givenUp(self: *const SemContext, node: Sexp) ?SymbolId {
+        return self.facts.given_up.get(nodeKey(node) orelse return null);
     }
 
     pub fn isTypeConstant(self: *const SemContext, node: Sexp) bool {
@@ -21568,7 +21586,7 @@ fn shapeOf(source: []const u8, node: Sexp) Shape {
         // Declarations and their parts.
         .module, .use, .fun, .sub, .@"struct", .@"enum", .errors, .error_join, .generic_struct, .generic_enum, .api, .api_type, .api_add, .type, .@"test", .@"pub", .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .drop_decl, .@"inline", .called, .rarely, .@":", .bound, .assoc_bound, .default, .group_param, .valued, .none_value, .variant, .captures, .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write => .none,
         // Statements, and the parts of statements, conditions, and calls.
-        .set, .destructure, .results, .drop, .pass, .@"defer", .@"errdefer", .as, .as_results, .as_pattern, .as_match, .shadow, .@"+=", .@"-=", .@"*=", .@"/=", .@"%=", .@"+%=", .@"-%=", .@"*%=", .@"+|=", .@"-|=", .@"&=", .@"|=", .@"^=", .@"<<=", .@"<<%=", .@">>=", .iter, .kwarg, .spread => .none,
+        .set, .destructure, .results, .drop, .gives_up, .pass, .@"defer", .@"errdefer", .as, .as_results, .as_pattern, .as_match, .shadow, .@"+=", .@"-=", .@"*=", .@"/=", .@"%=", .@"+%=", .@"-%=", .@"*%=", .@"+|=", .@"-|=", .@"&=", .@"|=", .@"^=", .@"<<=", .@"<<%=", .@">>=", .iter, .kwarg, .spread => .none,
         // `.(fields)`'s `.`, which stands for the type its call makes.
         .dot_type => .none,
         // Patterns and arms.
@@ -22503,7 +22521,7 @@ pub fn changeLine(ctx: *const SemContext, id: SymbolId) ?u32 {
         const at = ctx.span(node).start;
         if (at > sym.decl_pos and (first == null or at < first.?)) first = at;
     }
-    return diag.lineCol(ctx.source, first orelse return null).line;
+    return ctx.lineOf(first orelse return null);
 }
 
 /// Why a value Rig needs is not known when it checks the program: the

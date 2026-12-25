@@ -2038,6 +2038,8 @@ test "method bounds program: add view", "v 1"
     a = Bag(v: ?t)
     print(?a.out(), a.show())
 
+# A known limit, not the rule: a `T: Copy` copies, so by SPEC this passes.
+# Until it does, write `return +x, x` (docs/internals/backlog.md).
 fail "method bounds program: ret twice", "5:13: use of `x` after move", errors: 1
   obj Bag[T]
     v: T

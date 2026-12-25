@@ -405,8 +405,8 @@ directory.
 | `write(path: ?String, data: []U8, parents: Bool = false)!` | writes `data`, bytes or text, as the whole file at `path`, creating it or replacing what it holds |
 | `append(path: ?String, data: []U8, parents: Bool = false)!` | writes `data` at the end of the file at `path`, creating it when it is not there |
 | `exists(path: ?String) -> Bool!` | whether anything is at `path`, following symbolic links: a link that names nothing is not |
-| `stat(path: ?String) -> Stat?!` | what is at `path`: its `kind`, whether it is a `link`, its `size`, and when it was `modified`; `none` when nothing is there |
-| `read_dir(path: ?String) -> List[Entry]?!` | the entries of the directory at `path`, sorted by name, each with its `name`, `kind`, and `link`; `none` when nothing is there |
+| `stat(path: ?String) -> Stat?!` | what is at `path`: its `kind`, whether it is a link (`is_link`), its `size`, and when it was `modified`; `none` when nothing is there |
+| `read_dir(path: ?String) -> List[Entry]?!` | the entries of the directory at `path`, sorted by name, each with its `name`, `kind`, and `is_link`; `none` when nothing is there |
 | `realpath(path: ?String) -> String?!` | the absolute path `path` names, every symbolic link in it resolved; `none` when nothing is there |
 | `read_link(path: ?String) -> String?!` | what the symbolic link at `path` holds, the path it names as written in the link, not resolved, so it may be relative to the link's directory; `none` when nothing is there, and `file.Error.invalid` when `path` is not a link |
 | `mkdir(path: ?String, parents: Bool = false)!` | makes the directory `path`; a directory there already is fine |
@@ -611,7 +611,7 @@ sub main()!
 
 A `kind` is `Kind.file`, `Kind.directory`, or `Kind.other` (a device,
 a pipe, a socket). `stat` and `read_dir` follow a symbolic link to give
-the kind of what it names, and say with `link` that the path itself is
+the kind of what it names, and say with `is_link` that the path itself is
 one; a link that names nothing is a link of kind `other`, so
 `file.stat(p)! != none` asks whether anything is at `p`, a broken link
 included, as Go's `os.Lstat` does, and `file.exists(p)!` whether what
@@ -1346,6 +1346,7 @@ fun count() -> Int!
 
 sub main()!
   t = count()&
+  errdefer <t
   time.sleep(ms: 1)!
   n = <t.cancel() catch |e|
     print(e)
@@ -1767,6 +1768,7 @@ sub main()!
   l = net.listen("127.0.0.1:0")!
   port = l.port()
   t = echo(<l)&
+  errdefer <t
   c = net.connect(String("127.0.0.1:", port))!
   !c.write("hello")!
   got = String()
@@ -1807,9 +1809,11 @@ sub main()!
   l = net.listen("127.0.0.1:0")!
   port = l.port()
   t = answer(<l)&
+  errdefer <t
   c = net.connect(String("127.0.0.1:", port))!
   r, w = <c.split()
   s = send(<w)&
+  errdefer <s
   back = String()
   loop
     if !r.read(!back, 64)! == 0
@@ -1842,7 +1846,7 @@ the server goes on.
 | `Request` | `method`, `path` (the target before any `?`), `query` (after it), `head` (the request line and headers as they came), and `body` |
 | `req.arg(name)` | the value of query parameter `name`, as written, or `none` |
 | `req.header(name)` | the value of header `name`, any case, or `none` |
-| `Response` | `status`, `type` (its content type, an `http.ContentType`), and `body` |
+| `Response` | `status`, `content_type` (its content type, an `http.ContentType`), and `body` |
 | `ContentType` | `.text`, `.html`, `.json`, `.css`, `.js`, `.csv`, `.xml`, `.svg`, `.png`, `.jpeg`, `.gif`, `.webp`, `.pdf`, `.wasm`, `.bytes`, or `.other(text)`, a `Static` written as given (none when empty) |
 | `text(body)`, `json(body)`, `html(body)` | a 200 response of plain text, JSON written already, or HTML |
 | `status(code, body)` | a response of status `code` and plain text `body` |
@@ -1864,6 +1868,7 @@ sub main()!
   l = net.listen("127.0.0.1:0")!
   port = l.port()
   t = serve(<l)&
+  errdefer <t
   c = net.connect(String("127.0.0.1:", port))!
   !c.write("GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")!
   got = String()

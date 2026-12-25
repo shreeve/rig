@@ -119,41 +119,41 @@ sub no_read_item(a: !X)
   print(a.n)
   print(>t)
 
-# Sound, and the compiler accepts them. Refused here, as before, for the write
-# view on the way to the list, or for what a call stored in a parameter's list.
-sub no_item_view()
+# The same through a write view of the list, or out of a parameter's: `pop`
+# moves the task out, and none that writes gets into a list.
+sub yes_item_view()
   l: List[Task[Int]] = List()
   w = !l
   t = !w.pop() ?? num()&
   print(>t)
 
-sub no_item_view_moved()
+sub yes_item_view_moved()
   l: List[Task[Int]] = List()
   w = !l
   t = !w.pop() ?? num()&
   u = <t
   print(>u)
 
-sub no_item_view_read(p: !X)
+sub yes_item_view_read(p: !X)
   l: List[Task[Int]] = List()
   !l.push(rd(?p)&)
   w = !l
   t = !w.pop() ?? return
   print(>t)
 
-sub no_item_view_stored(p: !X)
+sub yes_item_view_stored(p: !X)
   l: List[Task[Int]] = List()
   push(!l, !p)
   w = !l
   t = !w.pop() ?? return
   print(>t)
 
-sub no_item_param(l: !List[Task[Int]], p: !X) keeps p
+sub yes_item_param(l: !List[Task[Int]], p: !X) keeps p
   push(!l, !p)
   t = !l.pop() ?? return
   print(>t)
 
-sub no_item_param_moved(l: !List[Task[Int]], p: !X) keeps p
+sub yes_item_param_moved(l: !List[Task[Int]], p: !X) keeps p
   push(!l, !p)
   w = <l
   t = !w.pop() ?? return
@@ -261,7 +261,7 @@ while read -r fn; do
     *) expect_has "$line" 'ref=accept' "$fn"; yes=$((yes + 1)) ;;
     esac
 done < <(sed -nE 's/^(fun|sub) ([a-z_]+)\(.*/\2/p' tasks.rig)
-expect_eq "$no $yes" "10 35" "functions refused and accepted"
+expect_eq "$no $yes" "4 41" "functions refused and accepted"
 
 # A task that writes and leaves its name. The compiler's types refuse each of
 # these, and the reference judges no module with an error of types. So each

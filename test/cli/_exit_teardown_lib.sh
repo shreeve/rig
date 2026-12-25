@@ -25,6 +25,7 @@ sub main()!
     !b.t.push(i)
     !keep.push(<b)
   ts = Tasks[Int!]()
+  errdefer <ts
   for i in 0..16
     !ts.add(nap(100000 + i)&)
   time.sleep(ms: 5)!

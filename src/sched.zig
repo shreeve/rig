@@ -5019,7 +5019,7 @@ fn prepare(w: *Worker, f: *Fiber) void {
     if (f.sp != 0) return;
     const s = (if (f.dense) takeDense(w) else null) orelse takeStackOn(w);
     f.stack = s;
-    f.state.stack_guard = .{ .lo = s.base, .hi = s.base + s.guard, .len = s.len };
+    f.state.stack_guard = .at(s.base, s.guard, s.len);
     f.sp = initialFrame(f, s.top());
 }
 
@@ -6485,21 +6485,47 @@ const Walk = struct {
 // Tasks
 // -----------------------------------------------------------------------------
 
+/// What a select (`tasks.selectArms`) waits on, in its fiber's frame:
+/// claimed by the first arm that completes (`state` is its index plus
+/// one), and the fiber to wake then.
+pub const Select = struct {
+    state: std.atomic.Value(u32) = .init(open),
+    fiber: *Fiber,
+    epoch: std.atomic.Value(u32) = .init(0),
+
+    pub const open = 0;
+    /// Claimed by the select itself, as it gives up.
+    pub const gave_up = std.math.maxInt(u32);
+
+    pub fn claim(sel: *Select, arm: u32) bool {
+        return sel.state.cmpxchgStrong(open, arm + 1, .seq_cst, .seq_cst) == null;
+    }
+
+    pub fn wake(sel: *Select) void {
+        _ = interrupt(sel.fiber, sel.epoch.load(.seq_cst), false);
+    }
+};
+
 /// A one-shot completion: a task's end (`Header`), or an actor call's
 /// answer (`tasks.Message`). One fiber may wait for it: it records itself
-/// and the epoch of its wait, and marks the status `waited`. What
-/// finishes it marks it `ending`, wakes that waiter, if any, and only
-/// then `ended`, and the waiter goes on only once it reads `ended`, so
-/// the record it may then free is no longer touched.
+/// and the epoch of its wait, and marks the status `waited`; or, for a
+/// select's arm, the select and the arm, and marks it `in_select`. What
+/// finishes it marks it `ending`, wakes that waiter, if any, or claims
+/// that select for the arm and wakes it, and only then marks it `ended`,
+/// and the waiter goes on only once it reads `ended`, so the record it may
+/// then free is no longer touched.
 pub const Done = struct {
     status: std.atomic.Value(u8) = .init(running),
-    waiter: std.atomic.Value(?*Fiber) = .init(null),
+    /// The `*Fiber` of a wait, or the `*Select` of a watch.
+    waiter: std.atomic.Value(?*anyopaque) = .init(null),
+    /// The epoch of the wait, or the arm of the watch.
     epoch: std.atomic.Value(u32) = .init(0),
 
     const running = 0;
     const waited = 1;
-    const ending = 2;
-    const ended = 3;
+    const in_select = 2;
+    const ending = 3;
+    const ended = 4;
 
     pub const finish = if (preempt) finishApart else finishIn;
 
@@ -6510,8 +6536,13 @@ pub const Done = struct {
     }
 
     fn finishIn(d: *Done) void {
-        if (d.status.swap(ending, .seq_cst) == waited) {
-            _ = interruptIn(d.waiter.load(.seq_cst).?, d.epoch.load(.seq_cst), false);
+        const was = d.status.swap(ending, .seq_cst);
+        if (was == waited) {
+            _ = interruptIn(@ptrCast(@alignCast(d.waiter.load(.seq_cst).?)), d.epoch.load(.seq_cst), false);
+        } else if (was == in_select) {
+            // The select stays until its `unwatch` reads `ended`.
+            const sel: *Select = @ptrCast(@alignCast(d.waiter.load(.seq_cst).?));
+            if (sel.claim(d.epoch.load(.seq_cst))) _ = interruptIn(sel.fiber, sel.epoch.load(.seq_cst), false);
         }
         d.status.store(ended, .seq_cst);
     }
@@ -6531,30 +6562,29 @@ pub const Done = struct {
         }
     }
 
-    /// A select's arm on it (`tasks.EndArm`): record wait `epoch` of
-    /// `fiber` as the one to wake, as `wait` does, and give whether it
-    /// is finished or finishing already, when nothing may wake the
-    /// fiber for it. The fiber is its one waiter: it holds what this is
-    /// the end of, and two arms of its select on one end record the same.
-    pub fn watch(d: *Done, fiber: *Fiber, epoch: u32) bool {
-        d.waiter.store(fiber, .seq_cst);
-        d.epoch.store(epoch, .seq_cst);
-        if (d.status.cmpxchgStrong(running, waited, .seq_cst, .seq_cst)) |s| return s != waited;
-        return false;
+    /// Arm `arm` of `sel` waits for it (`tasks.EndArm`): what finishes it
+    /// claims the select for that arm. Gives whether it is finished or
+    /// finishing already, when it claims nothing. The select's fiber is
+    /// its one waiter, for it holds what this is the end of; of two arms
+    /// of one select on one end, the first is recorded.
+    pub fn watch(d: *Done, sel: *Select, arm: u32) bool {
+        const s = d.status.load(.seq_cst);
+        if (s == in_select) return false;
+        // A wait of the fiber's that a cancel or a deadline ended is still
+        // recorded: taken back first, so what finishes it never reads the
+        // select as that wait's fiber.
+        if (s == waited) _ = d.status.cmpxchgStrong(waited, running, .seq_cst, .seq_cst);
+        if (d.over()) return true;
+        d.waiter.store(sel, .seq_cst);
+        d.epoch.store(arm, .seq_cst);
+        return d.status.cmpxchgStrong(running, in_select, .seq_cst, .seq_cst) != null;
     }
 
-    /// The watcher begins wait `epoch`: that is the one to wake. It
-    /// looks once more after (`over`), so a finish that read the wait
-    /// before is seen there.
-    pub fn rewatch(d: *Done, epoch: u32) void {
-        d.epoch.store(epoch, .seq_cst);
-    }
-
-    /// Take a watch back, so what finishes it later wakes no one, and the
+    /// Take a watch back, so what finishes it later claims nothing, and the
     /// next waiter, on any fiber, records itself afresh. While it is
-    /// finishing, wait for that, so its waker is done with the watcher.
+    /// finishing, wait for that, so it is done with the select.
     pub fn unwatch(d: *Done) void {
-        _ = d.status.cmpxchgStrong(waited, running, .seq_cst, .seq_cst);
+        _ = d.status.cmpxchgStrong(in_select, running, .seq_cst, .seq_cst);
         _ = d.isDone();
     }
 
@@ -6856,8 +6886,13 @@ fn runHere(h: *Header, cancel: ?*const std.atomic.Value(bool), task_cancel: ?*st
 var test_no_inline = false;
 
 /// The task of the innermost level `in` of `f`'s inline runs has ended,
-/// or panicked: give the waiter back what it had.
-pub fn endInline(f: *Fiber, in: *Inline) void {
+/// or panicked: give the waiter back what it had. Inline: a call here costs
+/// every fork run so ten instructions (`runHere`).
+pub inline fn endInline(f: *Fiber, in: *Inline) void {
+    if (f.state.turns != null) {
+        @branchHint(.unlikely);
+        rt.endTurns(&f.state);
+    }
     f.state = in.state;
     f.home = in.home;
     f.held = in.held;
@@ -6893,7 +6928,7 @@ inline fn roomFor(f: *Fiber, t: *const Fiber) bool {
     const own = if (t.dense and dense.guard != 0) rt.dense_stride - dense.guard - std.heap.pageSize() else rt.task_stack_promise;
     const g = f.state.stack_guard;
     const at = @frameAddress();
-    if (g.hi == 0 or at < g.hi or at - g.hi > g.len) return false;
+    if (g.hi == 0 or at < g.hi or at - g.hi > g.len()) return false;
     return at - g.hi >= own + inline_slack;
 }
 
@@ -7845,6 +7880,10 @@ fn fiberMain(f: *Fiber) callconv(.c) noreturn {
         }
     }
     f.run(f);
+    if (f.state.turns != null) {
+        @branchHint(.unlikely);
+        rt.endTurns(&f.state);
+    }
     finishFiber(f, meAtEnd());
 }
 
@@ -7919,7 +7958,7 @@ fn runApartIn(home: *usize, arg: *anyopaque, entry: *const fn (*anyopaque) callc
     const s = takeStack();
     const state = rt.task();
     const guard = state.stack_guard;
-    state.stack_guard = .{ .lo = s.base, .hi = s.base + s.guard, .len = s.len };
+    state.stack_guard = .at(s.base, s.guard, s.len);
     switchTo(home, frameCalling(@intFromPtr(arg), @intFromPtr(entry), s.top()));
     rt.task().stack_guard = guard;
     releaseStack(me().?, s);
@@ -7936,6 +7975,7 @@ pub fn leaveApart(home: usize) noreturn {
 /// End the running fiber, one `spawnDetached` started, where it stands,
 /// its frames left as they were: an actor's runner whose method panicked.
 pub fn abandonDetached() noreturn {
+    rt.endTurns(&current().?.state);
     finishFiber(current().?, me());
 }
 
@@ -7947,6 +7987,7 @@ pub fn abandonDetached() noreturn {
 /// calls `Header.end` itself. It ends so even when handed its worker.
 pub fn abandon(ended: *const fn (*Fiber) void) noreturn {
     const f = current().?;
+    rt.endTurns(&f.state);
     f.done = ended;
     f.handoff = null;
     const h: *Header = @fieldParentPtr("fiber", f);
@@ -8013,17 +8054,17 @@ test "a ring's owner takes back no fiber a thief has copied and is about to clai
 }
 
 test "a watch on a task's end, taken back, leaves its finish waking no one" {
-    // A select's arm records its fiber as the end's one waiter (`watch`)
+    // A select's arm records its select as the end's one waiter (`watch`)
     // and takes the watch back when another arm wins (`unwatch`): the
-    // finish after, wherever the task went, touches no fiber.
-    var stale: Fiber = undefined;
+    // finish after, wherever the task went, touches no select.
+    var fiber: Fiber = undefined;
+    var stale: Select = .{ .fiber = &fiber };
     var d: Done = .{};
     try std.testing.expect(!d.watch(&stale, 7));
-    try std.testing.expectEqual(Done.waited, d.status.load(.seq_cst));
-    // A second arm of the same select on the same end records the same.
-    try std.testing.expect(!d.watch(&stale, 7));
-    d.rewatch(8);
-    try std.testing.expectEqual(@as(u32, 8), d.epoch.load(.seq_cst));
+    try std.testing.expectEqual(Done.in_select, d.status.load(.seq_cst));
+    // A second arm of the same select on the same end leaves the first.
+    try std.testing.expect(!d.watch(&stale, 8));
+    try std.testing.expectEqual(@as(u32, 7), d.epoch.load(.seq_cst));
     d.unwatch();
     try std.testing.expectEqual(Done.running, d.status.load(.seq_cst));
     // With no waiter left, a finish that tried to wake one would stop
@@ -8037,6 +8078,29 @@ test "a watch on a task's end, taken back, leaves its finish waking no one" {
     try std.testing.expect(e.watch(&stale, 1));
     e.unwatch();
     try std.testing.expect(e.isDone());
+    try std.testing.expectEqual(Select.open, stale.state.load(.seq_cst));
+}
+
+test "a task's end claims the select that waits for it, for its arm, and a select claimed already stays" {
+    var fiber: Fiber = .{ .run = undefined };
+    var sel: Select = .{ .fiber = &fiber };
+    var a: Done = .{};
+    var b: Done = .{};
+    // A wait on `b` that gave up is still recorded as the select begins.
+    b.waiter.store(&fiber, .seq_cst);
+    b.status.store(Done.waited, .seq_cst);
+    try std.testing.expect(!a.watch(&sel, 0));
+    try std.testing.expect(!b.watch(&sel, 1));
+    try std.testing.expectEqual(Done.in_select, b.status.load(.seq_cst));
+    b.finish();
+    a.finish();
+    try std.testing.expectEqual(@as(u32, 2), sel.state.load(.seq_cst));
+    // `b`'s end woke the fiber, which nothing wakes twice in one wait.
+    try std.testing.expect(!interrupt(&fiber, 0, false));
+    var fresh: Fiber = .{ .run = undefined };
+    try std.testing.expect(interrupt(&fresh, 0, false));
+    a.unwatch();
+    b.unwatch();
 }
 
 test "no cache line holds two workers' fields" {

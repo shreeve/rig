@@ -704,8 +704,9 @@ decides (also where the compiler's semantic checks stop first):
 
 The word after the function is `accept`, or `reject` with the rule
 the oracle names (C1–C10, B1–B4, T1, an API object given to a task
-without the crossing bound its form needs, and T2, a task holding a write view
-moved from where it is bound), or `unknown`, which pins an abstention
+without the crossing bound its form needs, T2, a task holding a write view
+moved from where it is bound, and T3, a task that can fail dropped or written
+over without being waited for or given up), or `unknown`, which pins an abstention
 the oracle is known to make (a call through a method of a handle), so
 that one turning into a verdict shows. A different verdict, or none, fails
 the set. These lines are
@@ -713,7 +714,11 @@ the oracle's own tests: each of the oracle's header rules (a subject
 that is a place, a made value, a part of one, a view of one, or a
 branching value) has tests that state its verdict, so the change that
 builds a planned rule can rely on the oracle to catch what it gets
-wrong. By hand:
+wrong. Valid programs of a task that can fail, or that is taken out of a
+List, which the oracle doesn't accept or once didn't, are kept one by one in
+`test/oracle/accounted`, each with its verdict and the reason;
+`test/cli/oracle_accounted.sh` fails where one decides otherwise, or gives
+another reason. By hand:
 
 ```bash
 bin/rig-oracle -v file.rig            # every function's two verdicts

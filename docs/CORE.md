@@ -380,6 +380,16 @@ its block has run. *(built)* A partly moved name drops only the fields
 it still holds ([§5](#5-containers-and-fields-hold-values)). *(built)* A
 value no name holds is dropped where its statement ends
 ([§3](#3-temporaries)). *(built)*
+A task, or a set of tasks, that can fail and that a name owns directly
+is not dropped unasked, since its error would be lost: it is waited for,
+canceled, moved, or given up with `<t` on every path that ends the
+name's scope, leaves it, or writes over it; where an error leaves the
+function, `errdefer <t` (§7) gives it up. A `return` that may also
+succeed is not such a place. One that no name owns yet may not stand
+where its statement can be left: `pair(<t, g()!)` is rejected. The rule
+does not reach inside another value: a task held in a List, an optional,
+a field, or an enum's payload drops with its holder, unasked. Taken out
+into a name of its own, it is asked again. *(built)*
 
 **A call that never returns.** `panic`, and a call of a function declared
 `-> Never`, as `os.exit` ([std.os](STD.md#stdos)) is, never come back. No
@@ -2249,6 +2259,12 @@ is used.
 A function type's parameters and result are not parts of a value of
 that type: `List[*sub(!Checker)]` holds no write view. *(built)*
 
+A task may give a write view, `w = >t`: the task does not store it. Such
+a task is waited for or dropped where it is bound, or given to a call
+that waits for it (`task.all`, or a closure called once); its type is
+never written, nor stands for a type parameter. `w` keeps every view the
+task was given, as it was given. *(built)*
+
 A plain type parameter `T` (not an item, `I.Item`) and an API object
 `{A}` never hold a write view or a callable view, at any depth: not in a
 field, an element, or the type that stands behind the object. `error`
@@ -2818,7 +2834,14 @@ sub main()
 ```
 
 **Defer.** `defer` and `errdefer` run where their scope ends. They may
-read and write what is live there; they never keep a view in use past it.
+read and write what is live there, and never keep a view in use past it.
+With `<` they move or drop only what they declare, or take an optional
+out of a field or an element, which leaves `none`; out of a parameter or
+a captured name that the body owns, `@` included, they take nothing.
+One form names a drop
+that comes anyway: `errdefer <u`, straight after `u` is declared, says
+that `u` is given up where an error leaves the function. What `u` still
+holds there is dropped in its turn, as it would be without the line.
 What their scope gives back is live while they run. What leaves their
 scope, its value or a `return` or `break` value, is live while they
 run, with every view it holds, a write view included, so the place it

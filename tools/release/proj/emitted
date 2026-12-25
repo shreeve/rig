@@ -3,14 +3,25 @@
 # that is not exactly so, and for a named one too: that row the owner accepts in their own words, which name the programs
 # (docs/internals/process/release.md, "Other Zig").
 
-base f32c4b5946100e1a585e67a2240a3ef94ddb9609
+base 496b59f90f59b74f08addddcadba05e43c9f29f9
 wrote builder
 read reviewer
 
-program examples/generics.rig
-because 0.7.12 checks the body of `larger` at each type it is built with, as 0.7.11 did for a body that drops a parameter on every path; the three lines are a check while Zig compiles, and no code that runs
-|96a97
-|>     comptime rig.asked(__rig_module, "generics.rig:52:1", "larger", "__rig_asked_1_1032", .{T, });
-|157a159,160
-|> 
-|> pub const __rig_asked_1_1032 = .{ .{ i64, }, .{ f64, }, };
+program bench/duration/duration.rig
+because its selects tell the runtime where they stand in the program, so that each keeps its own turn of ready arms
+|263c263
+|<                 var __rig_subject_81: rig.Select(&.{ "got", "late" }, &.{ ?i64, void }) = try rig.selectValue(rig.Select(&.{ "got", "late" }, &.{ ?i64, void }), .{ rig.recvArm(ch, {}), rig.afterArm(rig.durationInt(i64, rig.rt((__rig_m2_std_hint.@"opaque"(DurA, d)).wait_ns()), 1, .total)) }); _ = &__rig_subject_81;
+|---
+|>                 var __rig_subject_81: rig.Select(&.{ "got", "late" }, &.{ ?i64, void }) = try rig.selectValue(rig.Select(&.{ "got", "late" }, &.{ ?i64, void }), rig.placeOf(@src()), .{ rig.recvArm(ch, {}), rig.afterArm(rig.durationInt(i64, rig.rt((__rig_m2_std_hint.@"opaque"(DurA, d)).wait_ns()), 1, .total)) }); _ = &__rig_subject_81;
+|303c303
+|<                 var __rig_subject_89: rig.Select(&.{ "got", "late" }, &.{ ?i64, void }) = try rig.selectValue(rig.Select(&.{ "got", "late" }, &.{ ?i64, void }), .{ rig.recvArm(ch, {}), rig.afterArm(rig.durationInt(i64, (__rig_m2_std_hint.@"opaque"(DurB, d)).ns, 1, .total)) }); _ = &__rig_subject_89;
+|---
+|>                 var __rig_subject_89: rig.Select(&.{ "got", "late" }, &.{ ?i64, void }) = try rig.selectValue(rig.Select(&.{ "got", "late" }, &.{ ?i64, void }), rig.placeOf(@src()), .{ rig.recvArm(ch, {}), rig.afterArm(rig.durationInt(i64, (__rig_m2_std_hint.@"opaque"(DurB, d)).ns, 1, .total)) }); _ = &__rig_subject_89;
+|339c339
+|<             switch (rig.namedTag(try rig.selectValue(rig.Select(&.{ "late" }, &.{ void }), .{ rig.afterArm(rig.durationInt(i64, rig.rt((__rig_m2_std_hint.@"opaque"(DurA, d)).wait_ns()), 1, .total)) }))) {
+|---
+|>             switch (rig.namedTag(try rig.selectValue(rig.Select(&.{ "late" }, &.{ void }), rig.placeOf(@src()), .{ rig.afterArm(rig.durationInt(i64, rig.rt((__rig_m2_std_hint.@"opaque"(DurA, d)).wait_ns()), 1, .total)) }))) {
+|359c359
+|<             switch (rig.namedTag(try rig.selectValue(rig.Select(&.{ "late" }, &.{ void }), .{ rig.afterArm(rig.durationInt(i64, (__rig_m2_std_hint.@"opaque"(DurB, d)).ns, 1, .total)) }))) {
+|---
+|>             switch (rig.namedTag(try rig.selectValue(rig.Select(&.{ "late" }, &.{ void }), rig.placeOf(@src()), .{ rig.afterArm(rig.durationInt(i64, (__rig_m2_std_hint.@"opaque"(DurB, d)).ns, 1, .total)) }))) {

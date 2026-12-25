@@ -4337,6 +4337,22 @@ it views. Where the path goes on (`e!`, `e?`), they run only on the
 path that leaves, so their effects are undone after the check
 (`Exit.goesOn`).
 
+`errdefer <u` is a node of its own, `gives_up`, made of the parse of an
+`errdefer` whose body is `<` and a bare name (`rig.rewrite`). It has no
+body: no pass sees a use of `u` there, and emit writes nothing, so the Zig
+is the same with the line and without. The resolver decides where it may
+stand, by the text alone (`resolve.placeGivesUp`): in a block's list of
+statements, after the statement that declares `u` or at the head of the
+block `u` heads, with only its like between. What it names is
+`SemContext.givenUp`, a fact apart from the names of leaves
+(`symbolOf` gives null), since a recorded name is a use, and a use moves
+where a task lives. The ownership checker marks the var (`Var.at_error`), and at
+each exit that surely fails asks no more of it (`exits.checkLeft`). At a
+`!` it asks every task or set some path still holds that is not so marked
+(`exits.checkPassedOn`), once for each var, and says where the line goes
+(`exits.linePlace`). A generic body records the same as a requirement on
+its parameter (`BodyFailure.Lost.passed_on`), asked of each instance.
+
 **Exits.** Every path ends through one primitive, `exitTo(.{ to,
 exit, resume_at })`, which desugars an exit into three steps:
 
@@ -6557,15 +6573,27 @@ that is a recorded fact.
   value's type is an enum made once per list of names and payloads
   (`sema.selectType`, flagged `select_result`, named `select(got,
   late)`), which emit writes as `rig.Select(&.{ names }, &.{ payloads
-  })`, one Zig type per list, and the call as `rig.selectValue(T, .{
-  arms })`, which fills the winner's variant from the index `selectArms`
-  gives. A deadline arm is `rig.afterArm(ns)`, which holds no channel
-  and wakes the select at its time. A task's end, `?t.on_end()`, is
+  })`, one Zig type per list, and the call as `rig.selectValue(T,
+  rig.placeOf(@src()), .{ arms })`, which fills the winner's variant from
+  the index `selectArms` gives. Where several arms may complete at once,
+  each task tries them in an order of its own for each select (told apart
+  by its place, a hash of `@src()`, and by the channels and tasks of its
+  arms), and the arm taken goes to the end of it: of the rounds in which
+  an arm is ready, each other arm is taken in at most one before it is,
+  whatever else runs (`tasks.Turns`); rounds in which it isn't ready don't
+  count. The order is made when a select of the task
+  first finds two arms ready, from an arm that a scrambled count picks,
+  and freed as the task ends. A task keeps one for every select; for one
+  select run on ever new channels, the 32 it used last. A plain send or
+  receive keeps none. A deadline arm is `rig.afterArm(ns)`, which holds
+  no channel and wakes the select at its time. A task's end, `?t.on_end()`, is
   `rig.endArm(t)`, the task held as an arm's self (`heldSelf`), viewed
   to read until the select returns: it holds no channel either, waits
-  on the task's `sched.Done` (`watch`), and takes the watch back as the
-  select returns (`unwatch`). Its variant carries nothing; the body
-  waits the task with `>t`, which then gives the result at once.
+  on the task's `sched.Done` (`watch`), whose end claims the select for
+  the arm as a sender does, so of several tasks the first to end wins,
+  and takes the watch back as the select returns (`unwatch`). Its variant
+  carries nothing; the body waits the task with `>t`, which then gives
+  the result at once.
 - **Zig-backed declarations.** An `extern zig "file.zig"` block imports
   the file, which `rig` writes into the package as `rig/std/file.zig`
   from the module graph (`Module.shims`, read where the module is, with

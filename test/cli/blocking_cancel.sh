@@ -222,8 +222,10 @@ sub writer()!
 
 sub main()!
   w = writer()&
+  errdefer <w
   time.sleep(ms: 50)!
   o = occupy()&
+  errdefer <o
   >w!
   >o!
 EOF2
@@ -256,8 +258,10 @@ sub reader()!
 
 sub main()!
   r = reader()&
+  errdefer <r
   time.sleep(ms: 30)!
   o = occupy()&
+  errdefer <o
   >r!
   >o!
 EOF2

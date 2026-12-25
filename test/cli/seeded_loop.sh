@@ -35,7 +35,9 @@ sub main()!
   a = *Chan[Int](4)
   b = *Chan[Int](4)
   fa = feed(+a, 3)&
+  errdefer <fa
   fb = feed(+b, 2)&
+  errdefer <fb
   n = 0
   a_open = true
   b_open = true
@@ -50,7 +52,55 @@ sub main()!
   print(n)
 RIG
 
-for p in cell:set select:3; do
+# A select that waits for three tasks takes the first to end, wherever its
+# arm stands, though all three end before the select's task runs again. Here
+# and not in test/rig, whose sanitized runs may switch tasks between a task's
+# last step and its end, so that `ended` would not tell the order of the ends.
+cat >ends.rig <<'RIG'
+use std.task
+use std.time
+
+fun gated(go: *Chan[Int], ended: *Cell[Int]) -> Int!
+  _ = !go.recv()!
+  !ended.add(1)
+  ended.get()
+
+sub opens(first: *Chan[Int], second: *Chan[Int], third: *Chan[Int])!
+  # Virtual time moves once every task waits: the select does by now.
+  time.sleep(ms: 1)!
+  !first.send(1)!
+  !second.send(1)!
+  !third.send(1)!
+
+sub main()!
+  wrong = 0
+  early = [0, 0, 0]
+  for r in 0..90
+    ga = *Chan[Int](1)
+    gb = *Chan[Int](1)
+    gc = *Chan[Int](1)
+    ended = *Cell(0)
+    a = gated(+ga, +ended)&
+    errdefer <a
+    b = gated(+gb, +ended)&
+    errdefer <b
+    c = gated(+gc, +ended)&
+    errdefer <c
+    g = opens(+ga, +gb, +gc)& if r % 3 == 0 else (opens(+gc, +gb, +ga)& if r % 3 == 1 else opens(+gb, +gc, +ga)&)
+    errdefer <g
+    won = match task.select(a: ?a.on_end(), b: ?b.on_end(), c: ?c.on_end())!
+      .a => 0
+      .b => 1
+      .c => 2
+    at = [>a!, >b!, >c!]
+    >g!
+    first = 0 if at[0] == 1 else (1 if at[1] == 1 else 2)
+    early[first] += 1
+    wrong += 1 if won != first
+  print(wrong, early[0] > 0 and early[1] > 0 and early[2] > 0)
+RIG
+
+for p in cell:set select:3 "ends:0 true"; do
     f=${p%:*}
     for seed in 1 2 3 4 5 6; do
         out=$(RIG_OUT_DIR="$RIG_OUT_DIR/programs/$f" "$TIMEOUT_CMD" 60 "$RIG" run --seed=$seed "$f.rig" 2>&1)

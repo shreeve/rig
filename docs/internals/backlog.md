@@ -18,6 +18,45 @@ direction is in [ROADMAP](../ROADMAP.md), where the work stands in
   the results of a generic body's `return` copy a `T` whose bounds say
   `Copy`, and the line in `test/oracle/differences` goes. Probe: "method
   bounds program: ret twice".
+- A generic body that waits for a write view of a `T` is asked for a
+  `keeps` though nothing is stored: `fun go[T](x: !T, y: ?Int) -> !T` with
+  `t = gen(!x, y)&`, `a = >t`, `return a` gives "`go` stores a view of `y`
+  in `x`". The same call with no task, and the same body at `!Int`, are
+  accepted. Too strict and safe; the same in 0.7.12. The change: what a
+  wait gives in a generic body keeps its task's views as what a call gives
+  does, and is no store in what the task writes. Probe: the program above.
+- A `defer` that changes what a later name viewed is refused where that
+  name's type has a `drop` body, though it is right: `defer b.t = none`,
+  then `h = H(v: ?b)`, with an `H` that has a `drop` body. `h` is dropped
+  before the deferred body runs, so nothing views `b` by then. The
+  compiler says "cannot assign to `b.t` while a read view of `b` is still
+  in use", and the same of `defer <b.t`; the reference checker accepts
+  both. Without the `drop` body the compiler accepts it too, and with `h`
+  declared before the `defer` both refuse, rightly. The same in 0.7.12.
+  The change: a deferred body is judged after the drops of the names
+  declared after it. Probe: the program above, `b: !B` a parameter, with
+  a call that can fail after `h`.
+- **Two kinds of disagreement of the compiler and the reference checker that
+  stand in no list; test entries come next.** Both are the same in 0.7.12.
+  1. One gap of the reference to close: it is too strict after a call that
+     failed. A value that views a place, and whose object has a `drop` body,
+     is given to the call and dropped inside it, before the handler starts.
+     The compiler lets the handler change the place; the reference refuses
+     it (C4), for it still counts the value's view there. The same holds
+     for the right side of `??`, the `else` of `if … as`, a failed task, a
+     method that takes its object, a closure that holds the value, and
+     `time.within`. Of 37 shapes, both refuse 18; the compiler accepts 19,
+     all clean with the sanitizer, and the reference refuses 16 of these.
+     The other three are inside a function that is given only `?x`. With the
+     `drop` body taken out, the two agree on every shape.
+     Probe: `n = give(Gd(s: ?x), -1) catch |_|`, with `!x.append(...)` in
+     the handler, `fun give(g: Gd, n: Int) -> Gd! from g` that returns an
+     error for `n < 0`, and a `Gd` with a `s: ?String` and a `drop` body.
+  2. `fun addv(xs: !List[Vw], s: ?String) -> !Vw keeps s`, with
+     `!xs.push(Vw(s: s))` and `return !xs[0]`. The compiler refuses the
+     function: "`addv` returns a view of `s`, but a call of it does not
+     count as a view of `s`"; the reference accepts it. As a `sub` that
+     only stores, both accept it.
 - An optional field whose default is an object held with a niche, `c:
   Own? = Own()` (or `.()`) for an object with a `String` field, fails in
   Zig: the default is a comptime `rig.pack(rig.Opt(Own), Own{})`, and

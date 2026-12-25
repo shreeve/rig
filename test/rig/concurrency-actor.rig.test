@@ -916,8 +916,10 @@ test "actor dies on its own task", seeds: 20, '''
   a = *Actor(Slow(n: 1))
   held = *Chan[Int](1)
   t = holder(+a, +held)&
+  errdefer <t
   (!held).recv()!
   u = behind(+a)&
+  errdefer <u
   n = task.isolate(|+a| a.boom(9)) catch |e|
     print("caught", e)
     -1
@@ -1280,6 +1282,7 @@ test "actor supervised gives back the mailbox slot of a call that panicked", see
   c = *Actor.supervised(*|| Box(hits: 0), mailbox: 1)
   for n in [-1, -9]
     x = hold(+c)&
+    errdefer <x
     time.sleep(ms: 10)!
     r = task.isolate(|+c, +n| bump(+c, n)) catch -9
     print(r, >x!)

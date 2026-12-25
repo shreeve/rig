@@ -24,6 +24,7 @@ const Error = std.mem.Allocator.Error;
 const state = @import("state.zig");
 const generic = @import("generic.zig");
 const types = @import("types.zig");
+const exits = @import("exits.zig");
 const lowered = @import("lowered.zig");
 const Checker = state.Checker;
 const Loan = state.Loan;
@@ -247,6 +248,9 @@ const Builder = struct {
     fl: *Flow,
     /// The point the next one follows, or null where no path goes on.
     prev: ?u32 = null,
+    /// Making the points of what never runs (`exits.givenTypes`), where an
+    /// `Int?` or an `Int!` is a type, and no way out.
+    unrun: bool = false,
     /// The points that go on to the next (`Flow.seq`), and the other paths.
     seq: std.ArrayList(u64) = .empty,
     edges: std.ArrayList([2]u32) = .empty,
@@ -633,10 +637,20 @@ const Builder = struct {
                 } else try bd.expr(x),
                 else => try bd.expr(x),
             };
-        } else for (o.args) |x| try bd.expr(x);
+        } else {
+            // The object of a bracket list does run (`List[Int?]`'s is a type,
+            // `f(x)?.size[Int?]`'s a call), and what it is given does not.
+            const types_given = exits.givenTypes(bd.c, node);
+            for (o.args, 0..) |x, i| {
+                const saved = bd.unrun;
+                defer bd.unrun = saved;
+                if (types_given and (i > 0 or node.isKind(.builtin))) bd.unrun = true;
+                try bd.expr(x);
+            }
+        }
         const p = try bd.new();
         switch (o.kind) {
-            .propagate, .propagate_none => try bd.leaveAll(p, node, exit_bit | id),
+            .propagate, .propagate_none => if (!bd.unrun) try bd.leaveAll(p, node, exit_bit | id),
             .panic => bd.prev = null,
             .call => if (bd.c.sema.neverReturns(node)) {
                 bd.prev = null;

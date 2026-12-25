@@ -18,6 +18,36 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## v0.7.13 (2026-12-25)
+
+### Breaking
+
+- **An error passed on with `!` does not drop a task that can fail unasked.** Where a `!` left the function, each task still held was canceled and dropped, and its own error with it, with no message. Now the `!` is an error: "the task `u` can fail, and an error passed on by this `!` drops it, so its own error would be lost". Write `errdefer <u` on the line after `u` is declared; the message names the line. A set, `Tasks[T!]`, is held to the same, and so is a `T` of a generic body. A task made or moved before a `!` of the same statement, `pair(<t, g()!)`, has no such line: bind `g()!` first. A task held in a List, an optional, a field, or an enum's payload drops with its holder, unasked, as before.
+
+- **A task that gives a write view stays where it is bound, inside a closure too.** A closure that is called once may take `t` of `t = pick(!x)&`, `|<t|`, and waits for it there. 0.7.12 also let it move the task on, `u = <t` or `[<t]`, and let a closure that is not known to be called once take it, `f = |<t| 1`. Both are errors now, in a generic body too, where an associated type makes the task's value a write view. In such a body a List that is made with the task in it, `[o.same(<v)&]`, was accepted as well, and is an error now. We know of no unsafe program that 0.7.12 accepted here; the rule is written down now, and the compiler holds to it.
+
+### Added
+
+- **`task.all` takes one task that gives a write view.** `w, n = task.all(pick(!x)&, count(?y)&)` was refused. Now `w` is the write view, and keeps every view that the call's tasks were given until its last use.
+- **`errdefer <u` gives `u` up where an error leaves the function.** Alone on its line, straight after `u` is declared, it names the drop that comes there anyway. It runs nothing, adds nothing to the program, and changes no order. It answers for a `!`, and for a `return` whose every value is surely an error; a `return` that may succeed asks for `<u` or `>u!` as before. It covers the parameters of a function too, as its first lines, and the names a loop, an `as`, or a match arm binds, as the first line of their block. An `errdefer` with any other body that moves or drops a name of the function is refused as before, and the message offers this line.
+
+### Fixed
+
+- Where the wait for a task that gives a `(!X)!` fails, `w = >t catch |e| ...`, the handler may use what the task was given: it has ended, and gave no view. It was refused.
+- A `defer` or `errdefer` refused for moving a name is one error. Where the name was moved by the end of the scope too, a second one said that it "was moved" there.
+- **`task.select` and `task.poll` take ready arms by turns, whatever else the program does.** One counter picked the arm to try first, and every send, receive, and other select of the program moved it on too. In a loop that also sends once a round, one of two arms that were always ready could win every time, and the other was never taken. Now each task keeps the turn of each of its selects: an arm that is ready is passed over at most once for each other arm before it is taken. There are no strict turns where a program starts a new task for each select, nor where one task runs a select on more than 32 different sets of channels in turn.
+- **Of the tasks a `task.select` waits for, the first to end wins**, as SPEC says. Where several had ended before the selecting task ran again, the arm named first won.
+- A type such as `List[Task[Int!]]` or `Tasks[Int!]` in a body is no way out of the function. Its `!` was counted as one, so where an `errdefer` reads a value, a change of that value after the last real `!` could be refused. A `?` in a type, `$size(Int?)`, is no way out either: where a `defer` reads `s`, and `s` is moved and given a new value after the last real `?` or `!`, such a type between the two made it a use after move.
+
+### Documented
+
+Nothing changes in what a program does; the SPEC says now what it left out.
+
+- **What a deferred body may take with `<`:** `defer <u.a` and `defer <l[0]` take an optional out of a field or an element, which leaves `none`; out of a parameter or a captured name that the body owns they take nothing.
+- **A List or an array that is dropped drops its elements last first,** and so does `!l.clear()`.
+- **Which of several waiting tasks gets a channel's next value is not said:** it may be any of them.
+- **The order of a channel's values:** they come out in the order they were sent, also where different tasks send them one after the other. No task is promised a fair share of a channel.
+
 ## v0.7.12 (2026-12-25)
 
 The summary is in [docs/releases/v0.7.12.md](docs/releases/v0.7.12.md). [docs/MIGRATING-0.7.md](docs/MIGRATING-0.7.md#from-0711-to-0712) has a

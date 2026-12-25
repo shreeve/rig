@@ -99,6 +99,7 @@ test "exit with tasks parked", "exiting 64", exit: 4, release: true
       !b.t.push(i)
       !keep.push(<b)
     ts = Tasks[Int!]()
+    errdefer <ts
     for i in 0..16
       !ts.add(nap(100000 + i)&)
     time.sleep(ms: 2)!
@@ -131,6 +132,7 @@ test "exit with timers due during the teardown", "exiting 64", exit: 5, release:
     for i in 0..64
       !keep.push(*make(i))
     ts = Tasks[Int!]()
+    errdefer <ts
     for i in 0..48
       !ts.add(nap(i % 6, ?keep[i])&)
     time.sleep(ms: 3)!

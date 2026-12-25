@@ -62,23 +62,32 @@ const Bits = struct {
 const State = struct {
     empty: Bits,
     gone: Bits,
+    /// The vars that may hold a task that can fail, waited for on no path
+    /// here (T3).
+    owed: Bits,
+    /// The loans whose place may still be the one they were made on: its
+    /// var's scope has not ended since, which a loop's next pass opens
+    /// anew.
+    same: Bits,
     holds: []Bits,
 
     fn init(a: std.mem.Allocator, nv: usize, nl: usize, nh: usize) !State {
         const holds = try a.alloc(Bits, nv);
         for (holds) |*h| h.* = try Bits.init(a, nl);
-        return .{ .empty = try Bits.init(a, nv), .gone = try Bits.init(a, nh), .holds = holds };
+        return .{ .empty = try Bits.init(a, nv), .gone = try Bits.init(a, nh), .owed = try Bits.init(a, nv), .same = try Bits.init(a, nl), .holds = holds };
     }
 
     fn clone(self: State, a: std.mem.Allocator) !State {
         const holds = try a.alloc(Bits, self.holds.len);
         for (holds, self.holds) |*h, s| h.* = try s.clone(a);
-        return .{ .empty = try self.empty.clone(a), .gone = try self.gone.clone(a), .holds = holds };
+        return .{ .empty = try self.empty.clone(a), .gone = try self.gone.clone(a), .owed = try self.owed.clone(a), .same = try self.same.clone(a), .holds = holds };
     }
 
     fn merge(self: State, other: State) bool {
         var changed = self.empty.merge(other.empty);
         changed = self.gone.merge(other.gone) or changed;
+        changed = self.owed.merge(other.owed) or changed;
+        changed = self.same.merge(other.same) or changed;
         for (self.holds, other.holds) |h, o| changed = h.merge(o) or changed;
         return changed;
     }
@@ -441,6 +450,7 @@ const Checker = struct {
         for (op.moves) |v| self.fillHoles(v, st);
         if (op.kill) |k| self.fillHoles(k, st);
         if (op.hole) |h| st.gone.set(h);
+        self.settle(op, st);
         if (op.def) |d| self.widen(d, st);
         self.flowOf(op, st, flow, op.no_result, op.result_loan);
         if (op.made) self.callerLoans(st, flow);
@@ -523,7 +533,11 @@ const Checker = struct {
             self.take(w, st, flow);
             self.toCaller(w, st, flow, true);
         }
+        if (op.loan) |l| st.same.set(l);
         if (op.kill) |k| {
+            if (op.scope_end) for (self.f.loans.items, 0..) |l, li| {
+                if (l.root == k) st.same.unset(li);
+            };
             st.empty.set(k);
             st.holds[k].clear();
             // A read view made through a write view limits the write
@@ -534,6 +548,40 @@ const Checker = struct {
                 if (l.deref and l.mode == .read and !l.external and l.root == k) for (0..self.nv) |u| st.holds[u].unset(li);
             };
         }
+    }
+
+    /// Who holds a task that can fail after an op (T3). A header's value is
+    /// copied into the name that takes it (lower.zig `bindHeld`): the name
+    /// has it then.
+    fn settle(self: *Checker, op: core.Op, st: State) void {
+        for (op.moves) |v| st.owed.unset(v);
+        if (op.kill) |k| st.owed.unset(k);
+        for (op.absent) |v| st.owed.unset(v);
+        if (op.def) |d| {
+            const owes = self.f.vars.items[d].owes();
+            if (owes) st.owed.set(d) else st.owed.unset(d);
+            if (owes and op.what == .copy) for (op.reads) |v| st.owed.unset(v);
+        }
+        for (op.parts) |p| if (self.f.vars.items[p.v].owes()) st.owed.set(p.v);
+        for (op.asks) |v| st.owed.set(v);
+    }
+
+    /// T3 (s3, §7): no op drops a task that can fail unasked, or writes over
+    /// one, and no path leaves the function while one is held.
+    fn checkOwed(self: *Checker, op: core.Op, st: State) !void {
+        if (!asks_tasks) return;
+        if (op.kill) |k| if (st.owed.has(k) and !op.given_up) {
+            if (self.f.vars.items[k].hidden) return self.report(.T3, op.pos, "a task that can fail and that no name owns is dropped here, and its error is lost", .{});
+            return self.report(.T3, op.pos, "`{s}` can fail, and is dropped here without being waited for or given up: its error is lost", .{self.name(k)});
+        };
+        if (op.writes_over) return self.report(.T3, op.pos, "a task that can fail is written over through a view of it: its error is lost", .{});
+        if (op.def) |d| if (st.owed.has(d) and std.mem.findScalar(VarId, op.moves, d) == null) {
+            return self.report(.T3, op.pos, "`{s}` can fail, and is written over here without being waited for or given up: its error is lost", .{self.name(d)});
+        };
+        if (op.what == .ret) for (0..self.nv) |v| {
+            if (!st.owed.has(v) or std.mem.findScalar(VarId, op.reads, @intCast(v)) != null) continue;
+            return self.report(.T3, op.pos, "the function is left while `{s}`, which can fail, is held: its error is lost", .{self.name(@intCast(v))});
+        };
     }
 
     // ---- checks ---------------------------------------------------------
@@ -577,6 +625,27 @@ const Checker = struct {
             for (op.through) |t| if (st.holds[t].has(x)) return true;
         }
         return false;
+    }
+
+    /// The loan by which what `v` holds writes, a task or what holds one.
+    fn writesBy(self: *Checker, v: VarId, st: State) ?core.Loan {
+        for (self.f.loans.items, 0..) |l, li| {
+            if (st.holds[v].has(li) and l.mode == .write and !l.stored) return l;
+        }
+        return null;
+    }
+
+    /// Note the parameters whose loans a task carries out at `op`, a
+    /// return: in the result, or in what the caller or a closure's
+    /// environment reaches afterwards (`core.Func.lets_out`).
+    fn letsOut(self: *Checker, op: core.Op, st: State) !void {
+        for ([_][]const VarId{ op.reads, op.keep }, 0..) |g, i| for (g) |v| {
+            if (st.empty.has(v) or !self.f.vars.items[v].holds_task) continue;
+            for (self.f.loans.items, 0..) |l, li| {
+                if (!st.holds[v].has(li) or !l.external or (i == 1 and l.root == v)) continue;
+                if (std.mem.findScalar(VarId, self.f.lets_out.items, l.root) == null) try self.f.lets_out.append(self.a, l.root);
+            }
+        };
     }
 
     fn disjoint(x: []const core.Step, y: []const core.Step) bool {
@@ -628,7 +697,11 @@ const Checker = struct {
                 if (!live.has(u)) continue;
                 for (self.f.loans.items, 0..) |l, li| {
                     if (!st.holds[u].has(li)) continue;
-                    if (op.loan != null and op.loan.? == li) continue;
+                    // A call's own loan is that of the view it was given
+                    // of its receiver. The loan a view makes is new: a var
+                    // that carries it has it from a loop's pass before, on
+                    // the same place unless that was a name of that pass.
+                    if (op.loan) |own| if (own == li and (op.what == .call or !st.same.has(li))) continue;
                     if (!conflicts(l, @intCast(li), acc)) continue;
                     try self.report(.C4, op.pos, "cannot {s} `{s}` while a {s} loan of it is live (L{d}, carried by `{s}`#{d})", .{
                         switch (acc.kind) {
@@ -723,16 +796,19 @@ const Checker = struct {
         // A store through a write view of a task's place is no binding: the
         // place is the caller's, or another name's. So no call stores a task
         // that writes, and what one may have stored (`Loan.stored`) only reads.
+        // One that gives a write view stays there whatever it was given (§5).
         if (!op.binds_task) for ([_][]const VarId{ op.moves, if (op.what == .ret or op.what == .assign) op.reads else &.{} }) |g| for (g) |v| {
             const vv = self.f.vars.items[v];
             if (!vv.task or vv.waits) continue;
             if (op.def) |d| if (self.f.vars.items[d].waits) continue;
-            for (self.f.loans.items, 0..) |l, li| {
-                if (!st.holds[v].has(li) or l.mode != .write or l.stored) continue;
-                try self.report(.T2, op.pos, "a task given a write view of `{s}` keeps that loan while it runs, so it stays where it is bound and is waited for there", .{self.name(l.root)});
-                return;
-            }
+            if (vv.gives_write) return self.report(.T2, op.pos, "a task that gives a write view is waited for or dropped where it is bound, or given to a call that waits for it", .{});
+            if (self.writesBy(v, st)) |l| return self.report(.T2, op.pos, "a task given a write view of `{s}` keeps that loan while it runs, so it stays where it is bound and is waited for there", .{self.name(l.root)});
         };
+        // A closure that took such a task keeps it: what a call of it gives
+        // back or stores carries read loans, while the task still writes.
+        for (op.lets_out) |v| if (self.writesBy(v, st)) |l| return self.report(.T2, op.pos, "a closure lets out a task given a write view of `{s}`, which keeps that loan while it runs", .{self.name(l.root)});
+        if (op.what == .ret) try self.letsOut(op, st);
+        try self.checkOwed(op, st);
         // C8 (s9): an owned closure, a Cell, or a Signal takes no value
         // that carries a loan.
         if (op.no_loans) {
@@ -856,6 +932,10 @@ fn viewsOf(a: std.mem.Allocator, f: *const core.Func) ![]?VarId {
     return out;
 }
 
+/// Whether T3 is checked: not in an instance of a method that nothing calls
+/// (instances.zig), whose errors no run loses.
+pub var asks_tasks = true;
+
 pub fn check(a: std.mem.Allocator, f: *core.Func) !?core.Finding {
     if (f.early) |e| return e;
     // The caller's loan on each parameter that can carry one.
@@ -925,7 +1005,8 @@ pub fn check(a: std.mem.Allocator, f: *core.Func) !?core.Finding {
     const wholes = try a.alloc(?LoanId, m);
     const origin = try a.alloc(LoanId, m);
     for (origin, 0..) |*o, li| o.* = @intCast(li);
-    for (twins, 0..) |twin, li| if (twin) |t| {
+    // `twins` gives a stored loan the twin of the loan it is made from.
+    for (twins[0..n], 0..) |twin, li| if (twin) |t| {
         origin[t] = @intCast(li);
     };
     for (in_place, 0..) |s, li| if (s) |x| {
@@ -990,7 +1071,10 @@ pub fn check(a: std.mem.Allocator, f: *core.Func) !?core.Finding {
     @memset(in_states, null);
     var entry = try State.init(a, c.nv, c.nl, f.holes.items.len);
     for (0..c.nv) |v| entry.empty.set(v);
-    for (f.params.items) |p| entry.empty.unset(p);
+    for (f.params.items) |p| {
+        entry.empty.unset(p);
+        if (f.vars.items[p].owes()) entry.owed.set(p);
+    }
     for (entry_loans.items) |pl| entry.holds[pl[0]].set(pl[1]);
     in_states[0] = entry;
 

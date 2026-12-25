@@ -242,6 +242,111 @@ fail "oracle copy of a `T` a method's own bound does not copy", "17:9: `fun Bag[
   sub main()
     print(1)
 
+fail "oracle copy of a `T` where a type asks it of another parameter", "25:12: `fun beside[T, U]` copies a `T`: write `[T: Copy]`", "30:13: `fun swapped[T, U]` copies a `T`: write `[T: Copy]`", "35:13: `fun bounded[T: Shape, U: Shape]` copies a `T`: write `[T: Shape + Copy]`", errors: 3
+  # `Two` asks `Copy` of its second parameter alone, and `Swap`, which names
+  # it the other way round, of its first: what is asked of one argument says
+  # nothing of the one beside it.
+  #
+  # oracle: beside reject C2
+  # oracle: swapped reject C2
+  # oracle: bounded reject C2
+  api Shape
+    fun size(?@) -> Int
+
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Two[A, B]
+    a: A
+    b: B
+    w: Wrap[B]
+
+  obj Swap[X, Y]
+    x: X
+    y: Y
+    t: Two[Y, X]?
+
+  # A copy, and the value it is a copy of, both given back.
+  fun beside[T, U](x: T, q: ?Two[T, U]) -> List[T]
+    y = x
+    _ = ?q
+    both(<x, <y)
+
+  fun swapped[T, U](x: T, q: ?Swap[U, T]) -> List[T]
+    y = x
+    _ = ?q
+    both(<x, <y)
+
+  fun bounded[T: Shape, U: Shape](x: T, q: ?Two[T, U]) -> List[T]
+    y = x
+    _ = ?q
+    both(<x, <y)
+
+  fun both[T](a: T, b: T) -> List[T]
+    new out = List[T]()
+    !out.push(<a)
+    !out.push(<b)
+    out
+
+  sub main()
+    print(1)
+
+test "oracle copy of a `T` where a type asks it of that parameter", "2 2 2", release: true
+  # The same types, with the arguments the other way round.
+  #
+  # oracle: beside accept
+  # oracle: swapped accept
+  # oracle: bounded accept
+  api Shape
+    fun size(?@) -> Int
+
+  obj N: Shape
+    n: Int
+
+    fun size(?@) -> Int
+      @n
+
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Two[A, B]
+    a: A
+    b: B
+    w: Wrap[B]
+
+  obj Swap[X, Y]
+    x: X
+    y: Y
+    t: Two[Y, X]?
+
+  fun beside[T, U](x: T, q: ?Two[U, T]) -> List[T]
+    y = x
+    _ = ?q
+    both(<x, <y)
+
+  fun swapped[T, U](x: T, q: ?Swap[T, U]) -> List[T]
+    y = x
+    _ = ?q
+    both(<x, <y)
+
+  fun bounded[T: Shape, U: Shape](x: T, q: ?Two[U, T]) -> List[T]
+    y = x
+    _ = ?q
+    both(<x, <y)
+
+  fun both[T](a: T, b: T) -> List[T]
+    new out = List[T]()
+    !out.push(<a)
+    !out.push(<b)
+    out
+
+  sub main()
+    s = String("text")
+    q = Two(a: +s, b: 1, w: Wrap(w: 2))
+    r = Swap(x: 1, y: +s, t: none)
+    t = Two(a: N(n: 1), b: N(n: 2), w: Wrap(w: N(n: 3)))
+    print(beside(4, ?q).len, swapped(5, ?r).len, bounded(N(n: 6), ?t).len)
+
 test "oracle copy of a `T` whose API builds on `Copy`", "4 6 6 4", release: true
   # Said by the API or by one it builds on, of a function and a method.
   #
