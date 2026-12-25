@@ -159,9 +159,12 @@ def read_base():
 
 
 def main():
+    args = sys.argv[1:]
+    if "--help" in args or "-h" in args:
+        print(__doc__.strip())
+        return
     if sys.platform != "darwin":
         sys.exit("guard: instruction counts come from macOS's /usr/bin/time -l")
-    args = sys.argv[1:]
     update = "--update" in args
     rig = args[args.index("--rig") + 1] if "--rig" in args else None
     wait = float(args[args.index("--wait") + 1]) if "--wait" in args else None
