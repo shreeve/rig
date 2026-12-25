@@ -16941,8 +16941,8 @@ A task may give a write view, `w = >t`, also a `(!X)?` or a `(!X)!`: the
 task does not store it. `w` keeps every view that the task was given,
 also where the function's `from` names fewer: of `t = pick(!xs, !log)&`,
 `log` is free again only after `w`'s last use. Where the wait fails there
-is no view, yet what the task was given stays in use in the handler of
-its `catch`, which is stricter than it need be.
+is no view, so what the task was given is free again in the handler of
+its `catch`.
 
 Such a task is waited for or dropped where it is bound, or given to a
 call that waits for it: `task.all` ([Sets of tasks](#sets-of-tasks)), or
@@ -16975,14 +16975,14 @@ sub main()
   n = 3
   u = above(!n, 5)&
   v = >u catch |e|
-    print(e)
+    print(e, n)
     return
   v += 1
 ```
 
 ```output
 [11, 2] [2]
-Bad.low
+Bad.low 3
 ```
 
 ```rig reject
