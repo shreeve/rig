@@ -220,6 +220,21 @@ sub main()
   Checking Trig takes 0.39% more instructions than with 0.7.9, and about 0.5% more time;
   the limit is 0.15% ([slow rows](internals/slow-rows.md), rows 11 to 13). Goes to:
   before 0.9's freeze.
+- **`rig check` has become slower since 0.4.0** (an open regression; the owner, 2026-12-25:
+  continue to investigate it; 0.7.12's notes name it). On the workload of
+  [the check guard](../bench/check/README.md), the compiler of 0.7.12 takes 4.8% more time than
+  0.4.0's and 3.4% more instructions, on one machine, by turns. Step by step, in time and
+  instructions: 0.5.0 1.2% and 1.4%, 0.6.0 0.7% and 0.6%, 0.7.0 0.0% and 0.2%, 0.7.5 0.2%
+  less of each, 0.7.10 2.5% and 1.3%, and since then 0.6% and 0.0%, where 0.3% of time
+  is within the noise. The step to 0.7.10 holds the entry above. By pass, inlining lost the
+  most time, 11.7%, then ownership, 10.7%, resolve, 6.5%, and `other`, 6.1%. The guard could
+  not see it: its baseline was from before 0.4.0's gains. The mark to measure against is
+  0.4.0's compiler, beside the new one and by turns: its milliseconds of that day are no mark, since the
+  same machine was 7.6% faster after a restart. [The record](history/records/2026-12/check-guard-dude/README.md)
+  has every number and how to measure again. The guard's new baseline, of 2026-12-24, does not
+  close this: it only holds what is there now. The search has started. Goes to: not decided, and no
+  version is promised. It leaves this list only when `rig check`, by turns, takes no more time and no
+  more instructions than 0.4.0's, or by the owner's word.
 - **The signatures of `Map.add_made` and `HashMap.add_made`** (0.7.10's notes, for
   0.7.11; then for 0.7.12). They do not say that the Map may keep a view that `make`
   gives it. No program shows it: one reaches them only through `ensure_with`, and there the compiler
