@@ -229,11 +229,12 @@ sub main()
   is within the noise. The step to 0.7.10 holds the entry above. By pass, inlining lost the
   most time, 11.7%, then ownership, 10.7%, resolve, 6.5%, and `other`, 6.1%. The guard could
   not see it: its baseline was from before 0.4.0's gains. The mark to measure against is
-  0.4.0: 75.153 ms and 1,669.23 million instructions, in
-  [the record](history/records/2026-12/check-guard-dude/README.md), which has how to measure
-  again. The guard's new baseline, of 2026-12-24, does not close this: it only holds what is there
-  now. The search has started. Goes to: not decided, and no version is promised. It leaves
-  this list only when `rig check` is back at 0.4.0's numbers, or by the owner's word.
+  0.4.0's compiler, beside the new one and by turns: its milliseconds of that day are no mark, since the
+  same machine was 7.6% faster after a restart. [The record](history/records/2026-12/check-guard-dude/README.md)
+  has every number and how to measure again. The guard's new baseline, of 2026-12-24, does not
+  close this: it only holds what is there now. The search has started. Goes to: not decided, and no
+  version is promised. It leaves this list only when `rig check`, by turns, takes no more time and no
+  more instructions than 0.4.0's, or by the owner's word.
 - **The signatures of `Map.add_made` and `HashMap.add_made`** (0.7.10's notes, for
   0.7.11; then for 0.7.12). They do not say that the Map may keep a view that `make`
   gives it. No program shows it: one reaches them only through `ensure_with`, and there the compiler

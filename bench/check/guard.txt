@@ -2,7 +2,7 @@
 # each value: the median of 12 runs of bench/check/guard.py --wait 15 on 2026-12-24, on dude (Apple M5 Pro, macOS 27.3, Zig 0.17.0)
 # a run takes for the instructions the fewest of 7, and for ms.PASS the best of 7 of `rig check --time`
 # the owner approved it on 2026-12-25; the limits are unchanged, and it closes no regression: `rig check` is 4.8% slower than 0.4.0 (docs/ROADMAP.md)
-# the runs, the baseline before this one, and 0.4.0's numbers: docs/history/records/2026-12/check-guard-dude/README.md
+# after dude's restart that day the same compiler took 7.6% less time and 0.7% more instructions; both sets of runs, the old baseline, and 0.4.0's numbers: docs/history/records/2026-12/check-guard-dude/README.md
 # guard.py --update writes one run and another head: for a baseline like this one, take the medians of 12 runs by hand
 instructions 1737495972
 ms.lex_and_parse 14.572
