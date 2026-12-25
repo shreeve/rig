@@ -2259,6 +2259,12 @@ is used.
 A function type's parameters and result are not parts of a value of
 that type: `List[*sub(!Checker)]` holds no write view. *(built)*
 
+A task may give a write view, `w = >t`: the task does not store it. Such
+a task is waited for or dropped where it is bound, or given to a call
+that waits for it (`task.all`, or a closure called once); its type is
+never written, nor stands for a type parameter. `w` keeps every view the
+task was given, as it was given. *(built)*
+
 A plain type parameter `T` (not an item, `I.Item`) and an API object
 `{A}` never hold a write view or a callable view, at any depth: not in a
 field, an element, or the type that stands behind the object. `error`

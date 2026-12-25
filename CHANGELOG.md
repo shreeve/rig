@@ -24,12 +24,16 @@ the `rig` to check with).
 
 - **An error passed on with `!` does not drop a task that can fail unasked.** Where a `!` left the function, each task still held was canceled and dropped, and its own error with it, with no message. Now the `!` is an error: "the task `u` can fail, and an error passed on by this `!` drops it, so its own error would be lost". Write `errdefer <u` on the line after `u` is declared; the message names the line. A set, `Tasks[T!]`, is held to the same, and so is a `T` of a generic body. A task made or moved before a `!` of the same statement, `pair(<t, g()!)`, has no such line: bind `g()!` first. A task held in a List, an optional, a field, or an enum's payload drops with its holder, unasked, as before.
 
+- **A task that gives a write view stays where it is bound, inside a closure too.** A closure that is called once may take `t` of `t = pick(!x)&`, `|<t|`, and waits for it there. 0.7.12 also let it move the task on, `u = <t` or `[<t]`, and let a closure that is not known to be called once take it, `f = |<t| 1`. Both are errors now, in a generic body too, where an associated type makes the task's value a write view. We know of no unsafe program that 0.7.12 accepted here; the rule is written down now, and the compiler holds to it.
+
 ### Added
 
+- **`task.all` takes one task that gives a write view.** `w, n = task.all(pick(!x)&, count(?y)&)` was refused. Now `w` is the write view, and keeps every view that the call's tasks were given until its last use.
 - **`errdefer <u` gives `u` up where an error leaves the function.** Alone on its line, straight after `u` is declared, it names the drop that comes there anyway. It runs nothing, adds nothing to the program, and changes no order. It answers for a `!`, and for a `return` whose every value is surely an error; a `return` that may succeed asks for `<u` or `>u!` as before. It covers the parameters of a function too, as its first lines, and the names a loop, an `as`, or a match arm binds, as the first line of their block. An `errdefer` with any other body that moves or drops a name of the function is refused as before, and the message offers this line.
 
 ### Fixed
 
+- Where the wait for a task that gives a `(!X)!` fails, `w = >t catch |e| ...`, the handler may use what the task was given: it has ended, and gave no view. It was refused.
 - A `defer` or `errdefer` refused for moving a name is one error. Where the name was moved by the end of the scope too, a second one said that it "was moved" there.
 - A type such as `List[Task[Int!]]` or `Tasks[Int!]` in a body is no way out of the function. Its `!` was counted as one, so where an `errdefer` reads a value, a change of that value after the last real `!` could be refused.
 
