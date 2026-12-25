@@ -288,8 +288,7 @@ drops it: at its end, when it is cleared, or when something else is written in t
 | `for _ in <l`, `if <o as _`, `match <h` with `.one(:n)`, where that leaves out the field with the task | a name in the place of `_`, and the field named, `.one(:n, :t)` | ``the task `_` takes can fail, and it is dropped at once without being waited for, so its error would be lost: name it, `t`, and wait for it, `>t!`, or throw it away, `<t` `` |
 | `eat(f(1)&, 0)`, where `sub eat[T](x: T, n: Int)` lets `x` go on one of its paths | `<x` on that path, in the body; or wait before the call, and pass what it gives | `` `eat[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped on some paths where its scope ends without being waited for, so its error would be lost there: throw it away there, `<x`, or wait for it before the call, and pass what it gives `` |
 
-**What still drops such a task with no message:** an error passed on, `e!`, as the SPEC says; and one held in a
-List, a Map, an optional, a field, or an enum.
+**What still drops such a task with no message:** an error passed on, `e!`, as the SPEC says; and one held inside another value (a List, a Map, an array, an optional, a field, or an enum's payload), when that value drops it.
 
 ### What else 0.7.12 rejects
 
