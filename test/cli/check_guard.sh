@@ -4,6 +4,7 @@
 # which tools/release/guards.sh puts on its last line, the one a red gate
 # shows. The machine's state here is stand-ins'; nothing is built or timed.
 source "$ROOT/test/cli/_lib.sh"
+no_release
 unset RIPSAW_RUN
 
 mkdir bin
