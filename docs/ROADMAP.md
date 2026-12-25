@@ -124,7 +124,7 @@ change, so that a program migrates once for each:
   cleanup. [MIGRATING-0.7](MIGRATING-0.7.md#from-0712-to-0713) has the rewrite for
   each form (approved 2026-12-25, as are the details in the SPEC, the order in which a
   List drops its elements, and that a channel doesn't promise which waiting task gets a
-  value). The 138 functions on which the reference checker and the compiler still differ,
+  value). The 136 functions on which the reference checker and the compiler still differ,
   and nine right programs that the reference doesn't accept, stay listed one by one in
   [test/oracle](../test/oracle/), and stay open. A task that gives a write view has
   [a rule of its own](../SPEC.md#tasks-that-give-a-write-view), and `task.all` takes one.
