@@ -618,6 +618,27 @@ const Checker = struct {
         return false;
     }
 
+    /// The loan by which what `v` holds writes, a task or what holds one.
+    fn writesBy(self: *Checker, v: VarId, st: State) ?core.Loan {
+        for (self.f.loans.items, 0..) |l, li| {
+            if (st.holds[v].has(li) and l.mode == .write and !l.stored) return l;
+        }
+        return null;
+    }
+
+    /// Note the parameters whose loans a task carries out at `op`, a
+    /// return: in the result, or in what the caller or a closure's
+    /// environment reaches afterwards (`core.Func.lets_out`).
+    fn letsOut(self: *Checker, op: core.Op, st: State) !void {
+        for ([_][]const VarId{ op.reads, op.keep }, 0..) |g, i| for (g) |v| {
+            if (st.empty.has(v) or !self.f.vars.items[v].holds_task) continue;
+            for (self.f.loans.items, 0..) |l, li| {
+                if (!st.holds[v].has(li) or !l.external or (i == 1 and l.root == v)) continue;
+                if (std.mem.findScalar(VarId, self.f.lets_out.items, l.root) == null) try self.f.lets_out.append(self.a, l.root);
+            }
+        };
+    }
+
     fn disjoint(x: []const core.Step, y: []const core.Step) bool {
         const n = @min(x.len, y.len);
         for (x[0..n], y[0..n]) |s, t| {
@@ -762,16 +783,18 @@ const Checker = struct {
         // A store through a write view of a task's place is no binding: the
         // place is the caller's, or another name's. So no call stores a task
         // that writes, and what one may have stored (`Loan.stored`) only reads.
+        // One that gives a write view stays there whatever it was given (§5).
         if (!op.binds_task) for ([_][]const VarId{ op.moves, if (op.what == .ret or op.what == .assign) op.reads else &.{} }) |g| for (g) |v| {
             const vv = self.f.vars.items[v];
             if (!vv.task or vv.waits) continue;
             if (op.def) |d| if (self.f.vars.items[d].waits) continue;
-            for (self.f.loans.items, 0..) |l, li| {
-                if (!st.holds[v].has(li) or l.mode != .write or l.stored) continue;
-                try self.report(.T2, op.pos, "a task given a write view of `{s}` keeps that loan while it runs, so it stays where it is bound and is waited for there", .{self.name(l.root)});
-                return;
-            }
+            if (vv.gives_write) return self.report(.T2, op.pos, "a task that gives a write view is waited for or dropped where it is bound, or given to a call that waits for it", .{});
+            if (self.writesBy(v, st)) |l| return self.report(.T2, op.pos, "a task given a write view of `{s}` keeps that loan while it runs, so it stays where it is bound and is waited for there", .{self.name(l.root)});
         };
+        // A closure that took such a task keeps it: what a call of it gives
+        // back or stores carries read loans, while the task still writes.
+        for (op.lets_out) |v| if (self.writesBy(v, st)) |l| return self.report(.T2, op.pos, "a closure lets out a task given a write view of `{s}`, which keeps that loan while it runs", .{self.name(l.root)});
+        if (op.what == .ret) try self.letsOut(op, st);
         try self.checkOwed(op, st);
         // C8 (s9): an owned closure, a Cell, or a Signal takes no value
         // that carries a loan.
@@ -969,7 +992,8 @@ pub fn check(a: std.mem.Allocator, f: *core.Func) !?core.Finding {
     const wholes = try a.alloc(?LoanId, m);
     const origin = try a.alloc(LoanId, m);
     for (origin, 0..) |*o, li| o.* = @intCast(li);
-    for (twins, 0..) |twin, li| if (twin) |t| {
+    // `twins` gives a stored loan the twin of the loan it is made from.
+    for (twins[0..n], 0..) |twin, li| if (twin) |t| {
         origin[t] = @intCast(li);
     };
     for (in_place, 0..) |s, li| if (s) |x| {

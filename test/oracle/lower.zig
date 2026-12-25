@@ -595,8 +595,9 @@ fn bodyFinding(a: std.mem.Allocator, c: Callee, strict: bool) Error!ItemCheck {
 
 /// Whether generic body `c` stores a value of one of `writes`, associated
 /// types that are write views at an instance (Core §5, "Write views are
-/// not stored": a `List[M.Item]`). `unknown` when the body abstains, or
-/// passes its parameters to other generic bodies.
+/// not stored": a `List[M.Item]`), or gives a task that gives one away
+/// inside a closure (T2). `unknown` when the body abstains, or passes its
+/// parameters to other generic bodies.
 fn writeFinding(a: std.mem.Allocator, c: Callee, writes: []const kinds.Held.Var) Error!ItemCheck {
     const saved_reason = abstain_reason;
     defer abstain_reason = saved_reason;
@@ -615,7 +616,9 @@ fn writeFinding(a: std.mem.Allocator, c: Callee, writes: []const kinds.Held.Var)
         error.Abstain => return .unknown,
         else => |x| return x,
     };
-    if (l.f.early) |f| if (f.rule == .W1) return .{ .found = f };
+    // `writes` is asked about by these two rules alone. Another's finding
+    // is the body's at every instance, which its own check reports.
+    if (l.f.early) |f| if (f.rule == .W1 or f.rule == .T2) return .{ .found = f };
     return if (l.t_calls.items.len > 0 or l.f.unsure != null) .unknown else .clean;
 }
 
@@ -950,6 +953,7 @@ const Lowerer = struct {
         const sym_id = self.ctx.symbolOf(name) orelse return abstain("a parameter without a symbol");
         const sym = self.ctx.symbols.items[sym_id];
         const v = try self.newVar(sym.name, sym.ty, false, name.src.pos);
+        try self.writtenType(sym.ty, name.src.pos);
         self.f.vars.items[v].param = true;
         // A function value passed by value is a function or a closure
         // that carries no loan: a stack closure is only viewed (`?fun`).
@@ -1039,6 +1043,7 @@ const Lowerer = struct {
             .drop_reads = info.drop_reads,
             .hidden = hidden,
             .task = sema.isTask(self.ctx, ty),
+            .gives_write = sema.isTask(self.ctx, ty) and try self.givesWrite(ty),
             .holds_task = info.holds_task,
             .can_fail = self.canFail(ty),
             .pos = pos,
@@ -1175,8 +1180,37 @@ const Lowerer = struct {
         return xv.param and self.ctx.types.get(xv.ty) != .string_view and !self.standsForText(xv.ty) and xv.kind != .owning and xv.kind != .plain;
     }
 
-    /// Core §5, "Write views are not stored".
-    fn storesNoWrite(self: *Lowerer, ty: TypeId, pos: u32) Error!void {
+    /// Whether `ty` is a task that gives a write view, or a view of one.
+    fn givesWrite(self: *Lowerer, ty: TypeId) Error!bool {
+        const t = sema.unwrapViews(self.ctx, ty);
+        if (!sema.isTask(self.ctx, t)) return false;
+        var held: kinds.Held = .{ .a = self.a, .writes = self.write_items };
+        const writes = try held.storesWrite(self.ctx, t, null, false);
+        if (!writes) if (held.unread) |why| return abstain(why);
+        return writes;
+    }
+
+    /// Core §5: a type that is written stores no write view, nor is it a
+    /// task's that gives one.
+    fn writtenType(self: *Lowerer, ty: TypeId, pos: u32) Error!void {
+        if (try self.givesWrite(ty)) return self.found(.W1, pos, "the type of a task that gives a write view, `{s}`, is never written (Core §5)", .{try sema.formatTypeIn(self.ctx, self.a, ty)});
+    }
+
+    /// Core §5: no type parameter stands for a write view, nor for a task
+    /// that gives one, or for anything that would store either.
+    fn standsForNoWrite(self: *Lowerer, type_args: []const TypeId, pos: u32) Error!void {
+        for (type_args) |t| {
+            if (t == sema.type_invalid or self.ctx.types.get(t) == .ct_value) continue;
+            var held: kinds.Held = .{ .a = self.a, .writes = self.write_items };
+            if (try held.storesWrite(self.ctx, t, null, true)) return self.found(.W1, pos, "a type parameter stands for `{s}`, which is or stores a write view (Core §5)", .{try sema.formatTypeIn(self.ctx, self.a, t)});
+            if (held.unread) |why| return abstain(why);
+        }
+    }
+
+    /// Core §5, "Write views are not stored". A task does not store the
+    /// write view it gives; it may give nothing that stores one.
+    fn storesNoWrite(self: *Lowerer, given: TypeId, pos: u32) Error!void {
+        const ty = if (try self.givesWrite(given)) sema.taskResult(self.ctx, sema.unwrapViews(self.ctx, given)).? else given;
         const got = try self.stores_write.getOrPut(self.a, ty);
         if (!got.found_existing) {
             got.value_ptr.* = false;
@@ -1504,6 +1538,7 @@ const Lowerer = struct {
                 return abstain("an assignment to a name the lowering did not bind");
             }
             if (declares) {
+                if (ir.Set.type(s) != .nil) try self.writtenType(sym.ty, pos);
                 // The value first, then the binding (Core §6).
                 // A stack closure is bound to a local, which is fixed
                 // (Core §7, SPEC "Stack closures").
@@ -4551,7 +4586,15 @@ const Lowerer = struct {
             const v = switch (sema.captureModeOf(cap).?) {
                 .cap_read => try self.viewPlace(p, .read, leaf, sym.ty),
                 .cap_write => try self.viewPlace(p, .write, leaf, sym.ty),
-                .cap_move => try self.moveWhole(outer, leaf.src.pos),
+                .cap_move => blk: {
+                    const t = try self.moveWhole(outer, leaf.src.pos);
+                    // Called once, it waits for the task it takes. Another
+                    // drops it, which a task that gives a write view is
+                    // not given away for (Core §5).
+                    const tv = &self.f.vars.items[t];
+                    if (tv.task and (self.ctx.isOnceCapture(sym_id) or !tv.gives_write)) tv.waits = true;
+                    break :blk t;
+                },
                 .cap_clone, .cap_weak => blk: {
                     // `|+x|` makes what `+x` makes (Core §7): through a
                     // view, a value that carries no loan on what the view
@@ -4588,6 +4631,7 @@ const Lowerer = struct {
         // A closure made where `$plain` narrowed runs only there.
         try inner.kinds.narrowed.appendSlice(self.a, self.kinds.narrowed.items);
         inner.module = self.module;
+        inner.write_items = self.write_items;
         inner.runClosure(e) catch |err| switch (err) {
             error.Found => {},
             else => |x| return x,
@@ -4605,12 +4649,16 @@ const Lowerer = struct {
         // An owned closure's environment is dropped by its last count,
         // wherever that goes.
         if (drops and owned) return abstain("an owned closure holding a value with a `drop` body");
+        var lets_out: std.ArrayList(VarId) = .empty;
+        for (parts.items, 0..) |pv, i| {
+            if (std.mem.findScalar(VarId, inner.f.lets_out.items, inner.f.params.items[i]) != null) try lets_out.append(self.a, pv);
+        }
         const t = try self.temp(try self.typeOf(e), pos);
         // A stack closure's environment is dropped where the closure is
         // (Core §7: its life ends at its last use, and its drop then runs
         // its captures' drops), so it keeps their loans until then.
         self.f.vars.items[t].drop_reads = drops;
-        try self.emit(.{ .pos = pos, .what = .make, .moves = parts.items, .def = t, .no_loans = owned });
+        try self.emit(.{ .pos = pos, .what = .make, .moves = parts.items, .def = t, .no_loans = owned, .lets_out = lets_out.items });
         // Its calls may store what it captured through what it captured
         // to write, as a call's write arguments may (SPEC §11 "Captures";
         // what one call received it never stores there, as checked in
@@ -5259,6 +5307,8 @@ const Lowerer = struct {
         // type parameter declares (`Map[Int, ?T]`'s `put` value, a `?T`;
         // `paramViews`).
         var param_views: []const ?TypeId = &.{};
+        // The type a method or a function of a type is called on.
+        var recv_type: ?TypeId = null;
         var all_read = false;
         // `print`, `warn`, and `String`, whose arguments are views (Core
         // §6): a view handed over stays in use until the call returns.
@@ -5383,6 +5433,7 @@ const Lowerer = struct {
             } else obj.isKind(.member) and self.ctx.typeOf(obj) == null;
             if (static) {
                 // A variant's constructor, or a function of the type.
+                recv_type = inst;
                 const ft: ?sema.Type = if (self.ctx.typeOf(callee)) |t| self.ctx.types.get(t) else null;
                 if (ft != null and ft.? == .function) {
                     // A built-in's method called through its type, self
@@ -5420,6 +5471,7 @@ const Lowerer = struct {
                 const recv_mode, const fn_params = try self.method(e, callee);
                 const recv_obj = if (obj.isKind(.read) or obj.isKind(.write) or obj.isKind(.move)) ir.get(obj, .operand) else obj;
                 const recv_ty = try self.typeOf(recv_obj);
+                recv_type = recv_ty;
                 // What a channel is sent, it holds until a task takes it:
                 // a channel is a shared home (SPEC "Channels").
                 cell_store = self.sharedHome(recv_ty) and if (fn_params) |fp| fp.builtin or fp.arm else true;
@@ -5674,7 +5726,9 @@ const Lowerer = struct {
             // A view given to a parameter that is one at this instance
             // (`!m.put(1, ?x)` of a `Map[Int, ?Int]`) goes as the view, with
             // its loans (Core s7), and is no read of what it sees.
-            const takes_view = if (param_view) |pv| self.isViewUnder(pv) else false;
+            // So does a write view given to one that an associated type
+            // declares (`x: M.Item`), where that is a write view here.
+            const takes_view = (if (param_view) |pv| self.isViewUnder(pv) else false) or (if (param_at) |fi| try self.itemIsWriteView(e, recv_type, sig.?.ctx, sig.?.f.params[fi]) else false);
             if (bare_view == null and !takes_view and ((arg_how == .take and (!is_ctor or cell_store)) or all_read)) v = try self.readThrough(v, self.posOf(val));
             // Core §6: "Whatever else an earlier argument or operand hands
             // over (a view, which `print` and `String` arguments are; ...)
@@ -5738,6 +5792,7 @@ const Lowerer = struct {
         // (`closure`), never in what its call is given: its call stores
         // none of its own loans.
         if (called) |cv| if (std.mem.findScalar(VarId, no_store.items, cv) == null) try no_store.append(self.a, cv);
+        if (self.ctx.taskJoinOf(e) != null) try self.joinsTasks(moves.items, pos);
         const rt = try self.typeOf(e);
         const rinfo = self.ctx.types.get(rt);
         // An arm is a value the select reads, which holds what the arm was
@@ -6150,6 +6205,20 @@ const Lowerer = struct {
             if (std.mem.findScalar(VarId, carried.items, v) == null and std.mem.findScalar(VarId, no_result.items, v) == null) try no_result.append(self.a, v);
         };
         return .{ .no_result = no_result.items, .result_loan = result_loan, .by_paths = by_paths };
+    }
+
+    /// `task.all` waits for what it takes, `given`: a task that gives a
+    /// write view may be among them (Core §5), but one, as at most one of
+    /// a call's several results is a write view (Core §7).
+    fn joinsTasks(self: *Lowerer, given: []const VarId, pos: u32) Error!void {
+        var writes = false;
+        for (given) |v| {
+            const vv = &self.f.vars.items[v];
+            if (!vv.gives_write) continue;
+            if (writes) return self.found(.W1, pos, "two of a call's results are write views", .{});
+            writes = true;
+            vv.waits = true;
+        }
     }
 
     /// Whether `ty` is a List, or a view of one.
@@ -6574,6 +6643,7 @@ const Lowerer = struct {
     /// a generic body, a call at its own type parameters is that body's
     /// to answer for its instances (`t_calls`).
     fn genericCall(self: *Lowerer, e: Sexp, type_args: []const TypeId) Error!void {
+        try self.standsForNoWrite(type_args, self.posOf(e));
         try self.boundFacts(e, type_args);
         try self.writeItems(e, type_args);
         if (self.instanceWritten()) return;
@@ -6825,7 +6895,7 @@ const Lowerer = struct {
         const c = self.calleeDecl(e) orelse return self.deferAbstain("a generic instance whose associated type is a write view");
         switch (try writeFinding(self.a, c, writes.items)) {
             .clean, .pending => {},
-            .found => |x| return self.found(.W1, self.posOf(e), "at this instance, whose associated type is a write view, the body breaks a rule ({s})", .{x.reason}),
+            .found => |x| return self.found(x.rule, self.posOf(e), "at this instance, whose associated type is a write view, the body breaks a rule ({s})", .{x.reason}),
             .unknown => try self.deferAbstain("a generic instance whose associated type is a write view"),
         }
     }
@@ -6841,6 +6911,43 @@ const Lowerer = struct {
             if (self.wantsWriteView(t)) try out.append(self.a, item);
             try self.addWriteItems(item, home.ref(x), t, out);
         }
+    }
+
+    /// Whether a parameter of what `e` calls, declared `pt` in `ctx`, is an
+    /// associated type (`x: M.Item`, `x: M.Item?`) that is a write view at
+    /// this call: of a type parameter the call gives, or of one of `recv`,
+    /// the type it is called on.
+    fn itemIsWriteView(self: *Lowerer, e: Sexp, recv: ?TypeId, ctx: *const sema.SemContext, pt: TypeId) Error!bool {
+        const at = switch (ctx.types.get(pt)) {
+            .type_var => |v| v,
+            .optional => |inner| return self.itemIsWriteView(e, recv, ctx, inner),
+            .fallible => |f| return self.itemIsWriteView(e, recv, ctx, f.ok),
+            else => return false,
+        };
+        if (sema.symbolAt(self.ctx, at).assoc_of == null) return false;
+        if (self.ctx.genericCallOf(e)) |gc| for (gc.params, 0..) |p, i| {
+            if (i < gc.type_args.len and gc.type_args[i] != sema.type_invalid and try self.writeItemAt(p, gc.type_args[i], at)) return true;
+        };
+        const on = sema.unwrapViews(self.ctx, recv orelse return false);
+        switch (self.ctx.types.get(on)) {
+            .parameterized_nominal => |pn| for (sema.paramRefs(self.ctx, pn.sym), 0..) |p, i| {
+                if (i < pn.args.len and try self.writeItemAt(p, pn.args[i], at)) return true;
+            },
+            else => {},
+        }
+        return false;
+    }
+
+    /// Whether `at` is an associated type `from` leads to, a write view
+    /// where `from` is `base`.
+    fn writeItemAt(self: *Lowerer, from: sema.SymbolRef, base: TypeId, at: sema.SymbolRef) Error!bool {
+        const home = sema.homeOf(self.ctx, from);
+        for (home.symbols.items[from.sym].assoc) |x| {
+            const t = try self.itemAt(home, x, base) orelse continue;
+            if (home.ref(x) == at) return self.wantsWriteView(t);
+            if (try self.writeItemAt(home.ref(x), t, at)) return true;
+        }
+        return false;
     }
 
     /// The marker facts a call's bounds name of the associated types of
