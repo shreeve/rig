@@ -256,8 +256,9 @@ sub main()
   maintenance. `refs/keep/cheaper` would win back a part ([HANDOFF](../HANDOFF.md#what-waits)). The comparison with 0.4.0 is kept: the release notes give it. No gate makes it yet. It leaves this list only when `rig check`, by turns, takes no more time and no
   more instructions than 0.4.0's, or by the owner's word.
 - **The reference checker misses a change that a `break` follows** (older than 0.7.14, found 2026-12-25). In
-  `for q in ?l`, after a change of `l` or of what the loop's view sees, also where `q` is read between the two,
-  a `break` makes it count the loop's view as ended. The compiler refuses such programs, and we know of none that does harm. Not scheduled.
+  `for q in ?l`, where `q` is a copy of the element, it accepts a change of `l` followed by a `break`, also with a
+  read of `q` between them. It accepts a change of what the elements view too, when nothing reads `q` after it. The
+  compiler refuses both, and we know of none that does harm. Not scheduled.
 - **The reference checker refuses a slice taken out of a Map's value, once the Map changes** (new in 0.7.14; its
   release page). After `w = (m.get(0) ?? return).r`, it refuses a change of `m` while `w` is still to be read, though
   `w` views what `r` viewed and not the Map. The compiler accepts it, and is right. A mend is written and

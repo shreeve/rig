@@ -55,7 +55,7 @@ we do not claim that there is none. The ones to keep in view:
   than `Copy` and `Owned` ([ROADMAP](docs/ROADMAP.md#moved-to-later-and-tracked)). It also abstains on some generic
   shapes ([v0.7.6](docs/releases/v0.7.6.md#known-limits)).
 - **`rig check` takes more than 0.4.0's:** 1.71% more instructions on x86-64, and 3.5 to 3.6% more time in three runs on
-  dude. The cause is not found. This stays recorded and open: the owner called it worth recovering, and no work on it is
+  dude, measured shortly before 0.7.13. The cause is not found. This stays recorded and open: the owner called it worth recovering, and no work on it is
   scheduled ([ROADMAP](docs/ROADMAP.md#moved-to-later-and-tracked); [slow rows](docs/internals/slow-rows.md), rows 11 to 14).
 - **Some safe programs are refused,** such as those with a `defer` that changes what a view of a value with a
   name still holds. The notes give the rewrites.
