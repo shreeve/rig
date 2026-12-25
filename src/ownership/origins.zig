@@ -138,8 +138,11 @@ pub fn waitsForTasks(self: *const Checker, node: Sexp) bool {
     const callee = ir.Call.callee(node);
     if (!callee.isKind(.member)) return false;
     const name = types.text(self, ir.Member.name(callee));
-    if (!ir.Member.object(callee).isKind(.move)) return std.mem.eql(u8, name, "all") and self.sema.taskJoinOf(node) != null;
-    return std.mem.eql(u8, name, "wait") or std.mem.eql(u8, name, "cancel");
+    const object = ir.Member.object(callee);
+    if (!object.isKind(.move)) return std.mem.eql(u8, name, "all") and self.sema.taskJoinOf(node) != null;
+    if (!std.mem.eql(u8, name, "wait") and !std.mem.eql(u8, name, "cancel")) return false;
+    // A method of the program's own may have either name.
+    return sema.isTask(self.sema, types.exprType(self, ir.Move.operand(object)) orelse return false);
 }
 
 /// Whether the move of `v` at `pos` leaves a task that gives a write view
