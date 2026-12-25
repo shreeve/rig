@@ -3380,7 +3380,7 @@ fail "errdefer drop, in the value of a name that hides one declared above", "18:
     String(h() catch 7)
 
   fun two(h: ?fun() -> Int!) -> (String, Int)
-    (String(h() catch 7), 1)
+    return String(h() catch 7), 1
 
   fun f() -> Int
     new helper = mk(||
@@ -3412,7 +3412,7 @@ fail "errdefer drop, in the value of a name that hides one declared below", "15:
     String(h() catch 7)
 
   fun two(h: ?fun() -> Int!) -> (String, Int)
-    (String(h() catch 7), 1)
+    return String(h() catch 7), 1
 
   fun f() -> Int
     new helper = mk(||
