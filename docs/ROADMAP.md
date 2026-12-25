@@ -126,7 +126,7 @@ change, so that a program migrates once for each:
   List drops its elements, and that a channel doesn't promise which waiting task gets a
   value). The 136 functions of the test suite on which the reference checker and the compiler still differ,
   and nine right programs that the reference doesn't accept, stay listed one by one in
-  [test/oracle](../test/oracle/), and stay open, as do two more differences that we found
+  [test/oracle](../test/oracle/), and stay open, as do two more kinds of difference that we found
   outside the suite ([backlog](internals/backlog.md)). A task that gives a write view has
   [a rule of its own](../SPEC.md#tasks-that-give-a-write-view), and `task.all` takes one.
   That `task.all` also takes tasks that write and give no write view only accepts more
