@@ -2580,6 +2580,7 @@ const Lowerer = struct {
         hv.holds_pointers = vv.holds_pointers;
         hv.holds_writes = vv.holds_writes;
         hv.drop_reads = vv.drop_reads;
+        hv.walks = vv.walks;
         try self.regions.items[self.regions.items.len - 2].vars.append(self.a, h);
         try self.store(h, v, pos);
         return h;
@@ -3194,7 +3195,7 @@ const Lowerer = struct {
                         break :blk view;
                     }
                     const p = try self.place(source) orelse return abstain("a `for` over a view of an unusual value");
-                    break :blk try self.viewPlace(p, if (mode == .read) .read else .write, source, try self.typeOf(source));
+                    break :blk try self.viewWalked(p, if (mode == .read) .read else .write, source, try self.typeOf(source));
                 },
                 .move => if (source == .src) blk: {
                     const x = self.varOf(source) orelse return abstain("a `for` moving something not a local");
@@ -3221,7 +3222,7 @@ const Lowerer = struct {
                     // A bare place is read where it stands (Core s1, planned).
                     if (!self.planned) return abstain("a `for` over a bare place (Core s1, planned)");
                     for_use = (try self.kinds.of(p.ty)).kind == .owning;
-                    break :blk try self.viewPlace(p, .read, source, p.ty);
+                    break :blk try self.viewWalked(p, .read, source, p.ty);
                 } else try self.eval(source, .take, null),
                 else => return abstain("an unusual `for`"),
             };
@@ -4907,6 +4908,23 @@ const Lowerer = struct {
         return self.viewPlaceAs(at, mode, e, ty, mode == .write and self.putsReadLoan(at.ty, ty));
     }
 
+    /// The view of place `p` a `for` walks it by, typed as the place. An
+    /// array whose elements hold views copies as a view does, but the loop
+    /// sees its elements where they stand, as it sees those of a List or
+    /// of an array of plain data (SPEC "Names a header binds"): the view
+    /// has a loan on the place.
+    fn viewWalked(self: *Lowerer, p: Place, mode: core.Mode, e: Sexp, ty: TypeId) Error!VarId {
+        if (p.via != .own or p.slice or p.handle or self.ctx.types.get(p.ty) != .array or (try self.kinds.of(p.ty)).kind != .read_view) return self.viewPlace(p, mode, e, ty);
+        if (mode != .read and self.isFinding(p.root)) return abstain("an index that makes a write view of its place's root");
+        const pos = self.posOf(e);
+        const loan = try self.viewLoan(p, mode, false, pos);
+        self.f.loans.items[loan].pointer = true;
+        const t = try self.viewTemp(ty, if (mode == .read) .read_view else .write_view, pos);
+        self.f.vars.items[t].walks = true;
+        try self.emit(.{ .pos = pos, .what = .view, .reads = try self.one(p.root), .def = t, .loan = loan, .access = .{ .root = p.root, .path = p.loanPath(), .kind = if (mode == .read) .read else .write } });
+        return t;
+    }
+
     /// `viewPlace`, told whether a write view puts only a read loan
     /// (`putsReadLoan`): a write view of a value that changes by a marked
     /// call puts a read loan on its place, through a handle on the
@@ -6518,8 +6536,10 @@ const Lowerer = struct {
             // A read view typed as what it views (a `for` source, a
             // header's subject) points at that value, not only into what
             // the value's views see: it keeps the loan on the value's
-            // place (Core s5), as a `?T` of a `T` does.
-            const pointee = v.kind == .read_view and kind.kind != .read_view;
+            // place (Core s5), as a `?T` of a `T` does. So does a write
+            // view typed as what it views (the source of `for q in !l`),
+            // which any write view of this type is: a `!T` holds writes.
+            const pointee = v.kind == .write_view or (v.kind == .read_view and (v.walks or kind.kind != .read_view));
             for (self.f.loans.items, 0..) |l, li| {
                 // A loan through a write view is on memory the view may
                 // write: the var carries it as any view of it does, so
@@ -7641,7 +7661,7 @@ fn untypedArgs(self: *Lowerer, no_store: *std.ArrayList(VarId), recv: []const Va
 fn bareLoopView(self: *Lowerer, p: Place, source: Sexp) Error!?VarId {
     if (!self.planned or self.isViewTyped(source)) return null;
     if (!(try self.kinds.of(p.ty)).kind.copies()) return null;
-    return try self.viewPlace(p, .read, source, p.ty);
+    return try self.viewWalked(p, .read, source, p.ty);
 }
 
 /// Whether a `for` reads what it walks where it stands, so a copy of
