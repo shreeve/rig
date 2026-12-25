@@ -2,8 +2,9 @@
 """Check that a generic body keeps what its view instance keeps.
 
     tools/generic-diff.py [--rig BIN] [-j N] [--known FILE] [--tree DIR]
-                          [--floor N] [--most-untyped N]
-                          [--most-untyped-decls N] [-v] [PATH...]
+                          [--floor N] [--bounds-floor N]
+                          [--most-untyped N] [--most-untyped-decls N]
+                          [-v] [PATH...]
     tools/generic-diff.py --self-test
 
 A generic body is checked once for every instance (SPEC "Generic
@@ -62,7 +63,8 @@ refused there: the default is left to each call. Errors no view decides are left
 test/oracle/generic-diff lists the flags the concrete check alone
 gives, a line each, `<program> <copy> <why>`; a listed one no longer
 flagged fails too. It prints each flag, and the tally, and exits 1 on a
-flag, a stale line, fewer programs judged than --floor, or more
+flag, a stale line, fewer programs judged than --floor, fewer
+methods under bounds judged than --bounds-floor, or more programs
 with no instance that type-checks than --most-untyped, or more
 declarations with none than --most-untyped-decls; -v names each
 declaration left out. --self-test checks
@@ -1284,7 +1286,7 @@ def main():
     known_file = os.path.join(ROOT, "test", "oracle", "generic-diff")
     verbose = False
     tree = None
-    floor = 0
+    floor = bounds_floor = 0
     most_instance = None
     most_decls = None
     paths = []
@@ -1300,6 +1302,8 @@ def main():
             tree = os.path.abspath(args.pop(0))
         elif a == "--floor":
             floor = int(args.pop(0))
+        elif a == "--bounds-floor":
+            bounds_floor = int(args.pop(0))
         elif a == "--most-untyped":
             most_instance = int(args.pop(0))
         elif a == "--most-untyped-decls":
@@ -1363,6 +1367,9 @@ def main():
     low = judged < floor
     if low:
         print("generic-diff: %d programs judged, fewer than the floor, %d" % (judged, floor))
+    if len(JUDGED) < bounds_floor:
+        low = True
+        print("generic-diff: %d methods under bounds judged, fewer than the floor, %d" % (len(JUDGED), bounds_floor))
     untyped = False
     for most, n, what in ((most_instance, tally["instance"], "programs"), (most_decls, decls["instance"], "declarations")):
         if most is not None and n > most:
