@@ -457,6 +457,332 @@ sub main()
   w(g(1)&)
 END
 done
+# With both left out, a task whose error no body waits for is lost by a body
+# that drops a `Task[T]`: each of these is refused by what `T` is.
+cat >lost.rig <<'END'
+error E
+  bad
+
+fun f(n: Int) -> Int!
+  return E.bad if n > 0
+  n
+
+sub at_the_end[T](t: Task[T])
+  print("held")
+
+sub on_one_path[T](t: Task[T], n: Int)
+  if n > 0
+    <t
+  print("held")
+
+sub a_set[T](ts: Tasks[T])
+  print("held")
+
+sub put_in_a_set[T](t: Task[T])
+  ts: Tasks[T] = Tasks()
+  !ts.add(<t)
+
+sub over[T](a: Task[T], b: Task[T])
+  x = <a
+  x = <b
+  <x
+
+sub over_a_view[T](a: !Task[T], b: Task[T])
+  a = <b
+
+sub at_a_return[T](t: Task[T], n: Int)
+  return if n > 5
+  <t
+
+sub at_a_break[T](l: List[Task[T]], n: Int)
+  for t in <l
+    break if n > 5
+    <t
+
+sub taken[T](o: Task[T]?)
+  if <o as t
+    print("held")
+
+# What copies may be given with an error too.
+sub of_a_copy[T: Copy](t: Task[T])
+  print("held")
+
+sub of_plain[T: Copy + Owned](t: Task[T])
+  print("held")
+
+# The other passes it on, and the body it goes to drops it.
+sub passed_on[T](t: Task[T])
+  at_the_end(<t)
+
+sub to_any[T](x: T)
+  print("held")
+
+sub to_a_bare_one[T](t: Task[T])
+  to_any(<t)
+
+sub unnamed[T](t: Task[T])
+  _ = back(<t)
+
+fun back[T](t: Task[T]) -> Task[T]
+  <t
+
+obj B[T]
+  t: Task[T]
+
+  sub put(?@, u: Task[T])
+    print("held")
+
+  sub put_any[U](?@, u: Task[U])
+    print("held")
+
+api P
+  sub given[T](?@, t: Task[T])
+    print("held")
+
+obj Q: P
+  n: Int
+
+sub main()
+  at_the_end(f(0)&)
+  on_one_path(f(0)&, 1)
+  ts: Tasks[Int!] = Tasks()
+  a_set(<ts)
+  put_in_a_set(f(0)&)
+  over(f(0)&, f(1)&)
+  t = f(0)&
+  over_a_view(!t, f(1)&)
+  <t
+  at_a_return(f(0)&, 0)
+  l = List[Task[Int!]]()
+  at_a_break(<l, 0)
+  taken(f(0)&)
+  passed_on(f(0)&)
+  to_a_bare_one(f(0)&)
+  unnamed(f(0)&)
+  b = B(t: f(0)&)
+  b.put(f(0)&)
+  b.put_any(f(0)&)
+  Q(n: 1).given(f(0)&)
+END
+out=$(RIG_SELF_CHECK_FALLIBLE=all rig check lost.rig 2>&1)
+expect_rc $? 1 "lost, by what it holds: $out"
+while IFS= read -r says; do
+    expect_has "$out" "$says" "lost, by what it holds"
+done <<'END'
+lost.rig:101:5: error: `B[Int!].put` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `u` is dropped where its scope ends without being waited for
+lost.rig:84:3: error: `at_the_end[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `t` is dropped where its scope ends without being waited for
+lost.rig:85:3: error: `on_one_path[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `t` is dropped on some paths where its scope ends without being waited for
+lost.rig:13:6:   note: `t` is dropped here, but not on every path
+lost.rig:87:3: error: `a_set[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `ts` is dropped where its scope ends without being waited for
+lost.rig:88:3: error: `put_in_a_set[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `ts` is dropped where its scope ends without being waited for
+lost.rig:89:3: error: `over[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `x` is written over without being waited for
+lost.rig:91:3: error: `over_a_view[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: what `a` views is written over without being waited for
+lost.rig:93:3: error: `at_a_return[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: a `return` drops `t` without waiting for it
+lost.rig:95:3: error: `at_a_break[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: a `break` drops `t` without waiting for it
+lost.rig:96:3: error: `taken[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `t` is dropped where its scope ends without being waited for
+lost.rig:99:3: error: `unnamed[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `back(<t)` is dropped by `_ =` without being waited for
+lost.rig:102:5: error: `put_any[Int!]` breaks a rule in the generic body, where `U = Int!` is what a call that can fail gives: `u` is dropped where its scope ends without being waited for
+lost.rig:103:11: error: `Q.given` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `t` is dropped where its scope ends without being waited for
+lost.rig:98:3: error: `to_any[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped where its scope ends without being waited for
+lost.rig:98:3:   note: `to_any[Task[Int!]]` is made by `to_a_bare_one[Int!]`
+END
+expect_eq "$(grep -c ': error: ' <<<"$out")" 14 "lost, by what it holds: $out"
+instance lost
+out=$(rig check lost.rig 2>&1)
+expect_has "$out" "$value" "lost"
+# Where `T` is to copy, that `X!` does not comes first.
+{ cat lost.rig; printf '%s\n' '  of_a_copy(f(0)&)' '  of_plain(f(0)&)'; } >lost_copied.rig
+out=$(RIG_SELF_CHECK_FALLIBLE=all rig check lost_copied.rig 2>&1)
+expect_rc $? 1 "lost_copied, by what it holds: $out"
+for of in of_a_copy of_plain; do
+    expect_has "$out" "\`$of[Int!]\` cannot use \`T = Int!\`: \`Int!\` cannot be copied" "lost_copied, by what it holds"
+done
+instance lost_copied
+# Written as the error says, `Task[T!]`, the same bodies lose the error too, and
+# each has that error itself.
+cat >told.rig <<'END'
+error E
+  bad
+
+fun f(n: Int) -> Int!
+  return E.bad if n > 0
+  n
+
+sub at_the_end[T](t: Task[T!])
+  print("held")
+
+sub on_one_path[T](t: Task[T!], n: Int)
+  if n > 0
+    <t
+  print("held")
+
+sub a_set[T](ts: Tasks[T!])
+  print("held")
+
+sub put_in_a_set[T](t: Task[T!])
+  ts: Tasks[T!] = Tasks()
+  !ts.add(<t)
+
+sub over[T](a: Task[T!], b: Task[T!])
+  x = <a
+  x = <b
+  <x
+
+sub over_a_view[T](a: !Task[T!], b: Task[T!])
+  a = <b
+
+sub at_a_return[T](t: Task[T!], n: Int)
+  return if n > 5
+  <t
+
+sub at_a_break[T](l: List[Task[T!]], n: Int)
+  for t in <l
+    break if n > 5
+    <t
+
+sub taken[T](o: Task[T!]?)
+  if <o as t
+    print("held")
+
+# No call here is needed: each body has its own error.
+sub of_a_copy[T](t: Task[T!])
+  print("held")
+
+sub of_plain[T](t: Task[T!])
+  print("held")
+
+# The other passes it on, and the body it goes to drops it.
+sub passed_on[T](t: Task[T!])
+  at_the_end(<t)
+
+sub to_any[T](x: T)
+  print("held")
+
+sub to_a_bare_one[T](t: Task[T!])
+  to_any(<t)
+
+sub unnamed[T](t: Task[T!])
+  _ = back(<t)
+
+fun back[T](t: Task[T!]) -> Task[T!]
+  <t
+
+obj B[T]
+  t: Task[T!]
+
+  sub put(?@, u: Task[T!])
+    print("held")
+
+  sub put_any[U](?@, u: Task[U!])
+    print("held")
+
+api P
+  sub given[T](?@, t: Task[T!])
+    print("held")
+
+obj Q: P
+  n: Int
+
+sub main()
+  at_the_end(f(0)&)
+  on_one_path(f(0)&, 1)
+  ts: Tasks[Int!] = Tasks()
+  a_set(<ts)
+  put_in_a_set(f(0)&)
+  over(f(0)&, f(1)&)
+  t = f(0)&
+  over_a_view(!t, f(1)&)
+  <t
+  at_a_return(f(0)&, 0)
+  l = List[Task[Int!]]()
+  at_a_break(<l, 0)
+  taken(f(0)&)
+  passed_on(f(0)&)
+  to_a_bare_one(f(0)&)
+  unnamed(f(0)&)
+  b = B(t: f(0)&)
+  b.put(f(0)&)
+  b.put_any(f(0)&)
+  Q(n: 1).given(f(0)&)
+END
+out=$(rig check told.rig 2>&1)
+expect_rc $? 1 "told: $out"
+while IFS= read -r says; do
+    expect_has "$out" "$says" "told"
+done <<'END'
+told.rig:8:19: error: the task `t` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost: wait for it, `>t!`, or handle its error with `catch`
+told.rig:11:20: error: the task `t` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost there: wait for it there too, `>t!`, or throw it away there, `<t`
+told.rig:13:6:   note: `t` is dropped here, but not on every path
+told.rig:16:14: error: the tasks of `ts` can fail, and they are dropped where its scope ends without being waited for, so their errors would be lost: wait for them, `>ts!`, or handle the error with `catch`
+told.rig:20:3: error: the tasks of `ts` can fail, and they are dropped where its scope ends without being waited for, so their errors would be lost: wait for them, `>ts!`, or handle the error with `catch`
+told.rig:25:3: error: the task `x` can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first, `>x!`, or throw it away, `<x`
+told.rig:29:3: error: the task `a` views can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first where it is held, since a view cannot
+told.rig:32:3: error: the task `t` can fail, and this `return` drops it without waiting for it, so its error would be lost: before the `return`, wait for it, `>t!`, or throw it away, `<t`
+told.rig:37:5: error: the task `t` can fail, and this `break` drops it without waiting for it, so its error would be lost: before the `break`, wait for it, `>t!`, or throw it away, `<t`
+told.rig:41:12: error: the task `t` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost: wait for it, `>t!`, or handle its error with `catch`
+told.rig:45:18: error: the task `t` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost: wait for it, `>t!`, or handle its error with `catch`
+told.rig:48:17: error: the task `t` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost: wait for it, `>t!`, or handle its error with `catch`
+told.rig:62:7: error: the task `back(<t)` can fail, and it is dropped by `_ =` without being waited for, so its error would be lost: name it, `t = ...`, and wait for it, `>t!`, or throw it away, `<t`
+told.rig:70:15: error: the task `u` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost: wait for it, `>u!`, or handle its error with `catch`
+told.rig:73:22: error: the task `u` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost: wait for it, `>u!`, or handle its error with `catch`
+told.rig:77:20: error: the task `t` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost: wait for it, `>t!`, or handle its error with `catch`
+told.rig:98:3: error: `to_any[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped where its scope ends without being waited for, so its error would be lost: wait for it before the call, and pass what it gives
+told.rig:98:3:   note: `to_any[Task[Int!]]` is made by `to_a_bare_one[Int]`
+END
+expect_eq "$(grep -c ': error: ' <<<"$out")" 16 "told: $out"
+# So does a method with a bound of its own, where its `T` is the task and a `_`,
+# an arm that leaves a field out, or a new value drops it.
+cat >own.rig <<'END'
+error E
+  bad
+fun f(n: Int) -> Int!
+  return E.bad if n > 0
+  n
+obj Bag[T]
+  n: Int
+enum En[T]
+  one(x: T, n: Int)
+  two
+sub Bag[T: Sends].us(?@, x: T)
+  _ = <x
+sub Bag[T: Sends].each(?@, l: List[T])
+  for _ in <l
+    print("a")
+sub Bag[T: Sends].opt(?@, o: T?)
+  if <o as _
+    print("a")
+sub Bag[T: Sends].arm(?@, e: En[T])
+  match <e
+    .one(:n) => print(n)
+    .two => print("b")
+sub Bag[T: Sends].over(?@, a: T, b: T)
+  x = <a
+  x = <b
+  _ = <x
+sub main()
+  b = Bag[Task[Int!]](n: 1)
+  b.us(f(1)&)
+  l = List[Task[Int!]]()
+  b.each(<l)
+  o: Task[Int!]? = f(1)&
+  b.opt(<o)
+  b.arm(En.one(x: f(1)&, n: 1))
+  b.over(f(1)&, f(1)&)
+  i = Bag[Task[Int]](n: 1)
+  il = List[Task[Int]]()
+  i.each(<il)
+END
+out=$(rig check own.rig 2>&1)
+expect_rc $? 1 "own: $out"
+while IFS= read -r says; do
+    expect_has "$out" "$says" "own"
+done <<'END'
+own.rig:31:5: error: `Bag[Task[Int!]].each` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `_` is dropped at once without being waited for, so its error would be lost: name it and throw it away, `<t`, or wait for it before the call, and pass what it gives
+own.rig:33:5: error: `Bag[Task[Int!]].opt` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `_` is dropped at once without being waited for, so its error would be lost: name it and throw it away, `<t`, or wait for it before the call, and pass what it gives
+own.rig:34:5: error: `Bag[Task[Int!]].arm` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: what `.one(:n)` gives no name is dropped at once without being waited for, so its error would be lost: name it and throw it away, `<t`, or wait for it before the call, and pass what it gives
+own.rig:35:5: error: `Bag[Task[Int!]].over` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is written over without being waited for, so its error would be lost: throw it away first, `<x`, or wait for it before the call, and pass what it gives
+END
+expect_eq "$(grep -c ': error: ' <<<"$out")" 4 "own: $out"
 # `$plain` of it is false, so the branch that copies is not taken.
 { cat head.txt; cat <<'END'; } >plain.rig
 
@@ -606,9 +932,9 @@ lacks() {
     out=$(cd "$1" && rig check main.rig 2>&1)
     expect_rc $? 1 "$1: $out"
     expect_eq "$(grep ': error: ' <<<"$out" | LC_ALL=C sort)" "$(LC_ALL=C sort)" "$1"
-    l=$((l + 1))
+    l=$((l + 1)) lacked+=("$1")
 }
-l=0
+l=0 lacked=()
 
 # What a task that can fail has not: a method, by its name, and an API, at a
 # bound of a function, of a type, and of a method, and as a view.
@@ -863,4 +1189,274 @@ main.rig:16:11: error: `Wrap[Task[Int!]].size` needs `T: lib.Shape`, and `Task[I
 main.rig:18:14: error: no method `eat` on a `Task[Int!]`: `Task[T]` provides `Eat` only where `T` is a value, never a value or an error; for one that can fail, write a function that takes a `Task[T!]`
 main.rig:20:13: error: `lib.w[Task[Int!]]` cannot use `N = Task[Int!]`: `lib.w` needs `N: lib.Eat`, and `Task[Int!]` does not provide `lib.Eat`; `Task[T]` provides `Eat` only where `T` is a value, never a value or an error; for one that can fail, write a function that takes a `Task[T!]`
 END
-expect_eq "$l" 4 "the programs that ask a task that can fail"
+mkdir asked generic elsewhere values
+
+# What no task has, asked for in the other places a type is asked something:
+# a field, a method after a view, a clone, a key, an order, `==`, a box, a view
+# as an API object, and a lambda's parameter.
+cat >asked/main.rig <<'END'
+api Shape
+  fun area(?@) -> Int
+
+fun g(n: Int) -> String!
+  String("t ", n)
+
+sub ap[T](f: ?fun(T) -> Int, x: T)
+  print(f(<x))
+
+sub main()
+  t = g(1)&
+  print(t.eat)
+  k = t.on_ed()
+  print(k)
+  (?t).foo().bar()
+  u = +t
+  <u
+  m: Map[Task[Int!], Int] = Map()
+  print(m.len)
+  l = List[Task[String!]]()
+  !l.sort()
+  print(l.contains(g(1)&))
+  b: ^{Shape} = ^g(1)&
+  print(b.area())
+  s: *{Shape} = *g(1)&
+  print(s.area())
+  ap(|w| w.eat(), g(1)&)
+END
+lacks asked <<'END'
+main.rig:12:11: error: no field `eat` on type `Task`
+main.rig:13:9: error: no method `on_ed` on type `Task`
+main.rig:15:8: error: no method `foo` on type `Task`
+main.rig:16:8: error: `+t` cannot clone a `Task[String!]`: it holds a unique value, which a copy would duplicate; move it with `<t`, or pass a view of it
+main.rig:18:6: error: `Map[Task[Int!], Int]` cannot use `K = Task[Int!]`: `Task[Int!]` cannot be hashed
+main.rig:21:6: error: `sort[Task[String!]]` cannot use `T = Task[String!]`: `Task[String!]` cannot be ordered
+main.rig:22:11: error: `List.contains` cannot use `T = Task[String!]`: `Task[String!]` cannot be compared with `==`
+main.rig:23:18: error: `^` boxes a value, and a `Task[String!]` is a handle to work the runtime holds already: hold it as it is
+main.rig:25:17: error: `*g(1)&` cannot be viewed as a `*{Shape}`: `Task[String!]` does not provide `Shape`; write `add Task[String!]: Shape` in the module of `Shape`
+main.rig:27:12: error: no method `eat` on type `Task`
+END
+
+# In a generic function: as it is written, and in the instance a call makes.
+cat >generic/main.rig <<'END'
+api Shape
+  fun area(?@) -> Int
+
+fun g(n: Int) -> String!
+  String("t ", n)
+
+sub show[N: Shape](x: ?N)
+  print(x.area())
+
+sub ap[T](t: Task[T!])
+  t.foo()
+  show(?t)
+  <t
+
+sub main()
+  ap(g(1)&)
+END
+lacks generic <<'END'
+main.rig:11:5: error: no method `foo` on type `Task`
+main.rig:12:3: error: `show[Task[T!]]` cannot use `N = Task[T!]`: `show` needs `N: Shape`, and `Task[T!]` does not provide `Shape`; write `add Task[T!]: Shape` in the module of `Shape`
+main.rig:16:3: error: `show[Task[String!]]` cannot use `N = Task[String!]`: `show` needs `N: Shape`, and `Task[String!]` does not provide `Shape`; write `add Task[String!]: Shape` in the module of `Shape`
+END
+
+# A `T` that would be a value or an error, of another module's function, by
+# an argument and by the result, and of its type, by a field.
+cat >elsewhere/lib.rig <<'END'
+pub sub wait[T](t: Task[T])
+  _ = >t
+
+pub fun none_yet[T]() -> Task[T]?
+  none
+
+pub obj Held[T]
+  pub f: fun(Int) -> T
+END
+cat >elsewhere/main.rig <<'END'
+use lib
+
+fun g(n: Int) -> String!
+  String("t ", n)
+
+sub say(n: Int)!
+  print(n)
+
+sub main()
+  lib.wait(say(1)&)
+  t: Task[Void!]? = lib.none_yet()
+  _ = ?t
+  h = lib.Held(f: g)
+  _ = ?h
+END
+lacks elsewhere <<'END'
+main.rig:10:7: error: argument 1 would make `T` of `lib.wait` a `Void!`; a type parameter stands for a value, never for a value or an error, and a `sub` gives no value; take it in a function that names what it gives, `Void!`, with no `T`
+main.rig:11:25: error: the type expected of the result would make `T` of `lib.none_yet` a `Void!`; a type parameter stands for a value, never for a value or an error, and a `sub` gives no value; take it in a function that names what it gives, `Void!`, with no `T`
+main.rig:13:11: error: argument 1 would make `T` of `lib.Held` a `String!`; a type parameter stands for a value, never for a value or an error: handle the failure inside what you pass, so that it gives a `String`
+END
+
+# A call that can fail where a parameter names `T` in a type says to handle
+# the failure, each once, whatever `T` would be. The task in the last call is
+# an error of its own.
+cat >values/main.rig <<'END'
+fun g(n: Int) -> String!
+  String("t ", n)
+
+sub opt[T](x: T?)
+  _ = ?x
+
+sub view[T](x: ?T)
+  _ = x
+
+sub change[T](x: !T)
+  _ = x
+
+sub all[T](x: List[T])
+  print(x.len)
+
+sub both[T](x: T, y: Task[T])
+  _ = ?x
+  _ = >y
+
+sub main()
+  opt(g(1))
+  view(?g(1))
+  change(!g(1))
+  all([g(1), g(2)])
+  both(g(1), g(2)&)
+END
+lacks values <<'END'
+main.rig:21:7: error: fallible call to `g` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:22:9: error: fallible call to `g` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:23:11: error: fallible call to `g` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:24:8: error: fallible call to `g` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:24:14: error: fallible call to `g` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:25:8: error: fallible call to `g` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:25:3: error: argument 2 would make `T` of `both` a `String!`; a type parameter stands for a value, never for a value or an error: declare `Task[T!]` where `both` declares `Task[T]`
+END
+
+mkdir given bounded known each
+
+# After that error the call gives no type, so nothing that uses what it gave has
+# an error that only follows: a function with a bound,
+cat >given/main.rig <<'END'
+obj Bag[T]
+  v: T
+
+fun half(n: Int) -> Int!
+  n / 2
+
+fun show[T: Print](b: ?Bag[T]) -> String
+  "{b.v}"
+
+sub main()
+  b = Bag(v: half(4))
+  print(show(?b))
+END
+lacks given <<'END'
+main.rig:11:14: error: fallible call to `half` must be wrapped with `!` (propagate) or `catch` (handle)
+END
+
+# a method with one,
+cat >bounded/main.rig <<'END'
+obj Bag[T]
+  v: T
+
+fun half(n: Int) -> Int!
+  n / 2
+
+fun Bag[T: Print].text(?@) -> String
+  "{@v}"
+
+sub main()
+  b = Bag(v: half(4))
+  print(b.text())
+END
+lacks bounded <<'END'
+main.rig:11:14: error: fallible call to `half` must be wrapped with `!` (propagate) or `catch` (handle)
+END
+
+# a parameter of a type that is known,
+cat >known/main.rig <<'END'
+obj Bag[T]
+  v: T
+
+fun half(n: Int) -> Int!
+  n / 2
+
+sub take(b: Bag[Int])
+  print(b.v)
+
+sub main()
+  b = Bag(v: half(4))
+  take(<b)
+END
+lacks known <<'END'
+main.rig:11:14: error: fallible call to `half` must be wrapped with `!` (propagate) or `catch` (handle)
+END
+
+# or whatever else would use it.
+cat >each/main.rig <<'END'
+fun half(n: Int) -> Int!
+  n / 2
+
+sub may()!
+  print(half(4)!)
+
+fun app[U](f: ?fun() -> U) -> U
+  f()
+
+sub main()
+  x = half(4)
+  print(x + 1)
+  y = app(|| half(4))
+  z = [half(4), y]
+  print(half(4).abs(), z[0])
+  for i in 0..half(4)
+    print(i)
+  if half(4) > 1
+    print("a")
+  u = may()
+  print(u)
+END
+lacks each <<'END'
+main.rig:11:7: error: fallible call to `half` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:13:14: error: fallible call to `half` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:14:8: error: fallible call to `half` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:15:9: error: fallible call to `half` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:16:15: error: fallible call to `half` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:18:6: error: fallible call to `half` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:20:7: error: fallible call to `may` must be wrapped with `!` (propagate) or `catch` (handle)
+END
+
+expect_eq "$l" 12 "the programs refused by whole texts"
+
+# An editor is told the same of each: `rig lsp` publishes what `rig check`
+# prints, every error and note at its place.
+python3 - "$RIG" "$ROOT" "${lacked[@]}" <<'PY' || exit 1
+import os, sys
+
+rig, root, names = sys.argv[1], sys.argv[2], sys.argv[3:]
+sys.path.insert(0, os.path.join(root, "test", "cli"))
+import _lsp
+
+c = _lsp.Client(rig)
+c.request("initialize", {"capabilities": {}})
+c.notify("initialized", {})
+failed = len(names) != 12
+for name in names:
+    path = os.path.abspath(os.path.join(name, "main.rig"))
+    status, cli = _lsp.cli_diagnostics(rig, path, os.path.dirname(path))
+    got = _lsp.lsp_diagnostics(c, path)
+    if status != 1 or not cli or sorted(got) != sorted(cli):
+        failed = True
+        print(f"FAIL: {name}: `rig check` exited {status} with {len(cli)} diagnostics, and `rig lsp` published {len(got)}")
+        for d in sorted(set(cli) ^ set(got)):
+            print("  only one of them:", d)
+c.request("shutdown")
+status, err = c.finish()
+if status != 0 or err:
+    failed = True
+    print(f"FAIL: rig lsp exited {status}: {err}")
+sys.exit(1 if failed else 0)
+PY

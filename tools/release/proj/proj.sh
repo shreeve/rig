@@ -1,6 +1,6 @@
 #!/bin/bash
 # proj.sh BASE_SHA HEAD_SHA [full|dry]: the projection gates (gates.md, "The projection gates") on burst.
-# Run ON burst, outside Ripsaw, from the folder it was copied to with its helpers (cmp.py ex.py runcmp.py projsum.py):
+# Run ON burst, outside Ripsaw, from the folder it was copied to with its helpers (cmp.py emitted.py ex.py runcmp.py projsum.py):
 #   ssh burst bash ~/cpuq/worktrees/rg-proj-HEAD10/bin/proj.sh BASE HEAD full
 # BASE is the last release's commit, HEAD the release commit. It clones Rig once into
 # ~/cpuq/worktrees/rg-proj-HEAD10/{base,head}, builds both (rig:build, -j8), then runs, each through Ripsaw:
@@ -81,7 +81,7 @@ step "traps shapes examples"
 ( rm -rf "$O/shapes"; mkdir -p "$O/shapes"
   ripsaw run -l rig:census -n 32 -t 30m --memory-max 1G -- python3 tools/join-shapes --run "$O/shapes" "$B" "$H" </dev/null > "$O/shapes.log" 2>&1
   python3 tools/join-shapes --join "$O/shapes" >> "$O/shapes.log" 2>&1; echo "exit $?" >> "$O/shapes.log" ) &
-( ripsaw run -l rig:proj -t 30m --memory-max 4G -- python3 "$HERE/ex.py" "$D/head" "$O/ex.log" "$B" "$H" </dev/null > "$O/ex.report" 2>&1
+( ripsaw run -l rig:proj -t 30m --memory-max 4G -- python3 "$HERE/ex.py" "$D/head" "$O/ex.log" "$B" "$H" named "$D/head/tools/release/proj/emitted" "$BS" "$D/base/tools/release/owner.signers" </dev/null > "$O/ex.report" 2>&1
   echo "exit $?" >> "$O/ex.report" ) &
 wait
 

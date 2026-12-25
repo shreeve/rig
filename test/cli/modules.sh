@@ -94,6 +94,48 @@ printf 'use std\n\nsub main()\n  print(1)\n' >bare/main.rig
 out=$("$RIG" check bare/main.rig 2>&1); expect_rc $? 1 "bare use std"
 expect_has "$out" "cannot read module \`std\` (bare/std.rig): no such file; a module of the standard library is \`use std.NAME\`" "bare use std"
 
+# A method that does not meet another module's API has that error and no
+# other: what the API's associated type would be there is not known.
+mkdir meets
+cat >meets/lib.rig <<'END'
+pub api Mk
+  type Item
+
+  sub put(?@, x: Item)
+
+pub fun f[M: Mk](m: ?M) -> M.Item?
+  _ = m
+  none
+END
+cat >meets/main.rig <<'END'
+use lib
+
+obj X: lib.Mk
+  n: Int
+
+  sub put(x: Int)
+    print(x)
+
+obj Y: lib.Mk
+  n: Int
+
+  sub put(?@, x: Int, _: Int)
+    print(x)
+
+obj Z: lib.Mk
+  n: Int
+
+sub main()
+  x = X(n: 1)
+  y = Y(n: 1)
+  z = Z(n: 1)
+  print(lib.f(?x), lib.f(?y), lib.f(?z))
+END
+out=$(cd meets && "$RIG" check main.rig 2>&1); expect_rc $? 1 "methods that do not meet another module's API: $out"
+expect_eq "$(grep ': error: ' <<<"$out" | LC_ALL=C sort)" 'main.rig:12:7: error: `Y.put` takes 2 parameters, but `lib.Mk` declares `put(?@, x: Item)`; a method meets its API with the same parameters: write `sub put(?@, x: Item)`
+main.rig:15:5: error: `Z` provides `lib.Mk` but has no method `put`; declare `sub put(?@, x: Item)` in `Z`
+main.rig:6:7: error: `X.put` takes `self` as `nothing`, but `lib.Mk` declares `put(?@, x: Item)`; a method meets its API with the same self: write `sub put(?@, x: Item)`' "methods that do not meet another module's API"
+
 # A 3000-module import chain.
 mkdir chain
 for ((i = 0; i < 3000; i++)); do

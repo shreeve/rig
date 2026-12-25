@@ -169,7 +169,8 @@ pub fn holdsElems(self: *const Checker, ty: TypeId) bool {
 /// walked by a view of each slot.
 /// Values of this type move (`sema.moves`) and cannot be copied
 /// implicitly: null for a value that copies. The kind only chooses
-/// the diagnostic (`kindLabel`).
+/// the diagnostic (`kindLabel`). An expression with no type has no value
+/// to move: the type an operand of `$size(^Node?)` names.
 pub fn owningKind(self: *const Checker, ty: ?TypeId) ?Owning {
     const ctx = self.sema;
     const t = ty orelse return null;

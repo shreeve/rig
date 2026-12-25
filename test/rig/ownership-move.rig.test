@@ -321,7 +321,7 @@ fail "move field from shared", "15:6: cannot move out of `o.inner`: it is reache
   eat(<o.inner)
   print("back")
 
-fail "move field from view param", "14:8: cannot move out of `p.a`: `p` is a view; exchange it instead: `old = swap(!p.a, v)`", errors: 1
+fail "move field from view param", "14:8: cannot move out of `p.a`: `p` is a read view, which gives up nothing of what it views; exchange the part where it is owned, with `swap`", errors: 1
   # A field cannot be moved out of a view parameter: the caller still
   # owns and drops it.
 
@@ -341,7 +341,7 @@ fail "move field from view param", "14:8: cannot move out of `p.a`: `p` is a vie
   steal(?p)
   print("back")
 
-fail "move field from viewed self", "11:10: cannot move out of `@a`: `@` is a view; exchange it instead: `old = swap(!@a, v)`"
+fail "move field from viewed self", "11:10: cannot move out of `@a`: `@` is a read view, which gives up nothing of what it views; exchange the part where it is owned, with `swap`"
   # A field cannot be moved out of a `?@` self: the caller still
   # owns and drops it.
 
@@ -1014,7 +1014,7 @@ fail "move through branch or exit", "16:8: `<` here would copy `o` out without m
   z = <(s.b if c else R(n: 4))
   print(x, z, f(none), g(!s))
 
-fail "move through view", "30:8: cannot move out of `p.items`: `p` is a view; exchange it instead: `old = swap(!p.items, v)`", "37:8: cannot move out of `(!s if c else !t).items`: it is reached through `!s if c else !t`, a view", "44:8: cannot move out of `(?s if c else ?t).items`: it is reached through `?s if c else ?t`, a view", "49:8: cannot move out of `wrap(!s).items`: it is reached through `wrap(!s)`, a view", "54:6: cannot move out of `ws.items`: `ws` is a view", "56:6: cannot move out of `rs.items`: `rs` is a view", "57:6: cannot move out of `rd(?mk(2)).items`: it is reached through `rd(?mk(2))`, a view", "61:6: cannot move out of `rv[0]`: `rv` is a view; exchange it instead: `old = swap(!rv[0], v)`", "63:6: cannot move out of `wv[0]`: `wv` is a view; exchange it instead: `old = swap(!wv[0], v)`", errors: 9
+fail "move through view", "30:8: cannot move out of `p.items`: `p` is a view; exchange it instead: `old = swap(!p.items, v)`", "37:8: cannot move out of `(!s if c else !t).items`: it is reached through `!s if c else !t`, a view", "44:8: cannot move out of `(?s if c else ?t).items`: it is reached through `?s if c else ?t`, a view", "49:8: cannot move out of `wrap(!s).items`: it is reached through `wrap(!s)`, a view", "54:6: cannot move out of `ws.items`: `ws` is a view", "56:6: cannot move out of `rs.items`: `rs` is a read view", "57:6: cannot move out of `rd(?mk(2)).items`: it is reached through `rd(?mk(2))`, a view", "61:6: cannot move out of `rv[0]`: `rv` is a read view, which gives up nothing of what it views; exchange the part where it is owned, with `swap`", "63:6: cannot move out of `wv[0]`: `wv` is a view; exchange it instead: `old = swap(!wv[0], v)`", errors: 9
   # A field or element path that reaches its place through a view, by the
   # type of a value on the path (`!S`, `?S`, a view a call returns, a
   # branching value of views), lets `<` move nothing out of it, as

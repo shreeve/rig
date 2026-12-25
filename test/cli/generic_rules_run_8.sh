@@ -4,4 +4,4 @@
 source "$ROOT/test/cli/_lib.sh"
 
 out=$(python3 "$ROOT/test/cli/_generic_rules.py" "$RIG" --out "$RIG_OUT_DIR/generic_rules" run 8 8) || fail $? "$out"
-expect_eq "$(tail -1 <<<"$out")" "generic rules: 496 cells, 0 failures" "the grid"
+expect_eq "$(tail -1 <<<"$out")" "generic rules: 838 cells, 0 failures" "the grid"

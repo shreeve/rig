@@ -197,6 +197,7 @@ pub const Facts = struct {
         "stringNumOf",     "isPrintCall",       "isNoneLeaf",     "isTypeCallee",
         "moduleMemberSym", "selfOf",            "selfWrites",     "lambdaYields",
         "matchedType",     "constMakerReturns", "payloadValues",  "isProjected",
+        "exitFails",
     };
 
     /// How a type or a symbol is spelled and held in Zig: one answer per
@@ -209,9 +210,8 @@ pub const Facts = struct {
 
     pub const layouts = [_][]const u8{
         "owns",              "isUsed",           "needsPlainBit",           "witnessName",
-        "witnessParamName",  "handedFor",        "ownerTableName",          "reachedApis",
-        "apiTag",
-        "conformanceArgs",  "apiSymbol",               "isOnceCapture",
+        "witnessParamName",  "handedFor",        "reachedApis",             "apiTag",
+        "conformanceArgs",   "apiSymbol",        "isOnceCapture",
         "memberCompares",    "fieldMoves",       "isTypeSym",               "payloadViewed",
         "unwrapViews",       "writtenThrough",   "unwrapReadAccess",        "unwrapAccess",
         "loopWalks",         "boxedType",        "boxedNominal",            "callableFn",

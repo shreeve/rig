@@ -207,7 +207,7 @@ pub fn noteReadOnly(self: *Checker, member: Sexp, f: Field, owner: sema.Symbol, 
     if (member == .nil or !f.read_only) return;
     const m = module orelse return;
     if (m == self.ctx.module_id) return;
-    const foreign = self.ctx.foreign_semas.get(m) orelse return;
+    const foreign = sema.moduleAt(self.ctx, m) orelse return;
     // An imported type is named as checkVisible names it.
     const owner_name = try qualifiedOwner(self, foreign, owner);
     try self.ctx.record(.read_only_fields, member, .{ .field = f.name, .owner = owner_name, .module = foreign.name });
@@ -334,7 +334,7 @@ inline fn mayNameMaker(name: []const u8) bool {
 fn makerSpelled(self: *Checker, owner: sema.Symbol, name: []const u8, module: ?u32, pos: u32) Error!void {
     if (self.ctx.is_std) return;
     const m = module orelse return;
-    const foreign = self.ctx.foreign_semas.get(m) orelse return;
+    const foreign = sema.moduleAt(self.ctx, m) orelse return;
     if (!foreign.is_std) return;
     // A generic type of another module is named as this one spells it,
     // `shared.Map`: the type's own name is the last part.
@@ -373,7 +373,7 @@ pub fn checkVisible(self: *Checker, f: Field, owner: sema.Symbol, module: ?u32, 
     if (f.is_pub or f.is_variant) return;
     const m = module orelse return;
     if (m == self.ctx.module_id) return;
-    const foreign = self.ctx.foreign_semas.get(m) orelse return;
+    const foreign = sema.moduleAt(self.ctx, m) orelse return;
     const tname = try qualifiedOwner(self, foreign, owner);
     if (f.is_method) {
         const types = foreign.types;
@@ -894,12 +894,17 @@ pub fn namedTypeValue(self: *Checker, nt: Checker.NamedType) Error!TypeId {
     return self.ctx.intern(.{ .nominal = nt.ref(self.ctx) });
 }
 
+/// The error for `field` named as a member of the union of sets `set`.
+pub fn unionNames(self: *Checker, pos: u32, set: []const u8, field: []const u8) Error!void {
+    try self.err(pos, "`{s}` is a union of error sets, which lists no members of its own: name the member with its set (`E.{s}`)", .{ set, field });
+}
+
 /// `Type.variant`: a variant without a payload.
 pub fn typeMember(self: *Checker, e: Sexp, nt: Checker.NamedType, field: []const u8, pos: u32) Error!TypeId {
     const tname = try namedTypeName(self, nt);
     const members = nt.sym.fields orelse {
         if (nt.sym.error_parts != null) {
-            try self.err(pos, "`{s}` is a union of error sets, which lists no members of its own: name the member with its set (`E.{s}`)", .{ tname, field });
+            try unionNames(self, pos, tname, field);
         } else try self.err(pos, "opaque type `{s}` has no members", .{tname});
         return self.t().invalid_id;
     };
@@ -1494,10 +1499,9 @@ pub fn foreignSymbol(self: *Checker, module_sym: SymbolId, name: []const u8, pos
         try self.err(pos, "module `{s}` was not loaded", .{module_name});
         return null;
     };
-    if (self.ctx.foreign_semas.get(origin) == null) return null;
+    const foreign = sema.otherModule(self.ctx, origin) orelse return null;
     var used = name;
     const found = if (self.ctx.foreignMemberAsWritten(module_sym, name)) |f| asForeign(f) else found: {
-        const foreign = self.ctx.foreign_semas.get(origin).?;
         const hint = try sema.stdMemberHint(self.ctx, foreign, name, module_name);
         // A member std renamed exactly is read as its new name.
         if (self.ctx.renamedMember(module_sym, name)) |r| {
@@ -1582,8 +1586,12 @@ pub fn indexInto(self: *Checker, e: Sexp, obj_ty: TypeId) Error!TypeId {
     // A type an integer cannot index is said so first, whatever the
     // index is: one error, not two.
     if (!integerIndexed(self, obj_ty)) {
-        const quiet_ty = try FlowCheck.synthQuiet(self, index);
-        if (self.isPoison(quiet_ty)) return quiet_ty;
+        const m = FlowCheck.beginQuiet(self);
+        const quiet_ty = try PatternCheck.synthExpr(self, index);
+        const wrong = try FlowCheck.endQuiet(self, m) > 0;
+        // An index whose error was given before is the one error; the error
+        // of one found wrong only here was taken back with the quiet check.
+        if (self.isPoison(quiet_ty) and !wrong) return quiet_ty;
         return rejectIndexed(self, e, obj_ty, quiet_ty);
     }
     const idx_ty = try ViewCheck.synthValue(self, index);
@@ -2115,7 +2123,8 @@ fn fallibleHabit(self: *Checker, call: Sexp, member: ?Sexp) ?*const fixits.Row {
 }
 
 /// A call whose type is `T!` must be the operand of `!` or `catch`:
-/// the failure path is never implicit.
+/// the failure path is never implicit. After that error the call gives
+/// `invalid`, so nothing that uses it has an error that only follows.
 pub fn synthCall(self: *Checker, node: Sexp) Error!TypeId {
     const handled = CompatCheck.sameNode(node, self.expect.handled);
     const saved = self.expect.current_call;
@@ -2129,13 +2138,13 @@ pub fn synthCall(self: *Checker, node: Sexp) Error!TypeId {
     try self.ctx.record(.call_targets, node, .none);
     // `>t` (the wrapper's `<t.wait()`), `<t.cancel()`: the move of `t` there takes a task
     // given a write view.
-    const saved_wait = self.expect.task_wait;
-    defer self.expect.task_wait = saved_wait;
+    const saved_end = self.expect.task_end;
+    defer self.expect.task_end = saved_end;
     const callee_node = ir.Call.callee(node);
     const member_name = if (callee_node.isKind(.member)) self.text(ir.Member.name(callee_node)) else "";
     if (std.mem.eql(u8, member_name, "wait") or std.mem.eql(u8, member_name, "cancel")) {
         const obj = ir.Member.object(callee_node);
-        if (obj.isKind(.move)) self.expect.task_wait = ir.Move.operand(obj);
+        if (obj.isKind(.move)) self.expect.task_end = ir.Move.operand(obj);
     }
     try self.checkShorthands(ir.Call.args(node));
     const ty = try inlineResult(self, callee_node, try StdFormCheck.synthCallInner(self, node));
@@ -2149,6 +2158,7 @@ pub fn synthCall(self: *Checker, node: Sexp) Error!TypeId {
     if (!handled and self.ctx.types.get(ty) == .fallible and rig.isWaitCall(node)) {
         const written = sourceText(self, node);
         try self.errAt(node, "the task `{s}` can fail: pass its failure on, `{s}!`, or handle it, `{s} catch ...`", .{ written[1..], written, written });
+        return self.t().invalid_id;
     } else if (!handled and self.ctx.types.get(ty) == .fallible) {
         const callee = ir.Call.callee(node);
         const name = try StdFormCheck.calleeName(self, callee);
@@ -2166,6 +2176,7 @@ pub fn synthCall(self: *Checker, node: Sexp) Error!TypeId {
             const sym = self.ctx.symbols.items[id];
             if (sym.decl_pos != sema.builtin_decl_pos) try self.note(sym.decl_pos, "`{s}` declared as fallible here", .{name});
         }
+        return self.t().invalid_id;
     }
     return if (ty == self.t().void_id) NeverCheck.checkCall(self, node, ty) else ty;
 }
@@ -2221,21 +2232,31 @@ pub fn taskOf(self: *Checker, node: Sexp, ty: TypeId) Error!TypeId {
         } else if (self.ctx.typeOf(obj)) |obj_ty| self_mode = sema.methodSelfMode(self.ctx, obj_ty, self.text(ir.Member.name(callee))) orelse .none;
     }
     for (ir.Call.args(node)) |arg| try parts.append(self.ctx.arena.allocator(), if (arg.isKind(.kwarg)) ir.get(arg, .value) else arg);
-    // A task given a write view keeps its write loan while it runs, and
-    // no value holds a write view: it stays where it is bound, and is
-    // only waited for there. A `!x` that puts only a read loan on `x`
-    // (`recordLoan`) gives the task nothing to write, as `?x` does not.
+    // A task given a write view, or a value that holds one (`(!T)?`),
+    // keeps its write loan while it runs, and its type shows none: it
+    // stays where it is bound, and is only waited for there. A `!x` that
+    // puts only a read loan on `x` (`recordLoan`) gives the task nothing
+    // to write, as `?x` does not.
+    // Ownership follows the loan itself, and what an associated type is in
+    // each instance (`origins.running`).
     const views_write = for (parts.items) |part| {
         if (part.isKind(.write)) {
             if (self.ctx.loanOf(part) == .write) break true;
             continue;
         }
+        if (sema.isNoneLeaf(self.ctx, part)) continue;
         // A held write view passed to read is only read (`View.implicit`).
         if (self.ctx.viewOf(part)) |v| if (v.implicit) continue;
-        if (self.ctx.typeOf(part)) |pt| if (self.ctx.types.get(pt) == .write_view) break true;
+        if (self.ctx.typeOf(part)) |pt| if (sema.holdsWriteView(self.ctx, pt)) break true;
     } else false;
     if (views_write) {
-        if (!CompatCheck.sameNode(node, self.expect.local_value)) {
+        // Bound to a local of its own: a view's target (`l: !Task[T]`) or a
+        // capture is a place that outlives the task's views.
+        const bound = CompatCheck.sameNode(node, self.expect.local_value) and if (self.ctx.symbolOf(self.expect.local_target)) |id| blk: {
+            const to = self.ctx.symbols.items[id];
+            break :blk to.kind != .capture and !sema.isViewType(self.ctx, to.ty);
+        } else true;
+        if (!bound) {
             // A method's self given a write view shows its `!`, which
             // the call's own text, from its self on, leaves out.
             const shown = sourceText(self, node);
@@ -3139,7 +3160,7 @@ pub fn trailingParam(self: *Checker, args: []const Sexp, params: []const TypeId,
 /// declared in module `module` (null for this one), given `args` after
 /// self. False after a diagnostic.
 pub fn stdArgChecks(self: *Checker, module: ?u32, owner: []const u8, method: []const u8, args: []const Sexp, pos: u32) Error!bool {
-    const home = if (module) |m| self.ctx.foreign_semas.get(m) orelse self.ctx else self.ctx;
+    const home = if (module) |m| sema.moduleAt(self.ctx, m) orelse self.ctx else self.ctx;
     // A spread's fields are field reads, which these checks of written
     // arguments read nothing of; `checkArgs` checks the spread
     // (docs/design/options.md, section 4).
@@ -3402,7 +3423,7 @@ pub fn checkCalendarAdd(self: *Checker, method: []const u8, args: []const Sexp) 
 /// `checkArgs` has given them: an increment is an `Int`, not an
 /// optional nor `none`, which the declared `Int?` lets through.
 pub fn stdArgTypes(self: *Checker, module: ?u32, owner: []const u8, method: []const u8, args: []const Sexp) Error!void {
-    const home = if (module) |m| self.ctx.foreign_semas.get(m) orelse self.ctx else self.ctx;
+    const home = if (module) |m| sema.moduleAt(self.ctx, m) orelse self.ctx else self.ctx;
     switch (sema.stdArgCheck(home, owner, method) orelse return) {
         .calendar_add, .maker_takes_one, .aad => {},
         .unit_increment, .clock_increment, .day_increment, .timestamp_increment => for (args) |a| {
@@ -3650,6 +3671,49 @@ pub fn namedParams(self: *Checker, nt: Checker.NamedType) []const SymbolRef {
 /// (`body`, for a method) must allow them, are recorded. Null after a
 /// diagnostic that makes the arguments not worth checking.
 pub fn instantiateCall(self: *Checker, f: FunctionType, ct: ?Sexp, args: []const Sexp, info: Checker.ParamInfo, skip: usize, callee: []const u8, pos: u32, self_arg: bool, recv: TypeSubst, body: ?sema.FnRef) Error!?FunctionType {
+    const at = (try signatureAt(self, f, ct, args, info, skip, callee, pos, self_arg, recv, body)) orelse return null;
+    const stray = strayParam(self, at.returns) orelse for (at.params) |p| {
+        if (strayParam(self, p)) |s| break s;
+    } else return at;
+    try self.ctx.add(.stray_calls, .{ .callee = try self.ctx.arena.allocator().dupe(u8, callee), .param = stray, .pos = pos });
+    return at;
+}
+
+/// A parameter `ty` names that no body around this call declares, nor the
+/// type it is in: the callee's own, which the call left unbound. The rules
+/// would read it as a type that holds no view, so a program with one is
+/// refused (`sema.reportStrays`).
+fn strayParam(self: *Checker, ty: TypeId) ?SymbolRef {
+    const ctx = self.ctx;
+    if (!ctx.typeInfo(ty).has_type_var) return null;
+    switch (ctx.types.get(ty)) {
+        .type_var, .ct_param => |p| return if (inScope(self, p)) null else p,
+        else => {},
+    }
+    var it = sema.typeChildren(ctx, ty);
+    while (it.next()) |c| if (strayParam(self, c)) |s| return s;
+    return null;
+}
+
+/// Whether type or value parameter `p`, or the one it is an associated type
+/// of, is one the place being checked may name.
+fn inScope(self: *Checker, p: SymbolRef) bool {
+    const ctx = self.ctx;
+    if (p.sym == sema.symbol_invalid or !ctx.owns(p)) return false;
+    var sym = p.sym;
+    while (ctx.symbols.items[sym].assoc_of) |of| sym = of.base;
+    if (std.mem.findScalar(SymbolId, self.nominal.type_params, sym) != null) return true;
+    switch (ctx.types.get(self.nominal.self_type)) {
+        .type_var => |s| if (s == ctx.ref(sym)) return true,
+        else => {},
+    }
+    var scope: ?sema.ScopeId = self.scope;
+    while (scope) |s| : (scope = ctx.scopes.items[s].parent) if (s == ctx.symbols.items[sym].scope) return true;
+    return false;
+}
+
+/// `instantiateCall`, before what it gives is looked over.
+fn signatureAt(self: *Checker, f: FunctionType, ct: ?Sexp, args: []const Sexp, info: Checker.ParamInfo, skip: usize, callee: []const u8, pos: u32, self_arg: bool, recv: TypeSubst, body: ?sema.FnRef) Error!?FunctionType {
     self.inst_own = .empty;
     self.inst_slots = &.{};
     if (ct) |b| try self.ctx.record(.instances, b, .function);
@@ -5025,7 +5089,7 @@ pub fn everyFieldDefaulted(fields: []const Field) bool {
 /// `file.File`).
 pub fn checkConstructible(self: *Checker, sym: sema.Symbol, fields: []const Field, module: ?u32, pos: u32, empty: bool) Error!void {
     const m = module orelse return;
-    const foreign = self.ctx.foreign_semas.get(m) orelse return;
+    const foreign = sema.moduleAt(self.ctx, m) orelse return;
     if (foreign.is_std and self.ctx.is_std) return;
     var private: std.ArrayList(u8) = .empty;
     defer private.deinit(self.ctx.allocator);
@@ -5550,16 +5614,17 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
     }
     if (!try stdArgChecks(self, resolved.module, resolved.owner, method, args, pos)) return skipCall(self, args);
     var info = methodParams(resolved.field, true, resolved.source);
-    const home_ctx = if (resolved.module) |m| self.ctx.foreign_semas.get(m) orelse self.ctx else self.ctx;
+    const home_ctx = if (resolved.module) |m| sema.moduleAt(self.ctx, m) orelse self.ctx else self.ctx;
     info.zoneless = sema.duration.zoneless(home_ctx, resolved.owner, method);
     info.datetime = home_ctx.is_std and std.mem.eql(u8, home_ctx.name, "std.datetime");
-    const f = (try instantiateCall(self, resolved.fn_ty, ct, args, info, 1, method, pos, false, selfArgs(self, obj_ty), StdFormCheck.methodRef(self, resolved.field, resolved.owner_sym, resolved.module))) orelse return skipCall(self, args);
     // The type's parameters are bound by the object self
     // reaches, through views, handles, and boxes, as the method was
     // found.
-    try StdFormCheck.noteMethodTarget(self, resolved.field, resolved.owner_sym, resolved.module, selfArgs(self, sema.unwrapAccess(self.ctx, obj_ty)), sema.unwrapAccess(self.ctx, obj_ty), pos);
+    const recv = selfArgs(self, sema.unwrapAccess(self.ctx, obj_ty));
+    if (!try ViewCheck.meetsOwnerBounds(self, resolved.field, resolved.owner_sym, resolved.module, recv.args, pos, false)) return skipCall(self, args);
+    const f = (try instantiateCall(self, resolved.fn_ty, ct, args, info, 1, method, pos, false, try sema.methodSubst(self.ctx, resolved.field, resolved.module, selfArgs(self, obj_ty)), StdFormCheck.methodRef(self, resolved.field, resolved.owner_sym, resolved.module))) orelse return skipCall(self, args);
+    try StdFormCheck.noteMethodTarget(self, resolved.field, resolved.owner_sym, resolved.module, recv, sema.unwrapAccess(self.ctx, obj_ty), pos);
     if (!try ViewCheck.meetsNeeds(self, resolved.field, resolved.nominal_sym, resolved.args, pos, args)) return skipCall(self, args);
-    if (!try ViewCheck.meetsOwnerBounds(self, resolved.field, resolved.owner_sym, resolved.module, selfArgs(self, sema.unwrapAccess(self.ctx, obj_ty)).args, pos, false)) return skipCall(self, args);
     if (sema.isGenericFn(self.ctx, resolved.fn_ty)) try StdFormCheck.noteCallee(self, f);
     const rest: FunctionType = .{
         .params = f.params[1..],

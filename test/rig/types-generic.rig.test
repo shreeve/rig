@@ -3893,7 +3893,11 @@ test "generic instance without a method whose own bound it does not meet", '''
     pub fun Bg[M: Mk].q(?@) -> Q[M] from @
       Q[M](x: ?@g.make())
 
-fail "generic instance without a method whose own bound it does not meet, called", "52:18: `Bg[Int?].q` needs `M: Mk`, and `Int?` does not provide `Mk`; an optional provides no API of a program's own", "54:11: `En[Int?].q` needs `M: Mk`, and `Int?` does not provide `Mk`; an optional provides no API of a program's own", "55:18: no method `go` on type `Ad`", "56:22: `Bg[Int?].q` needs `M: lib.Mk`, and `Int?` does not provide `lib.Mk`; an optional provides no API of a program's own", "56:22: `lib.Q[Int?]` cannot use `J = Int?`: `lib.Q` needs `J: lib.Mk`, and `Int?` does not provide `lib.Mk`; an optional provides no API of a program's own", "54:11: `Q[Int?]` cannot use `J = Int?`: `Q` needs `J: Mk`, and `Int?` does not provide `Mk`; an optional provides no API of a program's own", errors: 6
+# Each call says once that the bound is not met. v0.7.10 went on into what the
+# call gives, and had two errors more: "56:22: `lib.Q[Int?]` cannot use
+# `J = Int?`: `lib.Q` needs `J: lib.Mk`, ..." and "54:11: `Q[Int?]` cannot use
+# `J = Int?`: `Q` needs `J: Mk`, ...".
+fail "generic instance without a method whose own bound it does not meet, called", "52:18: `Bg[Int?].q` needs `M: Mk`, and `Int?` does not provide `Mk`; an optional provides no API of a program's own", "54:11: `En[Int?].q` needs `M: Mk`, and `Int?` does not provide `Mk`; an optional provides no API of a program's own", "55:18: no method `go` on type `Ad`", "56:22: `Bg[Int?].q` needs `M: lib.Mk`, and `Int?` does not provide `lib.Mk`; an optional provides no API of a program's own", errors: 4
   # A call of the method names the bound that is not met.
 
   use lib

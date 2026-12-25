@@ -110,7 +110,7 @@ pub fn checkGenericInstantiations(ctx: *SemContext) Error!void {
     // instance calls would only repeat it (`sort[F32]` of `!xs.sort()`
     // and each of the bounded helpers it reaches). In a later module, so
     // is one made by an instance whose check failed in an earlier one.
-    var failed: std.HashMapUnmanaged(sema.FnInstance, void, sema.FnInstance.Context, 80) = .empty;
+    var failed: FailedInstances = .empty;
     defer failed.deinit(ctx.allocator);
     var silent: std.ArrayList(FnInstanceSite) = .empty;
     defer silent.deinit(ctx.allocator);
@@ -127,7 +127,7 @@ pub fn checkGenericInstantiations(ctx: *SemContext) Error!void {
         if (!try checkFnInstance(ctx, &reqs, f, &silent)) try failed.put(ctx.allocator, f.inst, {});
         sema.noteInstanceChecked(ctx, k, mark);
     }
-    try checkReaches(ctx, &reqs);
+    try checkReaches(ctx, &reqs, &failed);
     // Where the call's instance of the API's method met what the
     // implementation's does not, nothing has reported it.
     if (!ctx.hasErrors() and !ctx.failed_elsewhere) for (silent.items) |f| {
@@ -442,7 +442,6 @@ pub fn checkInstanceSizes(ctx: *SemContext, params: []const SymbolRef, args: []c
     try ctx.genericEntries(.arrays, params, &entries);
     for (entries.items) |e| {
         const g = e.home.generic_arrays.items[e.index];
-        if (!try sema.meetsBounds(ctx, g.bounds, args)) continue;
         const ty = try sema.substituteType(ctx, g.ty, subst);
         if (sema.containsTypeVar(ctx, ty) or sema.containsPoison(ctx, ty)) continue;
         const bytes = (try sema.arrayOversized(ctx, ty)) orelse continue;
@@ -486,7 +485,6 @@ pub fn checkInstanceFrames(ctx: *SemContext, params: []const SymbolRef, args: []
     try ctx.genericEntries(.frames, own, &entries);
     frames: for (entries.items) |e| {
         const fr = e.home.generic_frames.items[e.index];
-        if (!try sema.meetsBounds(ctx, fr.bounds, args)) continue;
         const fr_module = e.module(ctx, fr.module_id);
         buf.clearRetainingCapacity();
         for (fr.tys) |ty| {
@@ -567,17 +565,23 @@ pub fn reportTaskReq(ctx: *SemContext, req: sema.GenericRequirement, at: u32, in
     }
 }
 
+/// The generic functions' instances whose bounds failed.
+const FailedInstances = std.HashMapUnmanaged(sema.FnInstance, void, sema.FnInstance.Context, 80);
+
 /// The methods the program reaches (`sema.BodyReach`), each checked
 /// against what it requires of the parameters its reach binds
 /// (`GenericRequirement.body`): at the call that reaches it, at the value
 /// erased to an API object, whose table holds it, or at what makes the
-/// instance of the body that does either.
-fn checkReaches(ctx: *SemContext, reqs: *Requirements) Error!void {
+/// instance of the body that does either. One whose own instance `failed`
+/// its bounds was reported there (a method under bounds,
+/// `SemContext.recordBodyReach`).
+fn checkReaches(ctx: *SemContext, reqs: *Requirements, failed: *const FailedInstances) Error!void {
     var key: sema.InstanceKey = .{};
     defer key.deinit(ctx.allocator);
     var i: usize = 0;
     while (i < ctx.body_reaches.items.len) : (i += 1) {
         const r = ctx.body_reaches.items[i];
+        if (failed.count() > 0 and failed.contains(try sema.reachInstance(ctx, r))) continue;
         const k = try key.ofReach(ctx, r);
         if (try checkedBefore(ctx, k) != null) continue;
         const mark = ctx.diagnostics.items.len;
@@ -746,6 +750,7 @@ pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []
                 },
                 .frozen => try ctx.err(at, cannot ++ "freezes a value that holds a `{s}`, and {s}", .{ inst, pname, aname, pname, try sema.frozenReason(ctx, arg, (try sema.frozenBlocker(ctx, arg)).?) }),
                 .no_task, .task => try reportTaskReq(ctx, req, at, inst, pname, arg),
+                .actor_takes => try ctx.err(at, cannot ++ "gives a `{s}` to a method an actor runs, which takes no write view", .{ inst, pname, aname, pname }),
                 .word => try ctx.err(at, cannot ++ "calls `{s}` on a `Cell[{s}]`, which compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum): change the Cell with `set` or `swap`{s}", .{ inst, pname, aname, req.op, pname, try sema.noWordWhy(ctx, ctx.arena.allocator(), arg) }),
                 .counted => try ctx.err(at, cannot ++ "calls `{s}` on a `Cell[{s}]`, which counts, so it is a `Cell[Int]`'s: change the Cell with `set`, `swap`, or `compare_swap`", .{ inst, pname, aname, req.op, pname }),
                 .meets => |api| try ctx.err(at, cannot ++ "{s}, and `{s}` is not `{s}`", .{ inst, pname, aname, req.op, aname, @tagName(api) }),
@@ -776,6 +781,7 @@ pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []
                 .printable => try ctx.noteIn(req.module_id, req.pos, "written here", .{}),
                 .frozen => try ctx.noteIn(req.module_id, req.pos, "frozen here", .{}),
                 .no_task, .task => {},
+                .actor_takes => try ctx.noteIn(req.module_id, req.pos, "given to the actor here", .{}),
                 .meets => try ctx.noteIn(req.module_id, req.pos, "erased here", .{}),
                 .extreme, .word, .counted => try ctx.noteIn(req.module_id, req.pos, "`{s}` called here", .{req.op}),
                 .matched_len => try ctx.noteIn(req.module_id, req.pos, "the match on `[{s}]T` here", .{pname}),
@@ -932,7 +938,7 @@ pub fn checkMethodCall(ctx: *SemContext, home: *const SemContext, c: sema.Generi
         // hold a view at this instance, the view is one no loan tracks.
         if (c.owned_recv and c.result == .ty and sema.containsTypeVar(ctx, c.result.ty) and m.field.origins.result & m.field.origins.viewed != 0 and sema.mayHoldView(ctx, result.?))
             break :blk try a.print("and `{s}` gives a view of `{s}` or an argument, which the body holds as a `{s}`, whose views it does not track", .{ owner, c.recv, try sema.formatType(ctx, c.result.ty) });
-        if (m.field.owner_bounds.len > 0) break :blk try a.print("and `{s}` is declared under a bound on its type's parameters, which a call on a `{s}` with no bound does not state", .{ owner, pname });
+        if (m.field.own.bounds.len > 0) break :blk try a.print("and `{s}` is declared under a bound on its type's parameters, which a call on a `{s}` with no bound does not state", .{ owner, pname });
         if (sema.isGenericFn(ctx, m.fn_ty)) break :blk try a.print("and `{s}` takes compile-time parameters of its own, which a call on a `{s}` does not give", .{ owner, pname });
         const params = m.fn_ty.params[1..];
         if (params.len != args.len) break :blk try a.print("with {d} argument{s}, and `{s}` takes {d}", .{ args.len, if (args.len == 1) "" else "s", owner, params.len });
@@ -1011,16 +1017,6 @@ pub fn boundsGive(ctx: *SemContext, sym: sema.Symbol, req: Requirement, api: sem
     return apis.contains(api) or (req == .ordered and apis.contains(.Num));
 }
 
-/// Whether `api` says how a value is copied, kept, or crosses to
-/// another task: a fact of a type's parts that every method of a generic
-/// type shares, never one a method's own bounds add.
-pub fn ownershipApi(api: sema.Api) bool {
-    return switch (api) {
-        .Copy, .Clone, .Owned, .Sends, .Syncs => true,
-        else => false,
-    };
-}
-
 /// The API that gives a body requirement `req` on a type parameter
 /// (docs/design/apis.md, "What a bound changes in a body"), or null for
 /// one each instance still decides with any bounds: a literal's fit, a
@@ -1038,7 +1034,7 @@ pub fn apiOf(req: Requirement) ?sema.Api {
         .clones => .Clone,
         .printable => .Print,
         .meets => |api| api,
-        .float, .fits, .constant, .divisor, .wide_float, .shift, .array_len, .matched_len, .lane_count, .slot_count, .sized, .not_error, .error_set, .not_function, .no_write_view, .named, .frozen, .no_task, .word, .counted, .task, .extreme => null,
+        .float, .fits, .constant, .divisor, .wide_float, .shift, .array_len, .matched_len, .lane_count, .slot_count, .sized, .not_error, .error_set, .not_function, .no_write_view, .named, .frozen, .no_task, .actor_takes, .word, .counted, .task, .extreme => null,
     };
 }
 
@@ -1360,8 +1356,8 @@ pub fn checkLookAlikes(ctx: *SemContext, sym: sema.Symbol) Error!void {
                 if (f.is_variant) break true;
             } else false;
             const names = ApiCheck.tparamNames(ctx, sym);
-            const params: []const u8 = if (sym.kind != .generic_type) "" else try a.print("[{s}]", .{if (m.owner_bounds.len > 0) try headerParams(ctx, sym, m.owner_bounds) else names});
-            const bounded: [2][]const u8 = if (m.owner_bounds.len > 0) .{ ", with the method's bounds", try a.print(", and declare it as `{s}[{s}].{s}`", .{ sym.name, names, m.name }) } else .{ "", "" };
+            const params: []const u8 = if (sym.kind != .generic_type) "" else try a.print("[{s}]", .{if (m.own.bounds.len > 0) try headerParams(ctx, sym, m.own.bounds) else names});
+            const bounded: [2][]const u8 = if (m.own.bounds.len > 0) .{ ", with the method's bounds", try a.print(", and declare it as `{s}[{s}].{s}`", .{ sym.name, names, m.name }) } else .{ "", "" };
             const uses: []const u8 = switch (api) {
                 .Eq => "`==`",
                 .Hash => "hashing",
@@ -1400,7 +1396,7 @@ fn headerParams(ctx: *SemContext, sym: sema.Symbol, bounds: []const sema.OwnerBo
 /// bounds of its own; empty for no function, null when it is that method.
 pub fn apiMethodMismatch(ctx: *SemContext, api: sema.Api, m: Field) Error!?[]const u8 {
     if (try signatureMismatch(ctx, api, m)) |why| return why;
-    return if (m.owner_bounds.len > 0) "is declared under a bound on its type's parameters, which the header does not state" else null;
+    return if (m.own.bounds.len > 0) "is declared under a bound on its type's parameters, which the header does not state" else null;
 }
 
 /// How method `m`'s signature differs from the one `api` fixes for it, as

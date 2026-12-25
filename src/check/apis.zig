@@ -218,7 +218,7 @@ pub fn checkConformance(ctx: *SemContext, index: usize) Error!void {
         } else true;
         if (!first) {
             if (findMethod(provider, w.field.name)) |have| {
-                if (have.owner_bounds.len == 0 or conf.kind != .header) try checkMethodMeets(ctx, index, tname, w, have);
+                if (have.own.bounds.len == 0 or conf.kind != .header) try checkMethodMeets(ctx, index, tname, w, have);
             }
             continue;
         }
@@ -251,13 +251,13 @@ pub fn checkConformance(ctx: *SemContext, index: usize) Error!void {
         try members.append(a, .{ .name = w.field.name, .from = if (conf.kind == .add) .added else .own });
         // A method under bounds the header does not state meets no API on
         // it: only an addition under those bounds gives the API.
-        if (conf.kind == .header and have.owner_bounds.len > 0) {
+        if (conf.kind == .header and have.own.bounds.len > 0) {
             const tsym = ctx.symbols.items[decl.?.sym];
             const tparams = tsym.type_params orelse &.{};
             var names: std.ArrayList(u8) = .empty;
             for (tparams, 0..) |p, i| try names.print(a, "{s}{s}", .{ if (i > 0) ", " else "", ctx.symbols.items[p].name });
-            const under = try sema.ownerBoundsText(ctx, ctx, a, tparams, have.owner_bounds);
-            try ctx.err(have.decl_pos, "`{s}.{s}` is declared under `{s}`, which `{s}[{s}]: {s}` does not state: a conformance is met only by methods its own bounds imply; take `{s}` off the header and write `add {s}[{s}]: {s}`, which declares `{s}`", .{ tname, have.name, under, tname, names.items, api_name, api_name, tname, try boundParamsText(ctx, a, tparams, have.owner_bounds), api_name, have.name });
+            const under = try sema.ownerBoundsText(ctx, ctx, a, tparams, have.own.bounds);
+            try ctx.err(have.decl_pos, "`{s}.{s}` is declared under `{s}`, which `{s}[{s}]: {s}` does not state: a conformance is met only by methods its own bounds imply; take `{s}` off the header and write `add {s}[{s}]: {s}`, which declares `{s}`", .{ tname, have.name, under, tname, names.items, api_name, api_name, tname, try boundParamsText(ctx, a, tparams, have.own.bounds), api_name, have.name });
             continue;
         }
         try checkMethodMeets(ctx, index, tname, w, have);
@@ -350,10 +350,9 @@ fn laterDefault(ctx: *SemContext, index: usize, name: []const u8, api: sema.ApiR
     for (ctx.conformances.items, 0..) |o, i| {
         if (i == index or !try sameProvider(ctx, conf.ty, o.ty)) continue;
         const together = o.kind == conf.kind and (conf.kind == .header or o.pos == conf.pos);
-        // One that writes the method itself says nothing of its own, so
-        // it counts where it stands after this one.
-        const writes = findMethod(providerMethods(o, sema.nominalDecl(ctx, o.ty)), name) != null;
-        const order = if (together or writes) .eq else nameOrder(ctx, conf.api, o.api);
+        // One that writes the method itself takes no default for it.
+        if (findMethod(providerMethods(o, sema.nominalDecl(ctx, o.ty)), name) != null) continue;
+        const order = if (together) .eq else nameOrder(ctx, conf.api, o.api);
         if (order == .gt or (order == .eq and i < index)) continue;
         for (try sema.apiClosure(ctx, scratch.allocator(), o.api)) |c| {
             if (c.eql(api)) continue;
@@ -921,6 +920,14 @@ pub fn apiMethodType(ctx: *SemContext, w: ApiMethod, conf: sema.Conformance, hav
     const a = ctx.arena.allocator();
     try params.append(a, w.home.ref(home_self));
     try args.append(a, conf.ty);
+    // An associated type no method of the type gives (`sema.inferAssoc`)
+    // stays the API's own, so what each method lacks is still said.
+    for (sema.apiAssocParams(ctx, w.api)) |p| {
+        const item = w.home.ref(p);
+        if (try sema.assocSubst(ctx, item, .{ .params = params.items[0..1], .args = args.items[0..1] }) != null) continue;
+        try params.append(a, item);
+        try args.append(a, try ctx.intern(.{ .type_var = item }));
+    }
     if (f.ct_syms.len == got.ct_syms.len) for (f.ct_syms, got.ct_syms, 0..) |p, g, i| {
         if (p.sym == sema.symbol_invalid or g.sym == sema.symbol_invalid) continue;
         try params.append(a, p);
@@ -1027,6 +1034,7 @@ pub fn satisfies(ctx: *SemContext, ty: TypeId, req: Requirement) Error!bool {
         .named => sema.unnameable(ctx, ty) == null,
         .frozen => (try sema.frozenBlocker(ctx, ty)) == null,
         .no_task => !sema.holdsTask(ctx, ty),
+        .actor_takes => !sema.holdsWriteView(ctx, ty),
         .word => sema.isWordValue(ctx, ty),
         .counted => ty == ctx.types.int_id,
         .task => |reach| (try sema.taskBlocker(ctx, ty, reach)) == null,

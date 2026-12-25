@@ -77,6 +77,11 @@ pub fn checkStmt(self: *Checker, stmt: Sexp) Error!void {
                 }
                 return checkDiscard(self, name);
             }
+            // A task given a write view may be dropped where it is bound: the
+            // drop waits for its end, as the scope's end does.
+            const saved_end = self.expect.task_end;
+            defer self.expect.task_end = saved_end;
+            self.expect.task_end = name;
             const ty = try PatternCheck.synthExpr(self, name);
             if (self.ctx.symbolOf(name)) |id| try self.ctx.recordWrite(stmt, id, .move);
             if (try PatternCheck.payloadViewTaken(self, name, "drop")) return;
@@ -251,6 +256,7 @@ pub fn checkExprStmt(self: *Checker, stmt: Sexp) Error!void {
             const shown = CallCheck.sourceText(self, stmt);
             return self.errAt(stmt, "this statement gives the results `{s}`, which own what they must release, and does not use them; bind each (`{s} = {s}`), or drop them now with `_ = {s}`", .{ try self.tyName(ty), try resultNames(self, parts.len), shown, shown });
         }
+        if (sema.losesError(self.ctx, ty)) return self.errAt(stmt, "this statement makes a `{s}`, whose error would be lost, and does not use it; name it (`t = ...`), and wait for it, `>t!`, or move it into a place that keeps it", .{try self.tyName(ty)});
         try self.errAt(stmt, "this statement makes a `{s}`, which owns what it must release, and does not use it; bind it (`x = ...`), drop it now with `_ = ...`, or move it into a place that keeps it", .{try self.tyName(ty)});
     }
 }

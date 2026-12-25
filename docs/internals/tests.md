@@ -277,8 +277,20 @@ seconds; both run beside the cases. The core gates each
 change; `all`, the full suite, with the matrix and `views-full`, every
 generated ownership test, runs before each major or minor Rig
 release, and optionally before a patch, never on a schedule. `proofs`,
-the differential run of the proven checks, builds each program three
-times, and runs only when named, by hand, after a change to the proofs:
+the differential run of the proven checks, builds each program that has
+one three times, and runs only when named: by hand after a change to the
+proofs, and as a gate of its own in every release
+([gates.md](process/gates.md)). The three builds must do the same. Where
+they differ by design, a comment line in the test says what each does, and
+each build is held to exactly that:
+
+```text
+# proofs: debug panics "MESSAGE"; release prints "TEXT"; plain panics "MESSAGE"
+```
+
+(`plain` is the release build with every check made.) Any other outcome
+fails, and so does a line that leaves out a build, gives all three the
+same, or stands in a program with no proven check:
 
 ```bash
 swarm test/rig.rip              # core, the scripts of test/cli among it
@@ -290,7 +302,7 @@ swarm test/rig.rip std-text     # test/rig/std-text.rig.test alone
 swarm test/rig.rip doc-SPEC     # SPEC.md's examples alone (doc: every doc's)
 swarm test/rig.rip --grep RE    # every area with a case matching RE (--list: only print them; not unit, oracle, matrix, views-full, proofs)
 swarm test/rig.rip tree         # only write the cases out as programs (below)
-swarm test/rig.rip proofs       # by hand (proofs-all: every program)
+swarm test/rig.rip proofs       # by hand, and in a release (proofs-all: every program)
 ```
 
 ## Doc examples
@@ -376,6 +388,13 @@ so an edit that only moves it keeps its name in
 `test/oracle/rejections`), its `matrix` set (`test/matrix.py --oracle`),
 and its `lint` check are jobs of the core.
 
+`cli.own_bound_1` to `_5` hold the ways a method under a bound of its own
+(`fun V[T: Mk].asks`) comes to ask `$plain` of what the bound names:
+110 programs, each in 24 orders of its declarations, all of them in every
+run. Every order must be accepted and give the same answer. Orders whose
+Zig holds the same declarations are built and run once, sanitized. A new
+way is a row of `GRID` or `MORE` in `test/cli/_own_bound.py`.
+
 `cli.generic_ways` holds the ways to reach a method (a bound, an API
 object, an operator, `for`, a default, an associated type, a closure,
 ...), each inside each other, down to a generic function that breaks an
@@ -397,6 +416,15 @@ imported module, and `cli.generic_rules_run_1` to `_8` run the safe ones
 sanitized. A new requirement is a row of `RULES`, a new kind of body a
 row of `HOSTS`, and a new way to reach one a row of `ROUTES`, in
 `test/cli/_generic_rules.py`.
+
+`cli.generic_items` holds the places an associated type (`M.Item`) can
+stand in a signature, a field declared as one (`h: N.Item`) among
+them, each declared every way a bound on `M` can be (a
+function's, the type's, a method's own, ...), at items that hold a view
+and items that own what they hold. A call must keep what its item views,
+once, and nothing where it views nothing. A new place is a row of
+`SHAPES`, and a new way to declare one a row of `FORMS`, in
+`test/cli/_generic_items.py`.
 
 `cli.two_items` holds what a body can do with a type whose field is an
 associated type (`Q[M]` with `x: M.Item`) where `M`'s bounds reach two

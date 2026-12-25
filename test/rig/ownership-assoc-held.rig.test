@@ -809,7 +809,10 @@ fail "assoc held under a method's own bound, an element and a clone", "27:3: typ
     h = Bh(g: X(n: 1))
     print(h.at(?l).x, h.out(?l[0]).x)
 
-fail "assoc held under a method's own bound, an item past a change of its base", "63:7: `Bg[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "66:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "69:7: `Bi[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 3
+# A method under a bound of its own answers where it is called. v0.7.10 said
+# it where the type is made: "63:7: `Bg[X]` cannot use ..." and "69:7: `Bi[X]`
+# cannot use ...", the same words after them.
+fail "assoc held under a method's own bound, an item past a change of its base", "64:12: `Bg[X].swap` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "66:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "70:12: `Bi[X].swap` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 3
   # The item views the `X` that `swap` replaces, whichever of the method's
   # bounds gives it.
 
@@ -881,6 +884,124 @@ fail "assoc held under a method's own bound, an item past a change of its base",
     z = Bi(g: X(s: text(1)))
     c = (!z).swap(X(s: text(2)))
     print(c.x)
+
+# v0.7.10 refused this one, as it refused the one above, where each type is made.
+test "assoc held under a method's own bound, an item past a change of its base, in a method no one calls", "a text long enough for the heap, 1\na text long enough for the heap, 1"
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Q[J: Mk]
+    x: J.Item
+
+  obj X: Mk
+    s: String
+
+    fun make(?@) -> ?String from @
+      @s
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: Mk].swap(!@, m: M) -> Q[M] from @
+    a = Q[M](x: ?@g.make())
+    @g = <m
+    a
+
+  fun Bg[M: Mk].kept(?@) -> Q[M] from @
+    Q[M](x: ?@g.make())
+
+  fun text(n: Int) -> String
+    String("a text long enough for the heap, ", n)
+
+  sub main()
+    x = Bg(g: X(s: text(1)))
+    print(x.g.s)
+    print(x.kept().x)
+
+fail "assoc held under a method's own bound, an item past a change of its base, by each way to call it", errors: 7, "41:14: `Bg[X[Int]].swap` cannot use `M.Item = ?String`", "45:21: `Bg[X[Bool]].swap` cannot use `M.Item = ?String`", "49:12: `Bg[X[Float]].swap` cannot use `M.Item = ?String`", "53:11: `Bg[X[I32]].swap` cannot use `M.Item = ?String`", "57:28: `Bg[X[I16]].swap` cannot use `M.Item = ?String`", "62:3: `Bg[X[I8]].swap` cannot use `M.Item = ?String`", "66:8: `Bg[X[U8]].swap` cannot use `M.Item = ?String`"
+  # The type alone asks nothing of `swap` (the test above), and each call of
+  # it does, however it is written. Each is at a type of its own, since an
+  # instance is reported once.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Q[J: Mk]
+    x: J.Item
+
+  obj X[T]: Mk
+    s: String
+    t: T
+
+    fun make(?@) -> ?String from @
+      @s
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: Mk].swap(!@, m: M) -> Q[M] from @
+    a = Q[M](x: ?@g.make())
+    @g = <m
+    a
+
+  sub Bg[M: Mk].again(!@, m: M)
+    _ = (!@).swap(<m)
+
+  sub generic[M: Mk](b: !Bg[M], m: M)
+    _ = (!b).swap(<m)
+
+  type B = Bg[X[I32]]
+
+  fun new[T](t: T) -> X[T]
+    X(s: String("a text long enough for the heap"), t: <t)
+
+  sub direct()
+    x = Bg(g: new(1))
+    print((!x).swap(new(2)).x)
+
+  sub by_type()
+    x = Bg(g: new(true))
+    print(Bg[X[Bool]].swap(!x, new(false)).x)
+
+  sub by_name()
+    x = Bg(g: new(1.0))
+    print(Bg.swap(!x, new(2.0)).x)
+
+  sub by_alias(a: I32, b: I32)
+    x = Bg(g: new(a))
+    print(B.swap(!x, new(b)).x)
+
+  sub in_a_closure(a: I16, b: I16)
+    x = Bg(g: new(a))
+    f = |!x, m: X[I16]| (!x).swap(<m).x.len
+    print(f(new(b)))
+
+  sub by_a_generic(a: I8, b: I8)
+    x = Bg(g: new(a))
+    generic(!x, new(b))
+
+  sub by_a_method(a: U8, b: U8)
+    x = Bg(g: new(a))
+    (!x).again(new(b))
+
+  obj V: Mk
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+  sub main()
+    direct()
+    by_type()
+    by_name()
+    by_alias(1, 2)
+    in_a_closure(1, 2)
+    by_a_generic(1, 2)
+    by_a_method(1, 2)
 
 # Where the program can write no bound on an associated type, the error of a
 # body that needs one says what it can do: each edit it names is made in the
@@ -1461,7 +1582,10 @@ fail "assoc held by a type of another module, read through a view", "15:3: type 
     pub obj Q[J: Mk]
       pub x: J.Item
 
-fail "assoc held by a type of another module, copied and kept past a change", "28:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: lib.Mk, M.Item: Copy]`, and take `lib.Mk` off `M` in its methods", "29:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: lib.Mk, M.Item: Copy]`, and take `lib.Mk` off `M` in its methods", "37:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "50:7: `Bg[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "55:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 5
+# A method under a bound of its own answers where it is called. v0.7.10 said
+# it where the type is made: "50:7: `Bg[X]` cannot use ...", the same
+# words after it.
+fail "assoc held by a type of another module, copied and kept past a change", "28:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: lib.Mk, M.Item: Copy]`, and take `lib.Mk` off `M` in its methods", "29:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: lib.Mk, M.Item: Copy]`, and take `lib.Mk` off `M` in its methods", "37:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "53:12: `Bg[X].swap` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "55:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 5
   # As with a type declared here.
 
   use lib
@@ -1671,7 +1795,10 @@ fail "assoc held by a type of a second module, its API of a third, read through 
       pub fun make(?@) -> ?String from @
         @s
 
-fail "assoc held by a type of a second module, its API of a third, copied and kept past a change", "29:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: make.Mk, M.Item: Copy]`, and take `make.Mk` off `M` in its methods", "30:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: make.Mk, M.Item: Copy]`, and take `make.Mk` off `M` in its methods", "38:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "51:7: `Bg[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "56:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 5
+# A method under a bound of its own answers where it is called. v0.7.10 said
+# it where the type is made: "51:7: `Bg[X]` cannot use ...", the same
+# words after it.
+fail "assoc held by a type of a second module, its API of a third, copied and kept past a change", "29:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: make.Mk, M.Item: Copy]`, and take `make.Mk` off `M` in its methods", "30:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: make.Mk, M.Item: Copy]`, and take `make.Mk` off `M` in its methods", "38:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "54:12: `Bg[X].swap` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "56:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 5
   # As with a type declared here.
 
   use hold
@@ -1886,7 +2013,10 @@ fail "assoc held by a type of a directory module whose files name each other, re
     pub fun held[M: Mk](m: ?M) -> Q[M] from m
       Q[M](x: ?m.make())
 
-fail "assoc held by a type of a directory module whose files name each other, copied and kept past a change", "28:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: lib.Mk, M.Item: Copy]`, and take `lib.Mk` off `M` in its methods", "29:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: lib.Mk, M.Item: Copy]`, and take `lib.Mk` off `M` in its methods", "37:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "50:7: `Bg[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "55:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 5
+# A method under a bound of its own answers where it is called. v0.7.10 said
+# it where the type is made: "50:7: `Bg[X]` cannot use ...", the same
+# words after it.
+fail "assoc held by a type of a directory module whose files name each other, copied and kept past a change", "28:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: lib.Mk, M.Item: Copy]`, and take `lib.Mk` off `M` in its methods", "29:11: `M.Item` has no bound, so it does not give a copy; where the body owns `a` and is done with it, `<a` moves it; or bound it in its type's header `obj Bg[M: lib.Mk, M.Item: Copy]`, and take `lib.Mk` off `M` in its methods", "37:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "53:12: `Bg[X].swap` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "55:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 5
   # As with a type declared here.
 
   use lib
@@ -2263,6 +2393,318 @@ test "assoc that is a write view, passed along by a generic", '''
       !i.append("..")
       print(i)
 
+fail "assoc that is a write view, its base read while it lives", "`go[Z]` breaks a rule in the generic body, where `M.Item = !String` is a write view, or holds one: cannot use `m` while a write view of it is still in use", errors: 1
+  # Each instance walks the body with the item as the write view it is there
+  # (CORE sentence 5): what it views is not read while it lives.
+  api Mk
+    type Item
+
+    fun make(!@) -> Item from @
+    fun name(?@) -> ?String from @
+
+  obj Z: Mk
+    s: String
+
+    fun make(!@) -> !String from @
+      !@s
+
+    fun name(?@) -> ?String from @
+      ?@s
+
+  obj Word: Mk
+    s: ?String
+
+    fun make(!@) -> ?String from @
+      @s
+
+    fun name(?@) -> ?String from @
+      @s
+
+  sub go[M: Mk](m: !M, f: sub(M.Item))
+    x = !m.make()
+    r = ?m.name()
+    f(<x)
+    print(r)
+
+  sub grow(s: !String)
+    !s.append(", more")
+
+  z = Z(s: String("a text"))
+  go(!z, grow)
+
+fail "assoc that is an optional write view, its base read while it lives", "`go[Z]` breaks a rule in the generic body, where `M.Item = (!String)?` is a write view, or holds one: cannot use `m` while a write view of it is still in use", errors: 1
+  fun some(s: !String) -> (!String)? from s
+    s
+
+  api Mk
+    type Item
+
+    fun make(!@) -> Item from @
+    fun name(?@) -> ?String from @
+
+  obj Z: Mk
+    s: String
+
+    fun make(!@) -> (!String)? from @
+      some(!@s)
+
+    fun name(?@) -> ?String from @
+      ?@s
+
+  obj Word: Mk
+    s: ?String
+
+    fun make(!@) -> ?String from @
+      @s
+
+    fun name(?@) -> ?String from @
+      @s
+
+  sub go[M: Mk](m: !M, f: sub(M.Item))
+    x = !m.make()
+    r = ?m.name()
+    f(<x)
+    print(r)
+
+  sub grow(s: (!String)?)
+    if <s as w
+      !w.append(", more")
+
+  z = Z(s: String("a text"))
+  go(!z, grow)
+
+fail "assoc that is a write view, given beside a view of its base", "`go[Z]` breaks a rule in the generic body, where `M.Item = !String` is a write view, or holds one: cannot use `m` while a write view of it is still in use", errors: 1
+  api Mk
+    type Item
+
+    fun make(!@) -> Item from @
+    fun name(?@) -> ?String from @
+
+  obj Z: Mk
+    s: String
+
+    fun make(!@) -> !String from @
+      !@s
+
+    fun name(?@) -> ?String from @
+      ?@s
+
+  obj Word: Mk
+    s: ?String
+
+    fun make(!@) -> ?String from @
+      @s
+
+    fun name(?@) -> ?String from @
+      @s
+
+  sub go[M: Mk](m: !M, f: sub(M.Item, ?String))
+    f(!m.make(), m.name())
+
+  sub grow(s: !String, r: ?String)
+    !s.append(", more")
+    print(r)
+
+  z = Z(s: String("a text"))
+  go(!z, grow)
+
+fail "assoc that is a write view, one of two on a join", "`go[Z]` breaks a rule in the generic body, where `M.Item = !String` is a write view, or holds one: cannot use `m` while a write view of it is still in use", errors: 1
+  api Mk
+    type Item
+
+    fun make(!@) -> Item from @
+    fun name(?@) -> ?String from @
+
+  obj Z: Mk
+    s: String
+
+    fun make(!@) -> !String from @
+      !@s
+
+    fun name(?@) -> ?String from @
+      ?@s
+
+  obj Word: Mk
+    s: ?String
+
+    fun make(!@) -> ?String from @
+      @s
+
+    fun name(?@) -> ?String from @
+      @s
+
+  sub go[M: Mk](m: !M, k: !M, f: sub(M.Item), b: Bool)
+    x = !m.make() if b else !k.make()
+    r = ?m.name()
+    f(<x)
+    print(r)
+
+  sub grow(s: !String)
+    !s.append(", more")
+
+  z = Z(s: String("a text"))
+  k = Z(s: String("b"))
+  go(!z, !k, grow, true)
+
+fail "assoc that is a write view, its base read while it lives, in a method", "`D[Z]` breaks a rule in the generic body, where `M.Item = !String` is a write view, or holds one: cannot use `@m` while a write view of it is still in use", errors: 1
+  api Mk
+    type Item
+
+    fun make(!@) -> Item from @
+    fun name(?@) -> ?String from @
+
+  obj Z: Mk
+    s: String
+
+    fun make(!@) -> !String from @
+      !@s
+
+    fun name(?@) -> ?String from @
+      ?@s
+
+  obj Word: Mk
+    s: ?String
+
+    fun make(!@) -> ?String from @
+      @s
+
+    fun name(?@) -> ?String from @
+      @s
+
+  obj D[M: Mk]
+    m: M
+
+    sub go(!@, f: sub(M.Item))
+      x = !@m.make()
+      r = ?@m.name()
+      f(<x)
+      print(r)
+
+  sub grow(s: !String)
+    !s.append(", more")
+
+  d = D(m: Z(s: String("a text")))
+  !d.go(grow)
+
+fail "assoc that is a write view, its base read while it lives, in a method's own bound", "`D[Z].go` breaks a rule in the generic body, where `M.Item = !String` is a write view, or holds one: cannot use `@m` while a write view of it is still in use", errors: 1
+  api Mk
+    type Item
+
+    fun make(!@) -> Item from @
+    fun name(?@) -> ?String from @
+
+  obj Z: Mk
+    s: String
+
+    fun make(!@) -> !String from @
+      !@s
+
+    fun name(?@) -> ?String from @
+      ?@s
+
+  obj Word: Mk
+    s: ?String
+
+    fun make(!@) -> ?String from @
+      @s
+
+    fun name(?@) -> ?String from @
+      @s
+
+  obj D[M]
+    m: M
+
+  sub use_up[M: Mk](x: M.Item)
+    _ = $size(M)
+    _ = <x
+
+  sub D[M: Mk].go(!@)
+    x = !@m.make()
+    r = ?@m.name()
+    use_up[M](<x)
+    print(r)
+
+  d = D(m: Z(s: String("a text")))
+  !d.go()
+
+test "assoc that is a write view, its base read once it is used up", "a text, more"
+  api Mk
+    type Item
+
+    fun make(!@) -> Item from @
+    fun name(?@) -> ?String from @
+
+  obj Z: Mk
+    s: String
+
+    fun make(!@) -> !String from @
+      !@s
+
+    fun name(?@) -> ?String from @
+      ?@s
+
+  obj Word: Mk
+    s: ?String
+
+    fun make(!@) -> ?String from @
+      @s
+
+    fun name(?@) -> ?String from @
+      @s
+
+  sub go[M: Mk](m: !M, f: sub(M.Item))
+    x = !m.make()
+    f(<x)
+    r = ?m.name()
+    print(r)
+
+  sub grow(s: !String)
+    !s.append(", more")
+
+  z = Z(s: String("a text"))
+  go(!z, grow)
+
+test "assoc that is a read view, its base read while it lives", '''
+  a text
+  a text
+'''
+  # An instance whose item reads is accepted as before.
+  api Mk
+    type Item
+
+    fun make(!@) -> Item from @
+    fun name(?@) -> ?String from @
+
+  obj Z: Mk
+    s: String
+
+    fun make(!@) -> ?String from @
+      ?@s
+
+    fun name(?@) -> ?String from @
+      ?@s
+
+  obj Word: Mk
+    s: ?String
+
+    fun make(!@) -> ?String from @
+      @s
+
+    fun name(?@) -> ?String from @
+      @s
+
+  sub go[M: Mk](m: !M, f: sub(M.Item))
+    x = !m.make()
+    r = ?m.name()
+    f(<x)
+    print(r)
+
+  sub show(s: ?String)
+    print(s)
+
+  z = Z(s: String("a text"))
+  go(!z, show)
+
 fail "assoc that is a write view, cloned by a generic", "50:3: `dup[X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder, and `<` moves it on", "51:9: `cap[X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder, and `<` moves it on", "52:9: `own[X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder, and `<` moves it on", errors: 3
   # `+` of one gives no second write view, so it meets no `Clone`.
 
@@ -2602,3 +3044,244 @@ test "assoc that is an owner or a read view, cloned by a generic of another modu
 
       pub fun make(!@) -> String
         +@s
+
+# The argument has an error of its own, so what it gives the associated type
+# is not known: that error is said, wherever a type holds such a one.
+
+fail "assoc that is given by a method whose result type is not declared", "21:19: use of unbound type `Viewsq`; did you mean `Views`?"
+  api Src
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Views
+    s: ?String
+
+    fun next(!@) -> (?String)? from @s
+      @s
+
+  obj One[I: Iter]
+    p: I.Item?
+
+  obj Deep[S: Src, S.Item: Iter]
+    it: One[S.Item]
+
+  obj Text: Src
+    s: String
+
+    fun make(?@) -> Viewsq from @
+      Views(s: ?@s)
+
+  sub show(d: ?Deep[Text])
+    print("x")
+
+  sub main()
+    print("a")
+
+fail "assoc that is given as a list of a type that is not declared", "21:24: use of unbound type `Viewsq`; did you mean `Views`?"
+  api Src
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Views
+    s: ?String
+
+    fun next(!@) -> (?String)? from @s
+      @s
+
+  obj One[I: Iter]
+    p: I.Item?
+
+  obj Deep[S: Src, S.Item: Iter]
+    it: One[S.Item]
+
+  obj Text: Src
+    s: String
+
+    fun make(?@) -> List[Viewsq]
+      []
+
+  sub show(d: ?Deep[Text])
+    print("x")
+
+  sub main()
+    print("a")
+
+fail "assoc that is given as a list of two types", "21:19: generic type `List` expects 1 type argument, got 2"
+  api Src
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Views
+    s: ?String
+
+    fun next(!@) -> (?String)? from @s
+      @s
+
+  obj One[I: Iter]
+    p: I.Item?
+
+  obj Deep[S: Src, S.Item: Iter]
+    it: One[S.Item]
+
+  obj Text: Src
+    s: String
+
+    fun make(?@) -> List[Int, Int]
+      []
+
+  sub show(d: ?Deep[Text])
+    print("x")
+
+  sub main()
+    print("a")
+
+fail "assoc that is given as an alias of itself", "18:6: type alias `Loop` refers to itself"
+  api Src
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Views
+    s: ?String
+
+    fun next(!@) -> (?String)? from @s
+      @s
+
+  obj One[I: Iter]
+    p: I.Item?
+
+  obj Deep[S: Src, S.Item: Iter]
+    it: One[S.Item]
+
+  type Loop = List[Loop]
+
+  obj Text: Src
+    s: String
+
+    fun make(?@) -> Loop
+      []
+
+  sub show(d: ?Deep[Text])
+    print("x")
+
+  sub main()
+    print("a")
+
+fail "assoc that is given by a method that is missing", "18:5: `Text` provides `Src` but has no method `make`; declare `fun make(?@) -> Item from @` in `Text`"
+  api Src
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Views
+    s: ?String
+
+    fun next(!@) -> (?String)? from @s
+      @s
+
+  obj One[I: Iter]
+    p: I.Item?
+
+  obj Deep[S: Src, S.Item: Iter]
+    it: One[S.Item]
+
+  obj Text: Src
+    s: String
+
+  sub show(d: ?Deep[Text])
+    print("x")
+
+  sub main()
+    print("a")
+
+fail "assoc that is of an argument that does not provide its API", "24:14: `Deep[Text]` cannot use `S = Text`: `Deep` needs `S: Src`, and `Text` does not provide `Src`; declare `obj Text: Src`"
+  api Src
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Views
+    s: ?String
+
+    fun next(!@) -> (?String)? from @s
+      @s
+
+  obj One[I: Iter]
+    p: I.Item?
+
+  obj Deep[S: Src, S.Item: Iter]
+    it: One[S.Item]
+
+  obj Text
+    s: String
+
+    fun make(?@) -> Views from @
+      Views(s: ?@s)
+
+  sub show(d: ?Deep[Text])
+    print("x")
+
+  sub main()
+    print("a")
+
+fail "assoc that is of an API whose own body has an error", "5:5: type mismatch: expected `Item`, got `Void`"
+  api Src
+    type Item
+
+    fun make(?@) -> Item from @
+      print(@ + 1)
+
+  obj Views
+    s: ?String
+
+    fun next(!@) -> (?String)? from @s
+      @s
+
+  obj One[I: Iter]
+    p: I.Item?
+
+  obj Deep[S: Src, S.Item: Iter]
+    it: One[S.Item]
+
+  obj Text: Src
+    s: String
+
+  sub show(d: ?Deep[Text])
+    print("x")
+
+  sub main()
+    print("a")
+
+fail "assoc that is not known, held by a type that contains itself", "22:19: use of unbound type `Viewsq`; did you mean `Views`?", "17:3: `Deep[...]` contains itself by value through `me`, so it would have no finite size; own it through a box (`me: ^Deep[S]`), or share it through a handle (`*Deep[S]`)"
+  api Src
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Views
+    s: ?String
+
+    fun next(!@) -> (?String)? from @s
+      @s
+
+  obj One[I: Iter]
+    p: I.Item?
+
+  obj Deep[S: Src, S.Item: Iter]
+    it: One[S.Item]
+    me: Deep[S]
+
+  obj Text: Src
+    s: String
+
+    fun make(?@) -> Viewsq from @
+      Views(s: ?@s)
+
+  sub show(d: ?Deep[Text])
+    print("x")
+
+  sub main()
+    print("a")

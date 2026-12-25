@@ -1676,6 +1676,121 @@ fail "struct contains itself through an array", "`Grid` contains itself by value
 
   print(1)
 
+fail "struct contains itself, held by a module constant", "`U` contains itself by value through `q`, so it would have no finite size; own it through a box (`q: ^L`), or share it through a handle (`*L`)", "`L` contains itself by value through `q`, so it would have no finite size; own it through a box (`q: ^U`), or share it through a handle (`*U`)", "constructor of `U` is missing field `q`", errors: 3
+  # The search for the field that is not plain data goes through the
+  # fields of each object, and ends though the two hold each other.
+
+  obj U
+    q: L
+    name: String
+
+  obj L
+    q: U
+    xs: List[Int]
+
+  A = U(name: "a")
+
+  sub main()
+    print(1)
+
+fail "struct that views itself, held by a module constant", "an object in a module constant must be plain data, known at compile time, and field `v` of `T` is a `?T`, which views memory: make the value in a function", "an object in a module constant must be plain data, known at compile time, and field `t.v` of `U` is a `?T`, which views memory: make the value in a function", "an object in a module constant must be plain data, known at compile time, and field `b` of `V` is a `^V`, which owns memory: make the value in a function"
+  # The search goes on only into an object the field itself holds, never
+  # through a view or a box, which may lead back.
+
+  obj T
+    v: ?T
+
+  obj U
+    t: T
+
+  obj V
+    b: ^V
+
+  A = T()
+  B = U()
+  C = V()
+
+  sub main()
+    print(1)
+
+fail "struct contains itself, laid out as declared", "`E` contains itself by value through `f`, so it would have no finite size; own it through a box (`^F`), or share it through a handle (`*F`)", "`F` contains itself by value through `e`, so it would have no finite size; own it through a box (`e: ^E`), or share it through a handle (`*E`)", errors: 2
+  # An `exact` object's layout is its fields' own.
+
+  obj E exact
+    f: [2]F
+    n: Int
+
+  obj F exact
+    e: E
+
+  print(1)
+
+fail "struct contains itself, viewed by a field", "`S` contains itself by value through `next`, so it would have no finite size; own it through a box (`next: ^S`), or share it through a handle (`*S`)", "constructor of `S` is missing field `next`", errors: 2
+  # Whether a read view copies what it views asks the fields of the object,
+  # which may be word-sized.
+
+  obj S
+    next: S
+    n: Int
+
+  obj H
+    s: ?S
+
+  sub main()
+    h = H(s: ?S(n: 1))
+    print(h.s.n)
+
+fail "struct contains itself, as a function's options", "`Opts` contains itself by value through `inner`, so it would have no finite size; own it through a box (`inner: ^Opts`), or share it through a handle (`*Opts`)", errors: 1
+  # Whether a default is made as the program runs asks the defaults of the
+  # fields of what it makes.
+
+  obj Opts
+    n: Int = 1
+    inner: Opts = Opts()
+
+  sub show(..o: Opts)
+    print(o.n)
+
+  sub main()
+    show(n: 2)
+
+fail "struct contains itself, two sets of errors", "4:5: a member holding `G` contains itself: write `g: ^G`", "7:5: a member holding `F` contains itself: write `f: ^F`", errors: 2
+  # An error holds no handle, so only a box is named.
+
+  error F
+    a(g: G)
+
+  error G
+    b(f: F)
+
+  sub main()
+    print(1)
+
+fail "struct contains itself, in another module", "`Node` contains itself by value through `next`, so it would have no finite size; own it through a box (`next: ^Node`), or share it through a handle (`*Node`)", "`Pack` contains itself by value through `p`, so it would have no finite size; own it through a box (`p: ^Pack`), or share it through a handle (`*Pack`)", errors: 2
+  # Told where each is declared, once.
+  use lib
+
+  obj Mine exact
+    p: lib.Pack
+
+  obj Holds
+    n: lib.Node = lib.Node()
+
+  A = Holds()
+
+  sub main()
+    b: lib.Node? = none
+    print(b == none, $size(lib.Pack))
+
+  file "lib.rig"
+    pub obj Node
+      pub n: Int = 1
+      pub next: Node = Node()
+
+    pub obj Pack exact
+      pub a: U8
+      pub p: Pack
+
 test "generic object holds an optional view of itself", '''
   3
   3

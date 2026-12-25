@@ -91,6 +91,13 @@ pub const Types = struct {
     /// (`SemContext.syncTypeInfo`): working out what an associated type
     /// stands for may intern types while a type's facts are worked out.
     facts_done: usize = 0,
+    /// Those past it that have theirs already, and those being worked out
+    /// (`SemContext.settleTypeInfo`).
+    settled: std.DynamicBitSetUnmanaged = .{},
+    settling: std.ArrayList(sema.TypeId) = .empty,
+    /// Which of those stack two heap holdings somewhere
+    /// (`sema.findHeapStacked`).
+    stacked: std.DynamicBitSetUnmanaged = .{},
     /// The module being checked has what its declared types hold, so the
     /// facts of its types can be worked out (`SemContext.contents_ready`).
     /// An earlier module interns here too, for a call of its compile-time
@@ -108,6 +115,11 @@ pub const Types = struct {
     /// The instances a walk of what types hold is inside, whose associated
     /// types' values hold them again (`sema.assocParts`).
     assoc_open: std.ArrayList(sema.TypeId) = .empty,
+    /// The first question about a type that had no answer, until a stage
+    /// ends and reports it (`sema.reportLost`): one no answer is safe for
+    /// (`sema.undecided`), or, in a self-checking build, any
+    /// (`sema.notEstablished`).
+    lost: ?sema.LostAnswer = null,
     /// The types every store starts with, before any module interns one.
     primitives: TypeId,
     /// The facts of every type in the store are final: a module has
@@ -139,6 +151,9 @@ pub const Types = struct {
         }
         t.store.deinit(a);
         t.info.deinit(a);
+        t.stacked.deinit(a);
+        t.settled.deinit(a);
+        t.settling.deinit(a);
         t.assoc_parts.deinit(a);
         t.assoc_at.deinit(a);
         t.assoc_open.deinit(a);

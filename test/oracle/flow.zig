@@ -92,6 +92,12 @@ const Checker = struct {
     live_out: []Bits,
     /// The read loan each write loan reads as, in what a call returns.
     twins: []?LoanId,
+    /// For a function that holds a task: the loan each write loan is in a
+    /// task's place a call may have stored it in (`core.Loan.stored`).
+    in_place: []?LoanId = &.{},
+    /// For a function that makes a task: the caller's loan on each
+    /// parameter whose value may write what it views, as one to write.
+    writes_of: []?LoanId = &.{},
     /// For a loan on a part of what a write view views (`deref`, with a
     /// path): the same loan on all of it. Defining the view anew points
     /// it at another value, which the path does not describe.
@@ -299,13 +305,22 @@ const Checker = struct {
         if (by_take) self.take(p, st, flow) else self.gainOnly(p, st, flow);
     }
 
+    /// Whether what a call stores in `v`'s place may write what it views
+    /// from there on: a write view, or a task the call made and gave one,
+    /// whose loan its type does not name.
+    fn keepsWrites(self: *Checker, v: VarId) bool {
+        const vr = self.f.vars.items[v];
+        return vr.holds_writes or vr.holds_task;
+    }
+
     fn gainOnly(self: *Checker, g: VarId, st: State, flow: Bits) void {
         const vr = self.f.vars.items[g];
         if (!vr.holds_views) return;
+        const in_place = vr.holds_task and !vr.holds_writes;
         for (self.f.loans.items, 0..) |l, li| {
             if (!flow.has(li) or (!l.external and l.root == g)) continue;
             if (!vr.holds_pointers and !(l.external or self.f.keeps(g, li))) continue;
-            st.holds[g].set(li);
+            st.holds[g].set(if (in_place) self.in_place[li] orelse li else li);
         }
     }
 
@@ -328,6 +343,18 @@ const Checker = struct {
                 h.set(w);
             };
         }
+    }
+
+    /// Add to what a task is given the caller's loans to write: those of a
+    /// parameter that a value here may write by, given whole (`f(<p)&`).
+    fn callerWrites(self: *Checker, op: core.Op, st: State, flow: Bits) void {
+        for ([_][]const VarId{ op.reads, op.moves }) |g| for (g) |v| {
+            const vr = self.f.vars.items[v];
+            if (vr.marked or !(vr.kind == .write_view or vr.holds_writes)) continue;
+            for (self.f.loans.items, 0..) |l, li| {
+                if (l.external and st.holds[v].has(li)) if (self.writes_of[l.root]) |w| flow.set(w);
+            }
+        };
     }
 
     /// Replace each write loan in a flow by its read twin.
@@ -431,6 +458,7 @@ const Checker = struct {
             self.readOnly(stored);
             const wants_write = op.task_writes or if (op.def) |d| self.f.vars.items[d].kind == .write_view or self.f.vars.items[d].holds_writes else false;
             if (!wants_write) self.readOnly(flow);
+            if (op.task_writes) self.callerWrites(op, st, flow);
         }
         // Each of several results carries what its own type could view,
         // as a read loan unless it may itself be or hold a write view.
@@ -463,7 +491,7 @@ const Checker = struct {
             const own_recv = op.recv_root != null and op.recv_root.? == g;
             const sf = if (own_recv) stored_full_wo else stored_full;
             const sr = if (own_recv) stored_wo else stored;
-            self.gain(g, st, if (self.f.vars.items[g].holds_writes) sf else sr);
+            self.gain(g, st, if (self.keepsWrites(g)) sf else sr);
         }
         // What a write view stores into, or lets a call store into, is
         // what its write loans are on.
@@ -473,7 +501,7 @@ const Checker = struct {
             const sr = if (own_recv) stored_wo else stored;
             for (self.f.loans.items, 0..) |l, li| {
                 if (!st.holds[t].has(li) or l.external or l.mode == .read or !l.stores_views) continue;
-                self.gain(l.root, st, if (self.f.vars.items[l.root].holds_writes) sf else sr);
+                self.gain(l.root, st, if (self.keepsWrites(l.root)) sf else sr);
             }
         }
         for (op.moves) |v| {
@@ -692,12 +720,15 @@ const Checker = struct {
         // T2 (SPEC §18, "Loans"): a task that carries a write loan is
         // bound where it is made and waited for there; no other move,
         // return, or store takes it on, since no value holds a write view.
-        if (!op.binds_task) for ([_][]const VarId{ op.moves, if (op.what == .ret) op.reads else &.{} }) |g| for (g) |v| {
+        // A store through a write view of a task's place is no binding: the
+        // place is the caller's, or another name's. So no call stores a task
+        // that writes, and what one may have stored (`Loan.stored`) only reads.
+        if (!op.binds_task) for ([_][]const VarId{ op.moves, if (op.what == .ret or op.what == .assign) op.reads else &.{} }) |g| for (g) |v| {
             const vv = self.f.vars.items[v];
             if (!vv.task or vv.waits) continue;
             if (op.def) |d| if (self.f.vars.items[d].waits) continue;
             for (self.f.loans.items, 0..) |l, li| {
-                if (!st.holds[v].has(li) or l.mode != .write) continue;
+                if (!st.holds[v].has(li) or l.mode != .write or l.stored) continue;
                 try self.report(.T2, op.pos, "a task given a write view of `{s}` keeps that loan while it runs, so it stays where it is bound and is waited for there", .{self.name(l.root)});
                 return;
             }
@@ -844,8 +875,21 @@ pub fn check(a: std.mem.Allocator, f: *core.Func) !?core.Finding {
         try f.loans.append(a, .{ .root = p, .path = &.{}, .mode = .read, .external = true, .call_only = pv.call_only, .held = true, .pointer = false, .pos = 0 });
         held_of[p] = @intCast(f.loans.items.len - 1);
     }
+    const makes_task = for (f.blocks.items) |b| {
+        if (for (b.ops.items) |op| {
+            if (op.task_writes) break true;
+        } else false) break true;
+    } else false;
+    const writes_of = try a.alloc(?LoanId, f.vars.items.len);
+    @memset(writes_of, null);
+    if (makes_task) for (f.params.items) |p| {
+        const pv = f.vars.items[p];
+        if (!pv.holds_views or pv.marked or !(pv.kind == .write_view or pv.holds_writes)) continue;
+        try f.loans.append(a, .{ .root = p, .path = &.{}, .mode = .write, .external = true, .call_only = pv.call_only, .pointer = false, .pos = 0 });
+        writes_of[p] = @intCast(f.loans.items.len - 1);
+    };
     const n = f.loans.items.len;
-    const twins = try a.alloc(?LoanId, n);
+    var twins = try a.alloc(?LoanId, n);
     for (twins, 0..) |*t, li| {
         const l = f.loans.items[li];
         t.* = null;
@@ -854,6 +898,26 @@ pub fn check(a: std.mem.Allocator, f: *core.Func) !?core.Finding {
         twin.mode = .read;
         try f.loans.append(a, twin);
         t.* = @intCast(f.loans.items.len - 1);
+    }
+    var in_place = try a.alloc(?LoanId, f.loans.items.len);
+    @memset(in_place, null);
+    const holds_task = for (f.vars.items) |v| {
+        if (v.holds_task) break true;
+    } else false;
+    if (holds_task) {
+        for (0..n) |li| if (twins[li] != null) {
+            var stored = f.loans.items[li];
+            stored.stored = true;
+            try f.loans.append(a, stored);
+            in_place[li] = @intCast(f.loans.items.len - 1);
+        };
+        const all = try a.alloc(?LoanId, f.loans.items.len);
+        @memset(all, null);
+        @memcpy(all[0..n], twins);
+        for (in_place, 0..) |s, li| if (s) |x| {
+            all[x] = twins[li];
+        };
+        twins = all;
     }
     // A loan on a part of what a write view views, and its read twin,
     // each have one on all of it (`Checker.wholes`).
@@ -864,6 +928,9 @@ pub fn check(a: std.mem.Allocator, f: *core.Func) !?core.Finding {
     for (twins, 0..) |twin, li| if (twin) |t| {
         origin[t] = @intCast(li);
     };
+    for (in_place, 0..) |s, li| if (s) |x| {
+        origin[x] = @intCast(li);
+    };
     for (wholes, 0..) |*w, li| {
         const l = f.loans.items[li];
         w.* = null;
@@ -872,6 +939,15 @@ pub fn check(a: std.mem.Allocator, f: *core.Func) !?core.Finding {
         whole.path = &.{};
         try f.loans.append(a, whole);
         w.* = @intCast(f.loans.items.len - 1);
+    }
+    if (holds_task) {
+        const all = try a.alloc(?LoanId, f.loans.items.len);
+        @memset(all, null);
+        @memcpy(all[0..in_place.len], in_place);
+        for (in_place, 0..) |s, li| if (s) |x| if (wholes[li]) |w| {
+            all[w] = wholes[x].?;
+        };
+        in_place = all;
     }
     // Each loan added here is kept as the lowering decided for the loan
     // it derives from; a caller's loan is external.
@@ -892,7 +968,7 @@ pub fn check(a: std.mem.Allocator, f: *core.Func) !?core.Finding {
         f.keep = keep;
         f.keep_loans = nl;
     }
-    var c: Checker = .{ .a = a, .f = f, .nv = f.vars.items.len, .nl = f.loans.items.len, .live_out = &.{}, .twins = twins, .wholes = wholes, .held_of = held_of, .chain = try a.alloc(bool, f.vars.items.len) };
+    var c: Checker = .{ .a = a, .f = f, .nv = f.vars.items.len, .nl = f.loans.items.len, .live_out = &.{}, .twins = twins, .in_place = in_place, .writes_of = writes_of, .wholes = wholes, .held_of = held_of, .chain = try a.alloc(bool, f.vars.items.len) };
     try c.liveness();
     c.view_of = try viewsOf(a, f);
     c.full = try Bits.init(a, c.nl);

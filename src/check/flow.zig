@@ -477,6 +477,10 @@ pub fn checkOptionalBinding(self: *Checker, node: Sexp) Error!void {
         });
         try self.ctx.recordType(name, inner);
         if (!through_view and !viewed and ViewCheck.hands(self, expr).hasStorage()) try self.copied_from.put(self.ctx.allocator, sym, .{ .place = expr, .kind = .as });
+    } else if (access == null and !self.isPoison(inner) and sema.mayBeTask(self.ctx, inner)) {
+        // The `_` that takes the task, which the ownership checker asks
+        // about (`exits.checkUnnamed`).
+        try self.ctx.recordType(name, inner);
     }
 }
 
@@ -934,6 +938,10 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
             // An element of an array the loop takes is the body's own.
             if (eff == .move and !source.isKind(.@"..")) try self.owned_bindings.put(self.ctx.allocator, sym, {});
             if ((mode == .iter or mode == .read) and !source.isKind(.@"..") and ViewCheck.hands(self, source).hasStorage() and !sema.isReadOrWriteView(self.ctx, elem_ty)) try self.copied_from.put(self.ctx.allocator, sym, .{ .place = source, .kind = .loop, .index = index_binding });
+        } else if (binding == .src and self.expect.loop_access == null and !self.isPoison(elem_ty) and sema.mayBeTask(self.ctx, elem_ty)) {
+            // The `_` that takes each task, which the ownership checker
+            // asks about (`exits.checkUnnamed`).
+            try self.ctx.recordType(binding, elem_ty);
         }
         if (self.ctx.symbolOf(index_binding)) |sym| {
             (try self.ctx.symbolMut(sym)).ty = self.t().int_id;

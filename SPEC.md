@@ -3153,13 +3153,13 @@ A method may also be declared outside its type's body, in any file of
 the type's module ([§14](#directory-modules)): `fun T.m(...)` or `sub
 T.m(...)`, written as it is called. It is the member it names, the same
 declaration written as `T`'s last member: `pub` exports it, `Self` is
-`T`, and `?@`, `!@`, and `<@` mean what they mean in the body.
-A generic type's method names the type's parameters exactly as its
-declaration does (`Wrap[T]` for `obj Wrap[T]`, `Ring[T, n]` for `obj
-Ring[T, n: Int]`), and any of its own follow its name. It may bound
-them, `fun Wrap[T: Print].show(?@)`, for a method that exists only
-where they provide what it needs ([APIs](#apis)). A `drop` body stays
-in the body, since it decides the type's kind.
+`T`, and `?@`, `!@`, and `<@` mean what they mean in the body. A generic
+type's method names the type's parameters exactly as its declaration
+does (`Wrap[T]` for `obj Wrap[T]`, `Ring[T, n]` for `obj Ring[T, n:
+Int]`), and any of its own follow its name. It may bound them by any
+API, `fun Wrap[T: Copy].out(?@) -> T`, for a method that exists only
+where they provide what it needs ([APIs](#apis)). A `drop` body stays in
+the body, since it decides the type's kind.
 
 ```rig
 obj Point
@@ -4400,14 +4400,16 @@ ab ab 3
 ```
 
 **Implied bounds.** A bound a signature's types already require counts
-as stated: a type parameter named as an argument of a generic type in
-a function's signature, or in a generic type's fields, has the built-in
+as stated: a type parameter named as an argument of a generic type in a
+function's signature, or in a generic type's fields, has the built-in
 bounds of the parameter it fills. `K` in `Map[K, V]` is `K: Hash`
 without saying it, whether or not it has bounds of its own, and so is
 `K` in `Index[K]` when a field of `Index` names `Map[K, Int]`. An API of
 the program's own is never implied: its witness is a compile-time
 parameter of the declaration, so the declaration writes it. An implied
-bound holds at each instance, as a written one does.
+bound holds at each instance, as a written one does. A type that a
+method's signature names implies bounds for the method's own parameters,
+and none for its type's: the type or the method writes those.
 
 Naming `Signal[T]` does not itself imply `T: Copy`. A generic type
 explicitly declared with that bound, such as `obj Hub[T: Copy]`,
@@ -4955,21 +4957,25 @@ sub main()
 ```
 
 A method that exists only for some instances of a generic type states
-its bounds in the type's brackets, `fun Wrap[T: Print].show(?@)`,
-outside the type's body. Its signature and body have the type's bounds
-and these, and a call's type argument provides them; a type parameter
-with no bound provides none, and a call on a `T` with no bound reaches
-no such method. Its bounds add to the type's: one the type gives
-already, written or through an API it builds on, is an error, and so
-are `Copy`, `Clone`, `Owned`, `Sends`, and `Syncs`, and an API that
-builds on them, which say how a value of the type is copied, kept, and
-sent in every method, and go in the type's own brackets. A conformance
-is met only by methods its own bounds imply: such a method meets no API
-on the type's header, gives the type no own meaning (with the very
-signature `Eq`, `Hash`, `Ord`, or `Print` fixes, it is an error), and is
-no loop's `next`; `add Wrap[T: Print]: Shape` gives an API under a bound. A
-method's own type parameter takes bounds as a function's does, `fun
-of[U: Shape](?@, xs: ?List[U])`.
+its bounds in the type's brackets, `fun Wrap[T: Copy].out(?@) -> T`,
+outside the type's body. A bound may be any API: a built-in one, `Copy`,
+`Clone`, `Owned`, `Sends`, and `Syncs` included, or one of the program's
+own. The method has the type's bounds and these. Each use's type
+arguments must provide them, checked where the method is used; a type
+parameter with no bound provides none. Nothing else about the type
+changes: its fields, its other methods, its drop, and whether it copies
+or crosses to a task have the type's bounds alone. So a field that needs
+a bound (`s: *Signal[T]`) needs it on the type.
+
+Each bound gives only itself: under `Copy`, a `T` may still be a view,
+so keeping one where no view is tracked takes `Owned`, and sending one
+to another core takes `Sends`. A bound the type gives already is an
+error. One name is one method, whatever its bounds. Such a method counts
+toward no API, on the type's header or in an `add`, gives the type no
+own meaning (with the very signature `Eq`, `Hash`, `Ord`, or `Print`
+fixes, it is an error), and is no loop's `next`; `add Wrap[T: Copy]:
+Shape` gives an API under a bound. A method's own type parameter takes
+bounds as a function's does, `fun of[U: Shape](?@, xs: ?List[U])`.
 
 ```rig
 api Shape
@@ -16580,9 +16586,10 @@ task's whole life, so the task reads it in place and nothing changes it
 meanwhile. After `>u`, `xs` can be given a write view again. A task
 given a write view keeps it in use while it runs, and no value holds a
 write view ([Write views](#write-views)), so it is bound to a local
-where it is made, `t = fill(!xs, 3)&`, and waited for there, `>t`; it
-is not moved, held in a list, or returned. A `!x` that leaves `x` only
-read-only, a write view of a cell
+where it is made, `t = fill(!xs, 3)&`, and waited for there, `>t`, or
+dropped there by a statement `<t`, which ends it as the end of its scope
+does; it is not moved, held in a list, or returned. A `!x` that leaves
+`x` only read-only, a write view of a cell
 ([Write views of a cell](#write-views-of-a-cell)), counts for its task
 as a read view: `(!h).bump()&` of a `*Hits` that holds a Cell. A task
 whose views leave their places only read-only goes
@@ -16673,10 +16680,17 @@ cannot change `xs` while a read view of it is still in use
 end; dropping one that cannot fail waits for it. Either way its result
 is dropped, so no task outlives the scope that holds it, nor its views.
 A task alone as a statement, `log(e)&`, is rejected: it would be
-dropped at once. A fallible task the normal path leaves without waiting
-for is rejected, since its error would be lost; where an error passes
-on (`!`), a `return`, or a `break` leaves its scope early, the task is
-dropped.
+dropped at once. A fallible task is waited for, moved on, or dropped
+with `<t` on every path that ends its scope, leaves it by a `return`, a
+`break`, a `continue`, or an `x?`, or writes a new value over it; one
+that some path there still holds is rejected, since its error would be
+lost. So is one no name holds, as in `_ = f()&`. A view of it neither
+settles it nor owes anything. Only where an error passes on (`!`) is the
+task dropped. One inside another value (a List, an array, a Map, an
+optional, a field, an enum's payload) is asked about once it is taken
+out as a task by itself, by a name, a call, a loop, an `as`, a `match`,
+or `??`. Dropped or written over before that, alone or with what holds
+it, it loses its error with no message.
 
 ```rig
 error Parity
@@ -17661,9 +17675,9 @@ use std.task
 use std.time
 
 sub produce(ch: *Chan[Int], n: Int)!
+  defer !ch.close()
   for i in 0..n
     !ch.send(i)!
-  !ch.close()
 
 sub main()!
   ch = *Chan[Int](4)
@@ -17698,8 +17712,8 @@ sub main()!
 ```
 
 A race waits on the ends of several tasks, and the first to end wins.
-The others are still held, and drop as any task does: one that can
-fail is canceled then.
+The others are still held: each arm drops those that can fail with `<`,
+which cancels them.
 
 ```rig
 use std.task
@@ -17717,9 +17731,16 @@ sub main()!
     far:  ?far.on_end(),
     late: time.after(1)
   )!
-    .near => print("near", >near!)
-    .far => print("far", >far!)
-    .late => print("late")
+    .near =>
+      <far
+      print("near", >near!)
+    .far =>
+      <near
+      print("far", >far!)
+    .late =>
+      <near
+      <far
+      print("late")
 ```
 
 ```output
@@ -17743,9 +17764,9 @@ stays taken, until the poll returns.
 use std.task
 
 sub produce(ch: *Chan[Int], n: Int)!
+  defer !ch.close()
   for i in 1..n + 1
     !ch.send(i)!
-  !ch.close()
 
 sub main()!
   ch = *Chan[Int](4)

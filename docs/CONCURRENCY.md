@@ -81,7 +81,7 @@ sub main()!
   !c.write("ping")!
   got = String()
   while got.len < 4
-    _ = !c.read(!got, 100)!
+    break if !c.read(!got, 100)! == 0
   print(got, >t!)
 ```
 
@@ -321,9 +321,9 @@ use std.task
 use std.time
 
 sub numbers(out: *Chan[Int], n: Int)!
+  defer !out.close()
   for i in 1..n + 1
     !out.send(i)!
-  !out.close()
 
 sub main()!
   ch = *Chan[Int](2)
@@ -437,7 +437,12 @@ structure", on [CORE](CORE.md#2-the-core-in-ten-sentences)'s sentence 6.
 **What the compiler rejects:** a write to a value a live task views
 ("cannot change `xs` while a read view of it is still in use"); a task thrown
 away as it starts ("this task is dropped as soon as it starts"); a
-fallible task the normal path drops unwaited, whose error would vanish;
+fallible task, or a set of them, that a name holds and some path drops
+unwaited, since its error would vanish (an error passed on with `!` still
+drops it, until 0.7.13, and so does a value that holds the task, a List, a
+Map, an array, an optional, a field, or an enum's payload, whenever that
+value drops it: at its end, when it is cleared, or when something else is
+written in the task's place);
 a cancel or a deadline over a task that cannot fail; a task holding a write
 view moved, returned, or put in a set; an API object without `Sends`,
 `^{Job}`, given to a task; and a closure given to `par.map`, `par.each`,

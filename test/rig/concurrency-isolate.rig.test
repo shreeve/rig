@@ -115,6 +115,36 @@ fail "isolate closure that propagates reports its own error alone", "4:27: type 
     m = task.supervise(|| (3).nope()!) catch -1
     print(n, m)
 
+fail "isolate closure whose value has no type reports why", "11:25: cannot infer `T` for `Q` from the arguments; name it (`Q[...]`), or give the type where the value goes (`x: Q[...] = ...`)", "12:27: cannot infer `T` for `Q` from the arguments; name it (`Q[...]`), or give the type where the value goes (`x: Q[...] = ...`)", "15:5: cannot infer `T` for `Q` from the arguments; name it (`Q[...]`), or give the type where the value goes (`x: Q[...] = ...`)", errors: 3
+  use std.task
+
+  obj Q[T]
+    n: Int
+
+  fun may() -> Int!
+    1
+
+  sub main()
+    k = 1
+    a = task.isolate(|+k| Q(n: k)) catch return
+    b = task.supervise(|+k| Q(n: k), restarts: 1, per: 1) catch return
+    c = task.isolate(||
+      _ = may()!
+      Q(n: 1)
+    ) catch return
+    print(?a, ?b, ?c)
+
+test "isolate closure whose value is a named instance", "1 1"
+  use std.task
+
+  obj Q[T]
+    n: Int
+
+  sub main()
+    a: Q[Int] = task.isolate(|| Q[Int](n: 1)) catch return
+    b = task.supervise(|| Q[Int](n: 1), restarts: 1, per: 1) catch return
+    print(a.n, b.n)
+
 fail "isolate write capture", "`task.isolate` drops what a panic in it half-changed, so it may take no write view of anything outside it, and `|!total|` makes a write view of `total`: give the change back as its value, or keep it in a `*Cell`, captured `|+total|`", errors: 1
   use std.task
 

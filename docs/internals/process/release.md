@@ -22,6 +22,8 @@ that changes:
 - **`tools/release/proj/changed` and `gone`:** the lines written against the release
   before the last one go, and the head stays. `rule-off` is red for each line that no
   longer applies.
+- **`tools/release/proj/emitted`:** the same: `proj` is red for an entry written
+  against another release.
 
 Its body says where the notes are and whether any safe program needs a
 change.
@@ -42,6 +44,7 @@ release commit itself:
 - Trig's unit gate and release-check;
 - Trig's full gate, and **Trig's sign-off** before the tag;
 - loco's light gate and the bench guards;
+- the proven checks' runs, `proofs`, which `all` leaves out;
 - the projection gates, with the last release as the base.
 
 One command runs them all, on burst, pup, and dude:
@@ -58,10 +61,12 @@ The gates, and what makes each one GREEN, are `tools/release/gates`; its
 three checks are the exit status, the gate's own green line, and a floor
 under how much it ran. The release has passed only when the verdict is
 `RELEASE GATES PASS` (exit 0): exactly one GREEN row for every gate of the
-list, from its own host. The line before it names the inputs: the branch,
-the base, the pin PR and its head, and Trig's commit. The line after it
-says what a person still does before the tag: Trig's sign-off, and reading
-the judge diffs. A gate that did not run, or died with its host, keeps
+list, from its own host. One red row can be accepted, by the owner alone and in
+their own words: `proj`, for named programs ([Other Zig](#other-zig)). The line before
+the verdict names the inputs: the branch, the base, the pin PR and its head, and Trig's commit. The line after it
+says what an independent reviewer who did not write the change still does before the
+tag: Trig's sign-off, reading the judge diffs, and reading the two lists of `wrong`
+([Who reviews](#who-reviews)). A gate that did not run, or died with its host, keeps
 the verdict at `NOT A RELEASE PASS`, with its name. The logs are in `~/gate-logs/release/SHA10/` on each
 host.
 
@@ -78,9 +83,9 @@ host.
 - **Everything is built cold:** burst's `all` runs with `RIG_GATE_CACHE=`
   (empty), so no release rests on a build a merge gate kept. This
   commit's Rig is built once a kind: `proj` builds with the Zig cache of
-  `trig-unit`'s checkout (the plain Rig), `rule-off` and `all` with one
+  `trig-unit`'s checkout (the plain Rig), `rule-off`, `proofs`, and `all` with one
   made new for the release (the self-check Rig and `rig-oracle`), and
-  each compares the files' sha256 with the other gate's. By hand,
+  each compares the files' sha256 with the other gates'. By hand,
   give it too: `ssh burst RIG_GATE_CACHE= bash -s FULL_SHA all < tools/burst-core`.
 - **A dropped link to the Mac stops nothing.** Each host runs its own
   gates; the Mac only asks.
@@ -99,10 +104,25 @@ host.
   run's tasks) given to `start` hold it lower, as when `/tmp`, which is
   memory there, fills: a live views shard takes about 0.3 GB of it.
 - **Projection gates:** the verdict checks their mechanical bars; the
-  judge diffs in `~/cpuq/worktrees/rg-proj-SHA10/out/` still need a reader.
+  judge diffs in `~/cpuq/worktrees/rg-proj-SHA10/out/` are read by an
+  independent reviewer who did not write the change ([Who reviews](#who-reviews)).
   Any difference from the last release in the verdict or the emitted Zig
   of a program under `examples/` or `bench/` turns `proj` red, an intended
-  one too: there is no list of expected differences.
+  one too: that very difference then needs the owner's approval
+  ([Other Zig](#other-zig)).
+- **`wrong`** (`tools/wrong-programs.py`) breaks each program of the
+  commit three ways at random, and each with an associated type in every
+  place in turn, and holds `rig check` against the last release's (the
+  tag `--base` names), with `rule-off`'s two self-check builds. A crash,
+  an internal error, a refusal without an error, or a check that does not
+  end is red where the last release does better on the same program;
+  `tools/wrong-programs.py show OUT ID` prints a program again, with OUT
+  `~/cpuq/worktrees/rg-ruleoff-SHA10/wrong`. A wrong program that the last
+  release refused and this one accepts is never red, nor one that it
+  accepted and this one refuses. The log lists both, by the error, with
+  one whole program for each and every id, and an independent reviewer who did
+  not write the change ([Who reviews](#who-reviews)) reads them line by line: a hole
+  in a rule shows there first, and so does a right program refused.
 - **`rule-off`** (`tools/release/proj/ruleoff.sh`) holds the last
   release's rig against this one, both self-check builds
   (`-Dself-check=true`) with the projection off: the corpus verdicts, and
@@ -137,6 +157,67 @@ host.
   is new. No line can list a program that the last release accepts and
   this one refuses, nor a row now accepted that had an `OWN` error, alone
   or beside others.
+
+### Who reviews
+
+Trig's sign-off, the judge diffs, and the lists of `wrong` go to an independent reviewer
+who did not write the change (approved by the owner, 2026-12-25; this page said "a
+person" in 0.7.11).
+
+- **The reviewer can be an AI,** and the release notes say so where reviewers are.
+- **Author and reviewer are named rightly.** The review notes of a release name both for each
+  change. They are two, and nobody's own change counts as reviewed by themselves.
+- **What the reviewer expects comes first.** Wherever practical, reviewers write down what
+  the change should do before they look at it, and then compare.
+
+No reviewer stands in for the owner. Other Zig of a named program ([Other Zig](#other-zig))
+and publishing need the owner's own yes, each by itself.
+
+### Other Zig
+
+A release may write other Zig than the last one for a program of
+`examples/` or `bench/`, and rightly so. Then `tools/release/proj/emitted`
+names the program, with the reason and the exact lines that differ
+(approved by the owner, 2026-12-24). Six things keep that from hiding a fault:
+
+- **Exact differences.** The last release's Zig with the lines applied must
+  be this release's Zig, byte for byte. A program that is not named, one more changed
+  line, and an entry that no longer fits are red. So is a list with a character that a
+  terminal doesn't show as it is. A changed verdict or exit status can't be named.
+- **An independent review.** `wrote WHO` and `read WHO` stand at the head of the list,
+  and are two. The gate sees only that; the owner's approval covers both lines.
+- **The owner's approval, in their own words.** The owner reads the list, as this
+  prints it, and approves it in chat, in words that name the programs:
+
+  ```sh
+  tools/release/proj/emitted.py show tools/release/proj/emitted   # its last two lines, on signing, are out of use
+  ```
+
+  Only the owner's own words count: no session relays them, and a yes to the
+  release as a whole does not cover it. They hold for those programs and that
+  very list, whose SHA-256 is noted with them; a list changed afterwards needs
+  new words. The gate can't know them. There each named program counts as a
+  difference, the gate says `NOT APPROVED`, and the row stays red.
+- **The red row hides nothing else.** The owner's words accept it only where the named
+  programs are all that is red in it: its last line is `proj full RED: examples`; the
+  line of the examples says `check verdict changes 0`, and as many `emit diffs
+  base/head` as `named`; and the corpus has its floor of 100,000 rows. On the release
+  commit the list's SHA-256 is compared once more with the one noted.
+- **It expires by itself.** The list names the commit of the release it was
+  written against. Held against any other, it is red.
+- **It is told.** The gate prints each named program with its whole
+  difference, its row in `tools/release-gates status` names them all, and so does the
+  release page.
+
+**No key.** `emitted.py` can also check a signature of the owner's, against a key in
+`tools/release/owner.signers`. The owner decided against a key, with no end set
+(2026-12-24): there is no such file, no list is signed, and nobody makes or asks for a key.
+Where the tools still speak of a signature, that part is out of use. But the gate takes a
+first key with a note alone, and it would count from the next release on. So where a commit
+brings that file, or the row has a note `the owner's key`, there is no tag.
+
+What the gate can't see is a change of the gate itself: whoever reviews a release reads
+the diff of `tools/release/` since the last one.
 
 ## 3. Merge and tag
 

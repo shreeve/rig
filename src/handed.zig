@@ -93,7 +93,7 @@ const Pass = struct {
             try p.given("a call", c.params, c.type_args, c.witnesses, c.plain);
         }
         var owned = ctx.facts.owner_witnesses.valueIterator();
-        while (owned.next()) |w| try p.givenOwner(w.*);
+        while (owned.next()) |w| try p.given("a call of a method under a bound", w.params, w.args, w.witnesses, w.plain);
         var types = ctx.type_witnesses.iterator();
         while (types.next()) |t| {
             const pn = ctx.types.get(t.key_ptr.*).parameterized_nominal;
@@ -147,32 +147,18 @@ const Pass = struct {
         if (n != answers.len) return p.fault("{s} passes {d} answers to `$plain` where {d} are taken", .{ what, answers.len, n });
     }
 
-    /// `given` of the tables a method under bounds on its type's parameters
-    /// takes.
-    fn givenOwner(p: *Pass, w: sema.OwnerWitnesses) Fault!void {
-        var t: usize = 0;
-        for (w.bounds) |b| {
-            var want = try p.reads(p.ctx, b.user_apis);
-            const list = try sema.reachedApis(p.ctx, p.a, b.user_apis);
-            if (list.len != want.count()) return p.fault("a method under a bound takes {d} tables, and it reaches {d} APIs", .{ list.len, want.count() });
-            for (list) |api| {
-                const at = want.getPtr(api) orelse return p.fault("a method under a bound takes a table of `{s}`, which no bound of it reaches", .{p.apiShown(api)});
-                if (at.*) return p.fault("a method under a bound takes two tables of `{s}`", .{p.apiShown(api)});
-                at.* = true;
-                if (t >= w.witnesses.len) return p.fault("a call of a method under a bound passes no table of `{s}`", .{p.apiShown(api)});
-                try p.tableOf("a call of a method under a bound", w.witnesses[t], w.args[b.param], api);
-                t += 1;
-            }
-        }
-        if (t != w.witnesses.len) return p.fault("a call of a method under a bound passes {d} tables where {d} are taken", .{ w.witnesses.len, t });
-    }
-
     /// What type parameter `sym` of `home` takes, in the order emit writes
-    /// it, once it is each thing its declaration asks for and no other.
+    /// it, once it is each thing its declaration asks for and no other. A
+    /// method's own parameter stands for one of its type's: what the type
+    /// takes for that, its methods have from it.
     fn takes(p: *Pass, home: *const SemContext, sym: SymbolId) Fault![]const sema.Handed {
         const s = home.symbols.items[sym];
         const list = try sema.handedFor(home, p.a, sym);
+        const of_type: ?sema.Symbol = if (home.stands_for.get(sym)) |t| home.symbols.items[t] else null;
         var want = try p.reads(home, s.user_apis);
+        if (of_type) |t| for ((try p.reads(home, t.user_apis)).keys()) |api| {
+            _ = want.swapRemove(api);
+        };
         var tables: usize = 0;
         var answers: usize = 0;
         for (list) |h| switch (h) {
@@ -184,15 +170,26 @@ const Pass = struct {
             },
             .plain => |of| {
                 const asked = of == sym or std.mem.findScalar(SymbolId, s.assoc, of) != null;
-                if (!asked or !home.plain_bits.contains(of)) return p.fault("`{s}` takes an answer to `$plain` that it does not ask", .{s.name});
+                if (!asked or !home.plain_bits.contains(of) or typeAnswers(home, sym, of)) return p.fault("`{s}` takes an answer to `$plain` that it does not ask", .{s.name});
                 answers += 1;
             },
         };
         if (tables != want.count()) return p.fault("`{s}` takes {d} tables, and its bounds reach {d} APIs", .{ s.name, tables, want.count() });
-        var asks: usize = @intFromBool(home.plain_bits.contains(sym));
-        for (s.assoc) |of| asks += @intFromBool(home.plain_bits.contains(of));
+        var asks: usize = @intFromBool(home.plain_bits.contains(sym) and !typeAnswers(home, sym, sym));
+        for (s.assoc) |of| asks += @intFromBool(home.plain_bits.contains(of) and !typeAnswers(home, sym, of));
         if (answers != asks) return p.fault("`{s}` takes {d} answers to `$plain`, and asks {d}", .{ s.name, answers, asks });
         return list;
+    }
+
+    /// Whether the type whose parameter `sym` stands for is given the answer
+    /// to `$plain` of `of`: `sym`, or an associated type of it.
+    fn typeAnswers(home: *const SemContext, sym: SymbolId, of: SymbolId) bool {
+        const theirs = home.stands_for.get(sym) orelse return false;
+        if (of == sym) return home.plain_bits.contains(theirs);
+        for (home.symbols.items[theirs].assoc) |x| {
+            if (home.plain_bits.contains(x) and sameQuestion(home.symbols.items[x].assoc_of, home.symbols.items[of].assoc_of)) return true;
+        }
+        return false;
     }
 
     fn tableOf(p: *Pass, what: []const u8, w: sema.Witness, ty: ?TypeId, api: ApiRef) Fault!void {

@@ -76,7 +76,7 @@ status() {
       if [ "$rc" != 0 ]; then echo "$n|RED|$((e - s))|${got:-0}|exit $rc: $(tail -1 "$n.log" | tr '|' ' ' | cut -c1-200)"
       elif ! grep -qaE "$green" "$n.log"; then echo "$n|RED|$((e - s))|${got:-0}|exit 0, but it did not print its green line ($green)" | tr '\n' ' '; echo
       elif [ "${got:-0}" -lt "$floor" ]; then echo "$n|RED|$((e - s))|${got:-0}|ran ${got:-0}, fewer than its floor of $floor"
-      else echo "$n|GREEN|$((e - s))|$got|"; fi
+      else echo "$n|GREEN|$((e - s))|$got|$(grep -a '^note: ' "$n.log" | tr '|\n' '  ')"; fi # what a green gate has to tell
     elif [ $up = 1 ] && [ -f "$n.start" ]; then echo "$n|running|$((now - s))||"
     elif [ $up = 1 ]; then echo "$n|waiting|0||"
     elif [ -f setup.failed ]; then echo "$n|DIED|0||setup failed: $(tr '|' ' ' <setup.failed | cut -c1-200)"

@@ -56,11 +56,21 @@ change, so that a program migrates once for each:
   0.7.9's notes promised: `compare_swap` on a `Cell[T]` in a generic body, and a
   task that can fail given to a generic function as a plain `T`
   ([release notes](releases/v0.7.11.md)).
-- **0.7.12, the last of the language work** (owner, 2026-12-23), before 0.8.0
-  starts. A bound on one method; and the compiler stops where it has not
-  established an answer. The reference checker's generic abstentions go on
-  beside it. The allocator's settings (item 3) and the
-  dead variables (item 6) need not hold its tag. The debt items were
+- **0.7.12, a task that can fail, and a bound on one method** (owner, 2026-12-24).
+  Three memory-safety holes closed: [a task that writes to what its caller
+  reads](advisories/2026-12-25-task-that-writes.md), [an associated type that is a
+  write view](advisories/2026-12-25-item-that-is-a-write-view.md), and [which ways
+  out of a function fail](advisories/2026-12-25-which-ways-out-fail.md). And four
+  pieces: a method may bound its type's parameters by itself; a task that can fail,
+  held by a name, is settled on every path, though an error passed on with `!` still drops it
+  (until 0.7.13), and so does a value that holds the task (a List, a Map, an array, an
+  optional, a field, or an enum's payload), whenever that value drops it: at its end, when
+  it is cleared, or when something else is written in the task's place; the compiler stops where it has no answer; and
+  0.7.10's fault with a method's own bound is mended ([release
+  notes](releases/v0.7.12.md)). The 0.7.11 notes called it the last of the
+  language work. It is not: 0.7.13 follows. The reference checker's generic
+  abstentions go on beside it. The allocator's settings (item 3) and the dead
+  variables (item 6) need not hold its tag. The debt items were
   named on 2026-12-17 (the seventh on 2026-12-19), each fixed or decided
   before 0.9's freeze:
   1. The checker rewrites a program while checking it (chains become
@@ -106,6 +116,13 @@ change, so that a program migrates once for each:
      the owner accepted it as a trade ([slow-rows](internals/slow-rows.md)
      row 10, closed). An arm64 tuning pass for std.json follows the
      releases (the owner, 2026-12-21).
+- **0.7.13, the error at `!`** (owner, 2026-12-24), before 0.8.0 starts, and the
+  last of the language work. An error passed on, `e!`, drops a task that is still
+  held, and the task's own error is lost. `errdefer <u` says once, beside the
+  task, that it is thrown away where the function fails. `!` then asks for it, as
+  `return` does. The declaration adds no work at run time, and changes no order of
+  cleanup. A task whose result is a write view gets a rule of its own: the SPEC
+  forbids `Task[!T]`, and the compiler takes one where the type is worked out.
 - **0.8, std only.** Purely additive language items wait until
   after 1.0. std's remaining names and shapes, driven by programs
   that AI models and the ports write; Unicode 18, and zero-width
@@ -164,6 +181,126 @@ rows ([slow-rows](internals/slow-rows.md)), the HashMap layout, an LLVM
 backend, arenas, small stacks, packages, allocators, and kernels. After
 that, the owner's em and emdb are ported to Rig. Work on Rip waits until Rig and
 Trig are done (owner, 2026-11-07).
+
+## Moved to later, and tracked
+
+What a release's notes said would come, and did not; what our verification still
+owes a release, where one check has no second beside it; and a limit that needs a
+design of its own. An entry leaves this list only when it is done,
+or when the owner drops it. Until then the known limits of each release name it.
+A `pending` program is held by the doc suite: it fails there on the day it works.
+
+- **A value of `T` read through a view, beside a call that changes it** (0.7.10's notes,
+  for 0.7.11; then for 0.7.12). It is refused, though safe. Copy the value first,
+  `v = +z`. Goes to: before 0.9's freeze.
+
+```rig pending
+fun two[T: Copy + Owned](a: T, b: T) -> T
+  _ = b
+  a
+
+fun set[T: Copy + Owned](z: !T, y: T) -> T
+  z = y
+  y
+
+fun go[T: Copy + Owned](a: T, y: T) -> T
+  new z = a
+  v = ?z
+  two[T](v, set(!z, y))
+
+sub main()
+  print(go(1, 5))
+```
+
+```output
+1
+```
+
+- **Why `rig check` became slower in 0.7.10** (0.7.10's notes, for 0.7.11; then for 0.7.12).
+  Checking Trig takes 0.39% more instructions than with 0.7.9, and about 0.5% more time;
+  the limit is 0.15% ([slow rows](internals/slow-rows.md), rows 11 to 13). Goes to:
+  before 0.9's freeze.
+- **`rig check` has become slower since 0.4.0** (an open regression; the owner, 2026-12-25:
+  continue to investigate it; 0.7.12's notes name it). On the workload of
+  [the check guard](../bench/check/README.md), the compiler of 0.7.12 takes 4.8% more time than
+  0.4.0's and 3.4% more instructions, on one machine, by turns. Step by step, in time and
+  instructions: 0.5.0 1.2% and 1.4%, 0.6.0 0.7% and 0.6%, 0.7.0 0.0% and 0.2%, 0.7.5 0.2%
+  less of each, 0.7.10 2.5% and 1.3%, and since then 0.6% and 0.0%, where 0.3% of time
+  is within the noise. The step to 0.7.10 holds the entry above. By pass, inlining lost the
+  most time, 11.7%, then ownership, 10.7%, resolve, 6.5%, and `other`, 6.1%. The guard could
+  not see it: its baseline was from before 0.4.0's gains. The mark to measure against is
+  0.4.0's compiler, beside the new one and by turns: its milliseconds of that day are no mark, since the
+  same machine was 7.6% faster after a restart. [The record](history/records/2026-12/check-guard-dude/README.md)
+  has every number and how to measure again. The guard's new baseline, of 2026-12-24, does not
+  close this: it only holds what is there now, and loosely. It was taken while another process used a
+  whole CPU, and is about 8% above what a quiet dude takes; there the baseline before it is green too,
+  12 runs of 12. The restart also moved the instructions of one compiler file by 0.74%, cause not known. The search has started. Goes to: not decided, and no
+  version is promised. It leaves this list only when `rig check`, by turns, takes no more time and no
+  more instructions than 0.4.0's, or by the owner's word.
+- **The signatures of `Map.add_made` and `HashMap.add_made`** (0.7.10's notes, for
+  0.7.11; then for 0.7.12). They do not say that the Map may keep a view that `make`
+  gives it. No program shows it: one reaches them only through `ensure_with`, and there the compiler
+  refuses every `V` that can hold a view. Goes to: 0.8, with std's other signatures.
+- **Text viewed after `??` or `catch`, given to a generic call** (the branch
+  `trial-rewrites`; HANDOFF named it for 0.7.12). It is refused, though the same `??` is
+  right where no `T` is worked out. Goes to: the first release after every program that the
+  branch newly refuses is explained (owner, 2026-12-24). It also lacks the test areas, a
+  count of its cost, and a review.
+
+```rig pending
+fun id[T](v: T) -> T
+  v
+
+fun name() -> String?
+  none
+
+sub main()
+  d = String("dee")
+  print(id(name() ?? ?d))
+```
+
+```output
+dee
+```
+
+- **The reference checker, on generic bodies whose associated type is a write view**
+  (verification debt; the owner, 2026-12-24; 0.7.12's notes name it). Of 1,780 generated
+  programs that must be refused, in which a generic body gives away a task that holds
+  such an item, the reference checker of 0.7.12 refuses 24, for another
+  mistake in them, is undecided on 1,420, and does not judge 336, whose types are wrong. All 1,344 that 0.7.11 wrongly accepted are
+  among the 1,420. The compiler refuses all 1,780, 1,344 of them by 0.7.12's rule; on those
+  the reference gives no answer at all. What is missing: the reference reads an instance as an ordinary function,
+  written out at its types, and here that form does not pass the type check, so it
+  abstains. [The record](history/records/2026-12/reference-items/README.md) has the
+  programs and how to count again. Goes to: after 0.7.12, before 0.9's freeze. It leaves
+  this list only when the reference refuses all that it can judge, today 1,444 of the
+  1,780, or by the owner's word.
+- **The reference checker, on a call's bound other than `Copy` and `Owned`** (verification
+  debt, found 2026-12-24). Of the bounds of a call, the reference checker of 0.7.12 checks
+  `Copy` and `Owned` only. The others are `Clone`, `Sends`, `Syncs`, `Eq`, `Hash`, `Ord`,
+  `Print`, `Num`, `Integer`, `Signed`, and an API of the program's own. We gave it 22 wrong
+  programs: each of these eleven on a function and on a method, with a type argument that
+  does not provide it. The compiler refuses all 22, by their types, and a normal run does
+  not ask the reference about a program whose types are wrong. Asked all the same, it
+  refuses none: it accepts 10 and is undecided on 12. So only the compiler judges these
+  bounds today. Goes to: not decided, and no version is promised. It leaves this list only
+  when the reference refuses such calls by itself, or by the owner's word.
+- **The reference checker, on a call's bound inside a generic body, where the type argument
+  is the body's own parameter** (verification debt, found 2026-12-24), such as `b.cop()` in
+  `fun go[U](b: ?Bag[U])`, where `cop` asks `T: Copy` and `U` has no bound. Of 123 generated
+  uses of a bounded method or function, 51 are wrong. The compiler refuses all 51, by their
+  types. The reference checker of 0.7.12, asked by itself, refuses 43 and is undecided on 5.
+  The other 3 are such calls, used at a type that copies: it accepts the use, which is
+  right, and is undecided on the body, where the mistake is. So only the compiler judges
+  that mistake today. Goes to: not decided, and no version is promised. It leaves this list
+  only when the reference refuses such a body by itself, or by the owner's word.
+- **A task that can fail, inside another value** (a design issue; the owner, 2026-12-24;
+  0.7.12's notes name it). The compiler asks what becomes of such a task's error where a
+  name holds the task, or where it is taken out as a task by itself. Inside a List, an
+  array, a Map, an optional, a field, or an enum's payload it does not: dropped or written
+  over there, alone or with what holds it, the task loses its error with no message (SPEC,
+  "Drop."). The aim: what a task still owes survives wrapping, storage, and extraction
+  wherever practical. That needs a design of its own, and no version is promised.
 
 ## Language
 

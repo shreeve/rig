@@ -1,7 +1,7 @@
 #!/bin/bash
 # ruleoff.sh BASE_SHA HEAD_SHA [SHARDS]: the last release against this commit, both with the read-view projection off
 # (gates.md, "Rule off"): the verdicts of the projection corpus, and the findings of every views-full shard. It prints
-# each program that differs with both sides' verdicts, for a person to read: any difference is RED, unless both sides reject the
+# each program that differs with both sides' verdicts, for an independent reviewer to read: any difference is RED, unless both sides reject the
 # program and `changed`, beside this, lists it with this commit's answer and a reason. A views-full program
 # that the last release's own tree does not generate is new: it is named, and held with the projection off against on, both
 # this commit. One that only the last release's tree generates is RED unless `gone`, beside this, lists it with a reason. Run

@@ -216,6 +216,47 @@ sub to_pong%i[W: Toss%i](w: ?W, n: Int)
     @c.run()
 
 """), ["P%i(c: ?@b).ping%i(3)"]),
+    # A method under bounds of its own, on a type that has none.
+    "bounded": ("""obj P%i[V]
+  c: ?V
+
+sub P%i[V: Run].go%i(?@)
+  @c.run()
+
+""", ["P%i(c: ?@b).go%i()"]),
+    "bounded_type": ("""obj P%i[V]
+  c: ?V
+
+sub P%i[V: Run].go%i[W: Run](x: ?V, w: ?W)
+  _ = w
+  x.run()
+
+sub P%i[V: Run].on%i(?@)
+  P%i[V].go%i(@c, @c)
+
+""", ["P%i[T].on%i(?P%i(c: ?@b))"]),
+    # One whose own bound gives the item its result names.
+    "bounded_item": ("""api Source%i
+  type Item
+
+  fun give(?@) -> Item from @
+
+obj Q%i[V: Run]
+  c: ?V
+
+  sub look%i(?@)
+    @c.run()
+
+""" + holder("Source%i", """  fun give(?@) -> Q%i[V] from @
+    Q%i(c: @c)
+
+""") + """obj G%i[M]
+  m: ?M
+
+fun G%i[M: Source%i].got%i(?@) -> M.Item from @
+  @m.give()
+
+""", ["p = P%i(c: ?@b)", "g = G%i(m: ?p)", "q = ?g.got%i()", "q.look%i()"]),
     "closure": ("", ["f = |?@| @b.run()", "f()"]),
     "task": ("""fun work%i[V: Run](w: ?V) -> Int
   w.run()

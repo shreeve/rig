@@ -113,7 +113,15 @@ sub main()
 ```
 
 A task that can fail carries its error back. One the program forgets
-would lose that error, so the compiler asks for the wait:
+would lose that error. So where a name holds the task, the compiler asks
+for the wait on every path that ends the scope, leaves it by `return`,
+`break`, `continue`, or `x?`, or writes over the task (`<t` throws a
+task away on purpose). Two things still drop a task unasked, and its
+error with it: an error passed on with `!`, until 0.7.13, and a value
+that holds the task (a List, a Map, an array, an optional, a field, or
+an enum's payload), whenever that value drops it: at its end, when it is
+cleared, or when something else is written in the task's place.
+Here `main` forgets `t`:
 
 ```rig reject
 error Parity
@@ -323,14 +331,14 @@ up to `n` values:
 
 ```rig
 sub numbers(out: *Chan[Int], n: Int)!
+  defer !out.close()
   for i in 1..n + 1
     !out.send(i)!
-  !out.close()
 
 sub squares(src: *Chan[Int], out: *Chan[Int])!
+  defer !out.close()
   while !src.recv()! as v
     !out.send(v * v)!
-  !out.close()
 
 sub main()!
   a = *Chan[Int](2)
@@ -339,8 +347,8 @@ sub main()!
   q = squares(+a, +b)&
   while !b.recv()! as v
     print(v)
+  >q!  # before `p`, which may wait for room forever if `q` failed
   >p!
-  >q!
 ```
 
 ```output

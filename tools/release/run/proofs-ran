@@ -1,0 +1,6 @@
+#!/bin/bash
+# proofs-ran CACHE BIN: after the area `proofs` ran in BIN's checkout, hold its rig against this release's others
+# (same-rigs), and say how many programs were compared. The area has a job for every test, and one the compiler proves
+# no check of passes without a build, so the jobs do not tell: test/rig.rip leaves a mark for each program compared.
+bash "$(dirname "$0")/same-rigs" "$1" "$2" || exit 1
+echo "proofs compared: $(ls "$2/../.zig-cache/rig-tests/proofs-ran" 2>/dev/null | grep -c .) programs"

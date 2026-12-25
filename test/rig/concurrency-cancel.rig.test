@@ -105,7 +105,7 @@ test "cancel on drop", seeds: 20, '''
   7
   true
 '''
-  # A task that can fail is canceled where it is dropped: here, on an
+  # A task that can fail is canceled where it is dropped: here, before an
   # early return.
   use std.time
 
@@ -116,7 +116,9 @@ test "cancel on drop", seeds: 20, '''
 
   fun first(early: Bool) -> Int!
     t = nap()&
-    return 7 if early
+    if early
+      <t
+      return 7
     >t!
 
   start = time.Stopwatch.start()
@@ -251,7 +253,7 @@ fail "cancel sleep unhandled", "fallible call to `time.sleep` must be wrapped wi
 test "cancel storm", seeds: 20, "true"
   # Cancels that race with waits ending: a chain of waits canceled as its
   # sleep may end, a set whose deadline may or may not pass first, and a
-  # sleeping task dropped on an early return, many times over.
+  # sleeping task dropped before an early return, many times over.
   use std.time
 
   fun nap(us: Int) -> Int!
@@ -269,7 +271,9 @@ test "cancel storm", seeds: 20, "true"
 
   fun early(i: Int) -> Int!
     d = nap(100000)&
-    return 1 if i >= 0
+    if i >= 0
+      <d
+      return 1
     >d!
 
   fun round(i: Int) -> Int

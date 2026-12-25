@@ -247,6 +247,7 @@ pub const ModuleGraph = struct {
         try returns.decide(self.allocator, self);
         timing.stop(self.timing, .inlining, t1);
         for (self.modules.items) |m| for (m.sema.text_tables.items) |ref| try t.put(.text_tables, ref.module_id, ref.sym, {});
+        try sema.reportLost(self.root().sema);
     }
 
     pub fn hasErrors(self: *const ModuleGraph) bool {
@@ -1000,8 +1001,11 @@ pub const ModuleGraph = struct {
             .parts = m.parts,
             .below_fixed = below_fixed,
         };
+        // `semas` holds this module's context too, the empty one of `add`
+        // until the check is done: a walk of them all meets no freed one.
+        const checked = try sema.check(self.allocator, m.source, m.ir, opts);
         m.sema.deinit();
-        m.sema.* = try sema.check(self.allocator, m.source, m.ir, opts);
+        m.sema.* = checked;
 
         try self.checkEmbeds(id);
 
@@ -1048,12 +1052,17 @@ pub const ModuleGraph = struct {
         try m.sema.recordOwnership(own.ownPlainReqs(), old_nones);
         own.deinit();
         own_live = false;
+        try sema.reportLost(m.sema);
 
         m.state = if (!m.sema.hasErrors()) .checked else if (copy_bounds and onlyResolvedFixes(m.sema.diagnostics.items)) .fixed else .failed;
         // Which tests are known to pass rests on the ownership checker's
         // acceptance (docs/internals/INTERNALS.md, "Proven checks").
         const t1 = timing.start(self.timing);
-        if (m.state == .checked) try proofs.check(m.sema, m.ir);
+        if (m.state == .checked) {
+            try proofs.check(m.sema, m.ir);
+            try sema.reportLost(m.sema);
+            if (m.sema.hasErrors()) m.state = .failed;
+        }
         timing.stop(self.timing, .proofs, t1);
         // The module's LIR served its checks; emit lowers it again as it
         // writes it, so no more than one module's is held at once.
@@ -1614,6 +1623,30 @@ fn checkedText(source: []const u8) !ModuleGraph {
     return graph;
 }
 
+test "a module's check meets no freed context, its own from before the check included" {
+    // `sema.check` asserts it of every entry. Where one was freed, its
+    // counts read as set: the program took a bit for each `$plain` a generic
+    // body asks, though none asks.
+    var graph = try checkedText(
+        \\obj Bag[T]
+        \\  v: T
+        \\
+        \\sub main()
+        \\  b = Bag(v: 1)
+        \\  print(b.v)
+        \\
+    );
+    defer graph.deinit();
+    const root = graph.get(1);
+    try std.testing.expect(root.state == .checked);
+    var it = graph.semas.?.valueIterator();
+    const others = while (it.next()) |m| {
+        try std.testing.expect(!m.*.freed);
+        if (m.* != root.sema and m.*.plain_bits.count() > 0) break true;
+    } else false;
+    try std.testing.expectEqual(others, root.sema.uses_plain_bits);
+}
+
 /// `text`, a type as Rig writes it, with each of the type's parameters
 /// `names` as an argument: a value's as 4, a table's key as `key`, and
 /// any other as `value`.
@@ -1632,6 +1665,51 @@ fn withArgs(arena: std.mem.Allocator, text: []const u8, names: []const []const u
         i = end;
     }
     return out.items;
+}
+
+test "an associated type is kept only where the same question has the same answer" {
+    var graph = try checkedText(
+        \\api Mk
+        \\  type Item
+        \\
+        \\  fun make(?@) -> Item from @
+        \\
+        \\obj Z: Mk
+        \\  n: Int
+        \\
+        \\  fun make(?@) -> Int
+        \\    @n
+        \\
+        \\sub main()
+        \\  print(1)
+        \\
+    );
+    defer graph.deinit();
+    try std.testing.expect(!graph.hasErrors());
+    const ctx = graph.root().sema;
+    const z = try ctx.intern(.{ .nominal = ctx.ref(ctx.lookup(sema.module_scope, "Z").?) });
+    const api = ctx.ref(ctx.lookup(sema.module_scope, "Mk").?);
+    const asked: sema.AssocAsked = .{ .ty = z, .api = .{ .module_id = api.module_id, .sym = api.sym } };
+    const of: sema.AssocApi = .{ .user = .{ .api = asked.api, .via = asked.api } };
+    try std.testing.expectEqual(@as(?sema.TypeId, ctx.types.int_id), try sema.assocType(ctx, z, of, "Item"));
+    try std.testing.expect(ctx.assoc_found.contains(asked));
+    // As it is while `inferAssoc` works on it: no answer, and none kept.
+    const conf = for (ctx.conformances.items) |*c| {
+        if (c.assoc.len == 1 and std.mem.eql(u8, c.assoc[0].name, "Item")) break c;
+    } else return error.TestUnexpectedResult;
+    const right = conf.*;
+    ctx.assoc_found.clearRetainingCapacity();
+    conf.assoc_state = .computing;
+    conf.assoc = &.{};
+    try std.testing.expectEqual(@as(?sema.TypeId, null), try sema.assocType(ctx, z, of, "Item"));
+    try std.testing.expect(!ctx.assoc_found.contains(asked));
+    conf.* = right;
+    try std.testing.expectEqual(@as(?sema.TypeId, ctx.types.int_id), try sema.assocType(ctx, z, of, "Item"));
+    // One found before what types hold is known is not read once it is.
+    ctx.assoc_found.getPtr(asked).?.* = &.{.{ .name = "Item", .ty = ctx.types.bool_id, .api = of }};
+    try std.testing.expectEqual(@as(?sema.TypeId, ctx.types.bool_id), try sema.assocType(ctx, z, of, "Item"));
+    ctx.assoc_at.contents = false;
+    try std.testing.expectEqual(@as(?sema.TypeId, ctx.types.int_id), try sema.assocType(ctx, z, of, "Item"));
 }
 
 test "a built-in type's method is judged alike however its call is spelled, for every method there is" {

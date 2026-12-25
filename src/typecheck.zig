@@ -555,8 +555,9 @@ pub const Checker = struct {
     /// The index names `utf8.loop`'s exact fixes gave, each with its
     /// loop's span: a loop inside one picks another (`flow.freshIndex`).
     byte_loops: std.ArrayList(ByteLoop) = .empty,
-    /// The locals that hold a task given a write view, each moved only
-    /// into its own wait, `>t`, or `<t.cancel()`.
+    /// The locals that hold a task given a write view, or a value that
+    /// holds one, each moved only into its own wait, `>t`, or
+    /// `<t.cancel()`, or dropped by a statement `<t`.
     write_tasks: std.AutoHashMapUnmanaged(SymbolId, void) = .empty,
     /// A binding that never changes whose value is a plain enum's
     /// variant the checker knows, by name (`constVariant`).
@@ -856,8 +857,9 @@ pub const Checker = struct {
         /// (`t = f(!x)&`), where a task given a write view may stand.
         local_value: Sexp = .nil,
         local_target: Sexp = .nil,
-        /// The task a wait, `>t`, or a `<t.cancel()` being checked takes.
-        task_wait: Sexp = .nil,
+        /// The task that a wait, `>t`, a `<t.cancel()`, or a statement `<t`
+        /// being checked ends.
+        task_end: Sexp = .nil,
         /// The value of the object or enum field, or the field default, being
         /// checked: a value holding a Cell may be made there (`cellMadeAway`).
         cell_home: Sexp = .nil,
@@ -1371,6 +1373,8 @@ pub const Checker = struct {
             try self.errAt(e, rule ++ ", and `{s}` is{s}: make the value in a function", .{ try self.tyName(ty), unique });
             return true;
         };
+        // A field of a type not known has its error where it is declared.
+        if (sema.containsPoison(self.ctx, field_ty)) return true;
         const why = if (sema.mayHoldView(self.ctx, field_ty))
             "views memory"
         else if (sema.isUnique(self.ctx, field_ty))
@@ -1449,6 +1453,7 @@ pub const Checker = struct {
     /// (`wordBits`) has only numbers, so none.
     fn spareValues(self: *Checker, ty: TypeId, depth: u32) Error!u64 {
         if (depth > 32) return 0;
+        sema.assertFinite(self.ctx);
         switch (self.ctx.types.get(ty)) {
             .bool => return 254,
             .static, .string_view, .function, .slice, .read_view, .write_view => return 1,
@@ -1479,10 +1484,11 @@ pub const Checker = struct {
     }
 
     /// The type of the first field of the object type `ty` that is not
-    /// plain data, through fields of object types, with the field names
+    /// plain data, through fields that hold an object, with the field names
     /// to it written in `path` (`pos.name`); null for a standard library
     /// type.
     fn notPlainField(self: *Checker, ty: TypeId, path: *std.ArrayList(u8)) Error!?TypeId {
+        sema.assertFinite(self.ctx);
         const obj = self.objectFields(ty) orelse return null;
         if (obj.std) return null;
         for (obj.fields) |f| {
@@ -1491,7 +1497,14 @@ pub const Checker = struct {
             if (try sema.isPlain(self.ctx, fty)) continue;
             if (path.items.len > 0) try path.append(self.ctx.allocator, '.');
             try path.appendSlice(self.ctx.allocator, f.name);
-            return try self.notPlainField(fty, path) orelse fty;
+            // Only into an object held by value: one behind a view or a
+            // box may lead back here (`v: ?T`).
+            const inside = switch (self.ctx.types.get(fty)) {
+                .nominal => true,
+                .parameterized_nominal => sema.boxedType(self.ctx, fty) == null,
+                else => false,
+            };
+            return if (inside) try self.notPlainField(fty, path) orelse fty else fty;
         }
         return null;
     }
@@ -1538,12 +1551,11 @@ pub const Checker = struct {
 
     pub const not_at_module_level = "only declarations and bindings are allowed at module level; move this statement into a function";
 
-    /// The fields of error set `sym`'s members: each field's type holds no
+    /// The fields of an error set's members: each field's type holds no
     /// loan, holds no `*` or `~` handle, and clones, so an error never
     /// limits an owner, goes to any task, and drops without running a
     /// `drop` body (CORE, "A failure moves its error").
-    pub fn checkErrorFields(self: *Checker, sym: SymbolId, fields: []const sema.Field) Error!void {
-        const self_ty = try self.ctx.intern(.{ .nominal = self.ctx.ref(sym) });
+    pub fn checkErrorFields(self: *Checker, fields: []const sema.Field) Error!void {
         for (fields) |f| {
             if (!f.is_variant) continue;
             // Whether the member's fields compare and hash, which the
@@ -1559,7 +1571,7 @@ pub const Checker = struct {
                 if (self.isPoison(p.ty)) continue;
                 if (p.default) |d| try self.checkDefaultValue(d, p.ty, "field", p.name);
                 const shown = try self.tyName(p.ty);
-                if (p.ty == self.t().any_error_id or p.ty == self_ty) {
+                if (p.ty == self.t().any_error_id) {
                     try self.err(p.decl_pos, "a member holding `{s}` contains itself: write `^{s}`", .{ shown, shown });
                 } else if (sema.isErrorSet(self.ctx, p.ty) and sema.setHasFields(self.ctx, p.ty)) {
                     // Every error with fields is held in room for the
@@ -1630,33 +1642,30 @@ pub const Checker = struct {
         self.nominal = try sema.makeNominalContext(self.ctx, sym_id);
         defer self.nominal = prev;
         const fields = self.ctx.symbols.items[sym_id].fields orelse &.{};
-        if (node.isKind(.errors)) try self.checkErrorFields(sym_id, fields);
+        if (node.isKind(.errors)) try self.checkErrorFields(fields);
         if (self.ctx.symbols.items[sym_id].flags.exact) try self.checkExact(node, sym_id);
+        for (fields) |f| if (f.own.params.len > 0) try ExprCheck.checkOwnerBounds(self, sym_id, node, f.decl_pos, f.own.bounds);
         for (ir.rest(node, .members)) |m| {
             const h = m.kind() orelse continue;
             switch (h) {
                 .fun, .sub => {
                     const pos = ir.get(m, .name).src.pos;
-                    var fn_ty = self.t().invalid_id;
-                    var bounds: []const sema.OwnerBound = &.{};
-                    for (fields) |f| {
-                        if (f.is_method and f.decl_pos == pos) {
-                            fn_ty = f.ty;
-                            bounds = f.owner_bounds;
-                        }
-                    }
-                    if (bounds.len == 0) {
-                        try self.checkFunction(m, fn_ty);
+                    const f = for (fields) |f| {
+                        if (f.is_method and f.decl_pos == pos) break f;
+                    } else {
+                        try self.checkFunction(m, self.t().invalid_id);
+                        continue;
+                    };
+                    if (f.own.params.len == 0) {
+                        try self.checkFunction(m, f.ty);
                         continue;
                     }
-                    // A method under bounds: its type's parameters have
-                    // them while its body is checked.
-                    const tparams = self.ctx.symbols.items[sym_id].type_params orelse &.{};
-                    try ExprCheck.checkOwnerBounds(self, sym_id, node, pos, bounds);
-                    const widened = try sema.widenOwnerBounds(self.ctx, tparams, bounds);
-                    defer sema.restoreOwnerBounds(self.ctx, widened);
-                    try self.checkFunction(m, fn_ty);
-                    try sema.recordTypeWitnesses(self.ctx);
+                    // A method under bounds is checked over its own
+                    // parameters, which have them.
+                    const of_type = self.nominal;
+                    defer self.nominal = of_type;
+                    self.nominal = try sema.methodContext(self.ctx, sym_id, pos);
+                    try self.checkFunction(m, f.ty);
                 },
                 .default => for (fields) |f| {
                     if (f.default != null and f.decl_pos == ir.Default.name(m).src.pos) try self.checkDefaultValue(f.default.?, f.ty, "field", self.text(ir.Default.name(m)));
@@ -1683,7 +1692,10 @@ pub const Checker = struct {
         if (not.field.len > 0 and !std.mem.eql(u8, not.owner, name)) return;
         var pos = ir.get(node, .name).src.pos;
         for (self.ctx.symbols.items[sym_id].fields orelse &.{}) |f| {
-            if (!f.is_method and !f.is_variant and std.mem.eql(u8, f.name, not.field)) pos = f.decl_pos;
+            if (f.is_method or f.is_variant or !std.mem.eql(u8, f.name, not.field)) continue;
+            // One of a type not known has its error already.
+            if (sema.containsPoison(self.ctx, f.ty)) return;
+            pos = f.decl_pos;
         }
         const head = "`exact` object `{s}` ";
         switch (not.why) {
@@ -1803,15 +1815,13 @@ pub const Checker = struct {
         var stated: std.AutoHashMapUnmanaged(usize, void) = .empty;
         defer stated.deinit(ctx.allocator);
         var copies = false;
-        inline for (.{ &ctx.stated_errors, &ctx.owner_stated_errors }) |map| {
-            var it = map.valueIterator();
-            while (it.next()) |e| if (e.index >= start) {
-                try stated.put(ctx.allocator, e.index, {});
-                for (e.does) |d| if (std.mem.startsWith(u8, d, "copies a `")) {
-                    copies = true;
-                };
+        var it = ctx.stated_errors.valueIterator();
+        while (it.next()) |e| if (e.index >= start) {
+            try stated.put(ctx.allocator, e.index, {});
+            for (e.does) |d| if (std.mem.startsWith(u8, d, "copies a `")) {
+                copies = true;
             };
-        }
+        };
         if (!copies) return;
         // Each error but a stated one goes, with the notes after it.
         var moved: std.AutoHashMapUnmanaged(usize, usize) = .empty;
@@ -1831,12 +1841,10 @@ pub const Checker = struct {
             w += 1;
         }
         ctx.diagnostics.shrinkRetainingCapacity(w);
-        inline for (.{ &ctx.stated_errors, &ctx.owner_stated_errors }) |map| {
-            var it = map.valueIterator();
-            while (it.next()) |e| if (moved.get(e.index)) |to| {
-                e.index = to;
-            };
-        }
+        it = ctx.stated_errors.valueIterator();
+        while (it.next()) |e| if (moved.get(e.index)) |to| {
+            e.index = to;
+        };
     }
 
     // -------------------------------------------------------------------------
@@ -2041,7 +2049,7 @@ pub const Checker = struct {
             }
             // Every caller gives the fields, so another module's type
             // has none private to it.
-            if (g.module) |m| if (self.ctx.foreign_semas.get(m)) |fc| if (!(fc.is_std and self.ctx.is_std)) for (g.fields) |f| if (!f.is_pub or f.read_only) {
+            if (g.module) |m| if (sema.moduleAt(self.ctx, m)) |fc| if (!(fc.is_std and self.ctx.is_std)) for (g.fields) |f| if (!f.is_pub or f.read_only) {
                 try self.errAt(p, "group `{s}` of `{s}` is a `{s}.{s}`, whose field `{s}` is private to module `{s}`: every caller gives a group's fields", .{ gname, fname, fc.name, g.name, f.name, fc.name });
                 try self.noteGroupField(g, f);
                 ok = false;
@@ -2056,7 +2064,7 @@ pub const Checker = struct {
             // An option's default is filled in by each call, ahead of the
             // arguments after it, so it is never one made as the program
             // runs (`sema.madeDefault`), as a parameter's is not.
-            const home: *const SemContext = if (g.module) |m| self.ctx.foreign_semas.get(m) orelse self.ctx else self.ctx;
+            const home: *const SemContext = if (g.module) |m| sema.moduleAt(self.ctx, m) orelse self.ctx else self.ctx;
             for (g.fields) |f| if (f.default) |d| if (sema.madeDefault(home, d, f.ty)) {
                 try self.errAt(p, "group `{s}` of `{s}` is {s} `{s}`, whose field `{s}` has a default made as the program runs, which an option's default cannot be: an option's default is a literal or a constant, as a parameter's is", .{ gname, fname, CompatCheck.article(g.name), g.name, f.name });
                 try self.noteGroupField(g, f);
@@ -4362,6 +4370,12 @@ pub const Checker = struct {
                 .type, .TypeOf => .type,
                 else => null,
             };
+        }
+
+        /// Whether `b` is answered as the program compiles: what it is
+        /// given, a type or a constant, never runs. A cast's operand does.
+        pub fn compiles(b: Builtin) bool {
+            return b.isSafe() or b.query() != null;
         }
     };
 

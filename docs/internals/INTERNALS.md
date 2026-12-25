@@ -1353,7 +1353,20 @@ later pass reads. It runs these steps in order:
    Q[M: Mk]` holds the one of `Mk` (`assocApiBy`). One that can't be found
    is `StandIn.unresolved`, a type that holds everything: each walk
    answers for it the safe way. It follows an error, or `reportUnresolved`
-   makes it one, in every build.
+   makes it one, in every build. An instance a field holds whose own
+   argument is not known (`One[S.Item]`) is such a part too, for
+   `substituteType` gives `invalid` there, not an instance.
+   A question about a type that finds no answer is never answered "no".
+   Where the careful answer is safe by itself (the type moves, prints
+   nothing, holds a task, its code is live), the caller gives that one,
+   and a self-checking build reports the question (`notEstablished`).
+   Where a later check would pass over what is not known, or no module of
+   the program declares the type (`declaring`), or a module the program
+   uses is not there (`otherModule`), the program is an error in every build
+   (`undecided`). Both keep the first question until the stage
+   that asked it ends (`reportLost`): the module's check, its ownership
+   check and proofs, what the whole program decides, and emit. No program
+   is known to reach either.
 5. **validation** (`checkTypeSizes`, then `resolve.checkDeclarations`):
    every object and enum fits `max_value_bytes`, each sized after the
    types it holds (a generic instance too, by `minBytes`, which sizes
@@ -2047,7 +2060,7 @@ mark, and while one is open every write to a column goes on the trail
 with the value it replaced, the type checker's records of what it
 reported once and does not report again among them (`kept_reported`,
 `closures_reported`, `closures_in_error`, `uncaptured_reported`,
-`branch_views`, `oversized`, `stated_errors`, `owner_stated_errors`): a
+`branch_views`, `oversized`, `stated_errors`): a
 check taken back reports its errors again. The types `argType` finds
 (`Checker.arg_types`) are not on it, since a quiet check keeps them so
 that nested calls are typed once; `checkUnderMark` forgets those of a
@@ -2931,6 +2944,18 @@ reach the marked `inline` calls land in it, and what the rule inlines
 into it; `--facts=frames-all` prints every module's, each after a
 `== NAME` line.
 
+A method declared outside its type's body under bounds of its own
+(`fun Bag[M: Mk].give(?@) -> M.Item`) is checked over parameters of its
+own (`Field.own`), and its signature is written in them. So every
+use of it reads that signature through `sema.methodSubst`, which gives
+the method's parameters, and their associated types, what the use gives
+the type's: `M.Item` left as it stands would look like a type that holds
+no view, and the ownership rules would let go of what it views.
+`instantiateCall` looks over what each call gives, and a parameter of
+the callee's left in it (`strayParam`) is an internal error in every
+build (`sema.reportStrays`), never an accepted program.
+`cli.generic_items` tries every place an item can stand.
+
 Instances come from the program: `instantiation_sites` holds each
 generic type instance and where it is first spelled or inferred, and
 `fn_instances` each generic function instance (`FnInstance`: the
@@ -2969,8 +2994,15 @@ parameters (a generic body using `Opt[T]` or calling `max(x, y)` with
 `x: T`) goes in `generic_uses` or `generic_fn_uses` instead, and
 `expandInstantiations` makes it concrete for each instance of the body
 it is in, at that instance's site, until nothing new appears; an
-instance nesting deeper than 24 levels is reported as ever deeper
-instances. One spelled in a method of a generic type, in its signature
+instance nesting deeper than 24 levels, a function type's among them, is
+reported as ever deeper instances, and no pass looks at that module's
+instances after it. `Pair[T, T]` in the place of `T` is written with
+2^24 types at 24 levels, but interned as 24, so what is asked of every
+type is read from the facts of its parts (`TypeInfo`, `factsFinal`),
+what an associated type stands for is found once (`assoc_found`), a walk
+before the facts are known visits an instance once (`computeReach`,
+`findWriteView`), and an instance's name is written only for a message.
+One spelled in a method of a generic type, in its signature
 or body, records the method (`generic_uses_in`, `generic_fn_uses_in`,
 from `Checker.bodyRef` and `TypeResolver.body`): a type's instance
 makes only the uses outside its methods, and a method's are made where
@@ -3023,7 +3055,7 @@ recorded (`type_plain_bits`, `GenericCall.plain`, `plain_test_bits`):
 (`plainLeafRefs`), never computed from the Zig type. Zig compiles the
 guarded code only where the bit holds, since `x and false`, with
 `false` known when it compiles, is itself known then. `plainLeafRefs`
-only proposes that answer: it puts an `Int` for each parameter the type
+only proposes that answer: it puts plain data for each parameter the type
 reaches, which says nothing of a parameter the type holds in no field
 (`Tag[T]` at an owning `T`), nor of what an `M.Item` is. So `expand` asks at
 every instance whether the bits give what `isPlain` says of the type
@@ -3050,7 +3082,12 @@ may write its bounds in another order, or name one that another builds
 on, takes the same. The APIs a bound *reaches* are what `sameBounds`
 compares, so bounds that are the same give one list. A body asks for the
 witness of exactly the API it calls through, so `Q[M]` in a generic is
-the same Zig type as at its caller.
+the same Zig type as at its caller. A method under bounds of its own takes
+the list of each parameter of its own, less what the list of the type's
+parameter that it stands for (`stands_for`) has: its body has that from the
+type. So what only the method asks, the table of an API that it adds or
+`$plain(M.Item)` of one, is on the method and not on the type, and each call
+gives it after self (`OwnerWitnesses`).
 
 What differs stops the build, on three lines. `unanswered` compares what
 a method asks of `$plain` with what its API's method asks, and a
@@ -4283,9 +4320,17 @@ internal error. A `defer` body
 is re-checked against the state at every exit of its scope, where what
 it reads may not view a var declared after the `defer` (dropped
 before it runs).
-An `errdefer` body is re-checked only at the exits that fail: a `!`,
-and a `return` whose operand is, or may be, an error (an error value
-meets a `T!` nowhere else). Where the path ends at the
+An `errdefer` body is re-checked only at the exits that fail, which
+one question answers for the walk, liveness, and emit
+(`SemContext.exitFails`): a `!` does; `e?`, a jump, and the end of a
+scope do not; and a `return` does where the branch of its operand it
+gives is an error value. The type checker records each such branch
+(`failing_leaves`), by which emit makes the failure: an error value
+meets a `T!` nowhere else, also where the result could hold it,
+`(E?)!`. A `return` that may do either is checked each way from the
+same state, with the `errdefer`s and without, and what holds after is
+what holds on both (`exits.runEachWay`); liveness gives it a path each
+way (`live.Builder.leaveAll`). Where the path ends at the
 exit (a scope's end, a jump, `return`), the bodies run on it and their
 effects stay, so a view one stores is checked where it outlives what
 it views. Where the path goes on (`e!`, `e?`), they run only on the
@@ -4450,7 +4495,8 @@ that keeps an argument's view.
 only an instance can say, and each such question is a `sema.Fact`:
 whether what a type parameter stands for can hold a view (`holds`),
 runs a `drop` body that reads one (`reads`), is a task that can fail
-(`fails`), or is freed when dropped (`frees`); whether one type can own
+(`fails`), is what a call that can fail gives, so that a `Task[T]` can
+fail (`fallible`), or is freed when dropped (`frees`); whether one type can own
 what another views (`owns`); which side of an `if $plain(T)` is compiled
 (`compiled`, `other`); and whether an iterator's item views the iterator
 itself (`itself`).
@@ -4468,9 +4514,19 @@ An instance whose walk finds an error is refused, and the error says
 the line in the body. The instances of types and functions are asked in
 `checkInstance`, an API's defaults and an addition's methods where the
 program reaches them (`checkReaches`). An error a task loses
-(`exits.checkLostTasks`) is lost only where the body runs, so in a
-generic type's own method it is told where a call reaches the method
-(`whereReached`), not at the type's instance. formal/LambdaRig/Generics.lean
+(`exits.checkLostTasks`: some path that reaches the end of its scope
+still holds it, `mayDrop`; `exits.checkLeft`: some path does at a
+`return`, `break`, `continue`, or `e?`; `exits.checkUnbound`: where a
+later part of a binding condition fails; `exits.checkMadeBefore`: a
+later argument leaves; `exits.checkOverwritten`: a new value is written
+over it; `exits.checkUnnamed`: no name holds it, as where a loop, an
+`as`, or a parameter takes it into a `_`, or a `match` that takes its
+subject leaves out its field, `Facts.payload_unnamed`; each asks the
+type first, `sema.mayBeTask`, and a way out only the vars in
+`Checker.task_vars`) is lost only where the body runs, so in a generic
+type's own method it is told where a call reaches the method
+(`whereReached`), not at the type's instance.
+formal/LambdaRig/Generics.lean
 proves the rule for a small language and lists what the compiler must
 meet. Until the older checks of instances go, they stand beside this
 one, and once one has refused, the second walks say nothing more
@@ -4616,15 +4672,18 @@ derives the type from it through one helper, `viewOfAccess`, for every
 kind of binding: a write view of what the binding reaches, a read view
 of it (a write view `!T` read as `?T`, `![]T` as `[]T`), or the value.
 In debug and test builds, `sema.checkBindingAccess` checks after type
-checking that every binding's type is the one its access gives
-(`.write` a write view; `.read` a read view, a slice, a `?String`, or a
-type parameter's value read in place; none a value), reporting an
-internal error where one is not. `sema.checkTypedClean` checks too that
-a module typecheck accepted types no expression `invalid`: a rejection
-reports why, so an `invalid` with no error is a verdict whose diagnostic
-was dropped. `SemContext.bindingAccess` reads the fact, and gives a
-parameter's or local's from its type. Every pass reads it, and none
-decides a binding's mode another way (a unit test checks the sources):
+checking that every binding's type is the one its access gives (`.write`
+a write view; `.read` a read view, a slice, a `?String`, or a type
+parameter's value read in place; none a value), reporting an internal
+error where one is not. In every build, `sema.checkTypedClean` checks
+that a module typecheck accepted types no expression `invalid`: a
+rejection reports why, so an `invalid` with no error is a verdict whose
+diagnostic was dropped. It walks the tree only where an expression that
+was given such a type (`SemContext.typed_poison`) still has one, and a
+self-checking build checks that no other does.
+`SemContext.bindingAccess` reads the fact, and gives a parameter's or
+local's from its type. Every pass reads it, and none decides a binding's
+mode another way (a unit test checks the sources):
 
 - **Ownership** makes views by it (`viewTarget`): a view of a var, or of a
   path in it, puts a loan on the var and carries the loans the var holds

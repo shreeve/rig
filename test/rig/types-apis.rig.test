@@ -891,6 +891,63 @@ fail "apis own self", "`Counter.next` takes `self` as `?@`, but `Source` declare
 
   print(Counter(n: 1).n)
 
+fail "apis own method that does not meet it, and what its associated type is there", "`X.put` takes `self` as `nothing`, but `Mk` declares `put(?@, x: Item)`; a method meets its API with the same self: write `sub put(?@, x: Item)`", "`Y.put` takes 2 parameters, but `Mk` declares `put(?@, x: Item)`; a method meets its API with the same parameters: write `sub put(?@, x: Item)`", errors: 2
+  # Neither `X` nor `Y` gives the API's `Item`, and no other error follows,
+  # also where a type holds it.
+  api Mk
+    type Item
+
+    sub put(?@, x: Item)
+
+  fun f[M: Mk](m: ?M) -> M.Item?
+    _ = m
+    none
+
+  fun all[M: Mk](m: ?M, l: List[M.Item]) -> Int
+    _ = m
+    l.len
+
+  fun cell[M: Mk](m: ?M, c: *Cell[M.Item]) -> Bool
+    _ = m
+    _ = ?c
+    $plain(M.Item)
+
+  fun wait[M: Mk](m: ?M, t: Task[M.Item]) -> Bool
+    _ = m
+    _ = <t
+    true
+
+  fun one() -> Int
+    1
+
+  obj Item
+    k: Int
+
+  obj X: Mk
+    n: Int
+
+    sub put(x: Item)
+      print(x.k)
+
+  obj Y: Mk
+    n: Int
+
+    sub put(?@, x: Item, _: Int)
+      print(x.k)
+
+  obj Z: Mk
+    n: Int
+
+    sub put(?@, x: Item)
+      print(x.k)
+
+  sub main()
+    x = X(n: 1)
+    y = Y(n: 1)
+    z = Z(n: 1)
+    print(f(?x), f(?y), f(?z) == none)
+    print(all(?x, List([1, 2])), cell(?x, *Cell(1)), wait(?x, one()&))
+
 fail "apis own parameters", "`Ruler.mark` takes `at` as `Float`, but `Marker` declares `mark(!@, at: Int)`; a method meets its API with the same parameters: write `sub mark(!@, at: Int)`", "`Pen.mark` takes 2 parameters, but `Marker` declares `mark(!@, at: Int)`; a method meets its API with the same parameters: write `sub mark(!@, at: Int)`", "`Chalk.mark` takes `at` as `?Int`, but `Marker` declares `mark(!@, at: Int)`; a method meets its API with the same parameters: write `sub mark(!@, at: Int)`"
   # Each parameter's type and mode, views included.
 
@@ -3632,9 +3689,9 @@ fail "apis own method bounds repeated", "`Box.a` repeats `T: Shape`, which `obj 
 
   print(1)
 
-fail "apis own method bounds of how a value moves", "`Box.c` bounds `T` by `Copy`, which says how a `T` is copied, kept, or sent, the same in every method: bound the type, `obj Box[T: Copy]`", "`Box.d` bounds `T` by `Job`, which builds on `Sends`, which says how a `T` is copied, kept, or sent, the same in every method: bound the type, `obj Box[T: Job]`"
-  # Copying, keeping, and crossing are facts of the type's values, which
-  # every method shares: a method's bound names none of them.
+test "apis own method bounds of how a value moves", "1.0"
+  # Copying, keeping, and crossing are bounds as any other: `c` asks for
+  # `Copy` where it is called, and `Box[String]` is a type without it.
 
   api Job: Sends
     fun cost(?@) -> Int
@@ -3648,7 +3705,8 @@ fail "apis own method bounds of how a value moves", "`Box.c` bounds `T` by `Copy
   fun Box[T: Job].d(?@) -> Float
     1.0
 
-  print(1)
+  _ = Box(x: String("s"))
+  print(Box(x: 1).c())
 
 fail "apis own method bounds in the body", "7:10: `fun Pair[T: Print].same` compares `T`s with `==`: write `[T: Eq + Print]`"
   # A body under a bound does what its bounds name, as any bounded body.
@@ -6007,6 +6065,118 @@ fail "apis three defaults given apart, turned", errors: 2, "18:1: `Int` provides
   sub main()
     print(1)
 
+test "apis a default beside an addition that writes its own, as named", "1 3 1 3 1 3 4 4"
+  # `Second`'s addition writes `f`, so `First`'s is the one default taken.
+  # Each API runs its own `f`, wherever the additions stand.
+
+  api First
+    fun f(?@) -> Int
+      1
+
+  api Second
+    fun f(?@) -> Int
+      2
+
+  add Int: First
+
+  add Int: Second
+    fun f(?@) -> Int
+      3
+
+  obj V: First + Second
+    s: ?String
+
+    fun f(?@) -> Int
+      @s.len
+
+  fun one[T: First](x: ?T) -> Int
+    x.f()
+
+  fun two[T: Second](x: ?T) -> Int
+    x.f()
+
+  sub main()
+    n = 0
+    a: ?{First} = ?n
+    b: ?{Second} = ?n
+    v = V(s: "abcd")
+    print(First.f(n), Second.f(n), one(n), two(n), a.f(), b.f(), one(v), two(v))
+
+test "apis a default beside an addition that writes its own, turned", "1 3 1 3 1 3 4 4"
+
+  api First
+    fun f(?@) -> Int
+      1
+
+  api Second
+    fun f(?@) -> Int
+      2
+
+  add Int: Second
+    fun f(?@) -> Int
+      3
+
+  add Int: First
+
+  obj V: First + Second
+    s: ?String
+
+    fun f(?@) -> Int
+      @s.len
+
+  fun one[T: First](x: ?T) -> Int
+    x.f()
+
+  fun two[T: Second](x: ?T) -> Int
+    x.f()
+
+  sub main()
+    n = 0
+    a: ?{First} = ?n
+    b: ?{Second} = ?n
+    v = V(s: "abcd")
+    print(First.f(n), Second.f(n), one(n), two(n), a.f(), b.f(), one(v), two(v))
+
+fail "apis a default beside an addition that writes its own, called by neither API, as named", errors: 1, "`n.f()` could call `First.f` or `Second.f`, which both apply to `Int`; name the API: `First.f(n)`"
+
+  api First
+    fun f(?@) -> Int
+      1
+
+  api Second
+    fun f(?@) -> Int
+      2
+
+  add Int: First
+
+  add Int: Second
+    fun f(?@) -> Int
+      3
+
+  sub main()
+    n = 0
+    print(n.f())
+
+fail "apis a default beside an addition that writes its own, called by neither API, turned", errors: 1, "`n.f()` could call `First.f` or `Second.f`, which both apply to `Int`; name the API: `First.f(n)`"
+
+  api First
+    fun f(?@) -> Int
+      1
+
+  api Second
+    fun f(?@) -> Int
+      2
+
+  add Int: Second
+    fun f(?@) -> Int
+      3
+
+  add Int: First
+
+  sub main()
+    n = 0
+    print(n.f())
+
 fail "apis two defaults, the header the other way", errors: 1, "`X` provides `First` and `Second`, which both give `f` a default: declare `f` in `X` to choose"
 
   api First
@@ -7609,6 +7779,79 @@ test "apis object called by the API's name", "4.0 6.0"
 
   sq = Square(side: 1.0)
   print(Shape.area(?sq) * 4.0, show(!sq))
+
+test "apis a closure written in a call by the API's name", "2 3 4 5 6 6"
+  # `Go.go(x, |q| q + 1)` names a function, not a value the call holds
+  # before its arguments: for a type, under a bound, and for an object.
+
+  api Go
+    fun go(?@, f: ?fun(Int) -> Int) -> Int
+
+  obj P: Go
+    n: Int
+
+    fun go(?@, f: ?fun(Int) -> Int) -> Int
+      f(@n)
+
+  obj V: Go
+    s: ?String
+
+    fun go(?@, f: ?fun(Int) -> Int) -> Int
+      f(@s.len)
+
+  fun under[T: Go](x: ?T) -> Int
+    Go.go(x, |q| q + 2)
+
+  x = P(n: 1)
+  o: ?{Go} = ?x
+  v = V(s: "abcd")
+  k = 4
+  print(Go.go(x, |q| q + 1), under(?x), Go.go(o, |q| q + 3), Go.go(?x, |+k, q: Int| q + k), Go.go(v, |q| q + 2), under(?v))
+
+test "apis a closure written in a call by the name of another module's API", "2 3"
+  use lib
+
+  obj P: lib.Go
+    n: Int
+
+    fun go(?@, f: ?fun(Int) -> Int) -> Int
+      f(@n)
+
+  fun under[T: lib.Go](x: ?T) -> Int
+    lib.Go.go(x, |q| q + 2)
+
+  sub main()
+    x = P(n: 1)
+    print(lib.Go.go(x, |q| q + 1), under(?x))
+
+  file "lib.rig"
+    pub api Go
+      fun go(?@, f: ?fun(Int) -> Int) -> Int
+
+test "apis a closure in a call by the API's name keeps the arguments' order", "a 1\nb 2\n112\nb 3\n113"
+  # The arguments run in the order written, the closure among them, and
+  # one that can fail leaves before those after it.
+
+  api Go
+    fun go(?@, a: Int, f: ?fun(Int) -> Int, b: Int) -> Int
+
+  obj P: Go
+    n: Int
+
+    fun go(?@, a: Int, f: ?fun(Int) -> Int, b: Int) -> Int
+      f(a * 10 + b) + @n
+
+  fun said(name: String, n: Int) -> Int
+    print(name, n)
+    n
+
+  fun may(n: Int) -> Int!
+    n
+
+  sub main()!
+    x = P(n: 99)
+    print(Go.go(x, said("a", 1), |q| q + 1, said("b", 2)))
+    print(Go.go(x, may(1)!, |q| q + 1, said("b", 3)))
 
 test "apis object of a read view of plain data, in its block", "8.0 2.0"
   # A read view of plain data may be held as a copy, with no address of

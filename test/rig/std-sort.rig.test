@@ -336,7 +336,9 @@ test "sort of integers in tasks sorts through its yield checks", "true true", se
 test "sort of integers yields to a local task at its checks", "2 1"
   # Local tasks take turns on one thread at their yield checks: the
   # watcher, waiting for the sort to start, runs while it sorts, at the
-  # kernel's checks, and the sorter sees its mark as the sort returns.
+  # kernel's checks, and the sorter sees its mark as the sort returns. A
+  # task yields after 10 ms, in which a release build sorts 200,000
+  # numbers: these take it over 60 ms.
   obj Node
     v: Int
 
@@ -360,7 +362,7 @@ test "sort of integers yields to a local task at its checks", "2 1"
   task.set_worker_count(1)
   r = random.Random.new(5)
   xs: List[Int] = List()
-  for _ in 0..200000
+  for _ in 0..5000000
     !xs.push((!r).int(0, 1000000))
   n = *Node(v: 1)
   c = *Cell(0)

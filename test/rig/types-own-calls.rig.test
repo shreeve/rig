@@ -2765,7 +2765,7 @@ fail "a refused type written only in a call through it: Table, views", errors: 2
     t = Table[Int, 4]()
     print(Table[?String, 4].get(t, 0))
 
-fail "a refused type written only in a call through it: List, inline none", errors: 2, "3:21: a List's inline length is from 1 to 1024; got 0", "3:29: type mismatch: expected `!List[invalid]`, got `!List[Int]`"
+fail "a refused type written only in a call through it: List, inline none", errors: 1, "3:21: a List's inline length is from 1 to 1024; got 0"
   sub main()
     xs = List([1])
     List[Int, inline: 0].push(!xs, 1)

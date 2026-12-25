@@ -160,9 +160,14 @@ pub const Loan = struct {
     /// view sees (Core sentence 7). So it is never reported as leaving
     /// its scope or the function.
     deref: bool = false,
+    /// Held by a task that may still run and writes through it. It stays what
+    /// it is wherever the task goes in the function (`origins.carryAs`), and
+    /// goes no further (`origins.checkRunning`): a caller keeps what a call
+    /// gives as read loans.
+    running: bool = false,
 
     pub fn sameAs(a: Loan, b: Loan) bool {
-        return a.root == b.root and a.path == b.path and a.kind == b.kind and a.ext == b.ext and a.frame == b.frame and a.deref == b.deref;
+        return a.root == b.root and a.path == b.path and a.kind == b.kind and a.ext == b.ext and a.frame == b.frame and a.deref == b.deref and a.running == b.running;
     }
 };
 
@@ -695,6 +700,9 @@ pub const Checker = struct {
     /// For each var, the number of loans on it that flows hold, so the
     /// checks can skip a scan for an unviewed var.
     loan_counts: std.ArrayList(u32) = .empty,
+    /// The vars whose type may be a task or a set of tasks that can fail
+    /// (`sema.mayBeTask`), oldest first, so a way out asks no other.
+    task_vars: std.ArrayList(VarId) = .empty,
     /// Every change to `flows`, so a branch can be undone back to a
     /// `Point` instead of copying the whole state (see `setFlow`).
     trail: std.ArrayList(Change) = .empty,
@@ -735,6 +743,9 @@ pub const Checker = struct {
     /// True while a closure's captures are walked where it is made.
     capturing: bool = false,
     reachable: bool = true,
+    /// Walking what a builtin such as `$size` is given, which never runs
+    /// (`exits.givenTypes`): an `Int?` there gives up no task.
+    unrun: bool = false,
     /// Non-zero while computing a loop fixpoint: diagnostics suppressed.
     quiet: u32 = 0,
     /// The lowered body being walked, whose LIR gives each expression's
@@ -848,6 +859,8 @@ pub const Checker = struct {
     /// A requirement an instance does not meet has been reported: the second
     /// walks, which mostly find the same mistake again, report nothing more.
     instance_said: bool = false,
+    /// The instances of methods `generic.checkReaches` reported a call of.
+    reach_said: std.HashMapUnmanaged(sema.FnInstance, void, sema.FnInstance.Context, 80) = .empty,
 
     // -------------------------------------------------------------------------
     // The checker: its life, and the module it checks
@@ -907,9 +920,11 @@ pub const Checker = struct {
         if (self_check) self.views_walked.deinit(self.gpa);
         self.items_seen.deinit(self.gpa);
         self.kept_views.deinit(self.gpa);
+        self.reach_said.deinit(self.gpa);
         self.once_uses.deinit(self.gpa);
         self.flows.deinit(self.gpa);
         self.loan_counts.deinit(self.gpa);
+        self.task_vars.deinit(self.gpa);
         self.trail.deinit(self.gpa);
         self.scratch.deinit(self.gpa);
         for (self.scopes.items) |*s| s.defers.deinit(self.gpa);
@@ -1075,6 +1090,7 @@ pub const Checker = struct {
         try self.vars.append(self.gpa, v);
         try self.flows.append(self.gpa, flow);
         try self.loan_counts.append(self.gpa, 0);
+        if (v.ty) |t| if (sema.mayBeTask(ctx, t)) try self.task_vars.append(self.gpa, id);
         self.countLoans(flow.loans, true);
         return id;
     }
@@ -1082,6 +1098,10 @@ pub const Checker = struct {
     /// Drop the vars `>= start`, youngest first, so each var they hid
     /// is visible again.
     pub fn truncateVars(self: *Checker, start: u32) void {
+        while (self.task_vars.getLastOrNull()) |id| {
+            if (id < start) break;
+            _ = self.task_vars.pop();
+        }
         var i = self.vars.items.len;
         while (i > start) {
             i -= 1;
@@ -1171,6 +1191,22 @@ pub const Checker = struct {
 
     pub fn flowLive(self: *Checker, id: VarId) bool {
         return self.flows.items[id].status == .live;
+    }
+
+    /// The vars from `start` whose type may be a task that can fail.
+    pub fn taskVarsFrom(self: *const Checker, start: u32) []const VarId {
+        const all = self.task_vars.items;
+        var i = all.len;
+        while (i > 0 and all[i - 1] >= start) i -= 1;
+        if (self_check) {
+            var k = i;
+            for (self.vars.items[@min(start, self.vars.items.len)..], start..) |v, id| if (v.ty) |t| if (sema.mayBeTask(self.sema, t)) {
+                if (k == all.len or all[k] != id) std.debug.panic("internal error: `{s}` may be a task, and `task_vars` leaves it out", .{v.name});
+                k += 1;
+            };
+            if (k != all.len) std.debug.panic("internal error: `task_vars` holds a var that is gone", .{});
+        }
+        return all[i..];
     }
 
     /// Whether leaving var `id`'s scope here may drop its value: some path
