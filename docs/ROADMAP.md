@@ -251,7 +251,7 @@ sub main()
   more instructions than 0.4.0's, or by the owner's word.
 - **The reference checker misses a store through a loop's write view** (found 2026-12-25; 0.7.14's
   notes). After `for q in !l` with `put(!q, ?xs)` in it, it no longer counts `xs` as viewed by `l`, so there the
-  compiler has no second check beside it. Goes to: before 0.9's freeze.
+  compiler has no second check beside it. Goes to: 0.8.0.
 - **The signatures of `Map.add_made` and `HashMap.add_made`** (0.7.10's notes, for
   0.7.11; then for 0.7.12). They do not say that the Map may keep a view that `make`
   gives it. No program shows it: one reaches them only through `ensure_with`, and there the compiler
