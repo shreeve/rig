@@ -11190,7 +11190,7 @@ pub const Emitter = struct {
                 _ = self.takeFailSlot(sexp);
                 try self.w.writeAll(rt(.selectValue) ++ "(");
                 try self.emitTypeTy(self.facts.types.get(self.typeOf(sexp).?).fallible.ok);
-                try self.w.writeAll(", .{ ");
+                try self.w.writeAll(", " ++ rt(.placeOf) ++ "(@src()), .{ ");
                 for (args, 0..) |arm, i| {
                     if (i > 0) try self.w.writeAll(", ");
                     try self.emitExpr(argValue(arm));
@@ -11202,7 +11202,7 @@ pub const Emitter = struct {
             .poll_value => {
                 try self.w.writeAll(rt(.pollValue) ++ "(");
                 try self.emitTypeTy(self.facts.types.get(self.typeOf(sexp).?).optional);
-                try self.w.writeAll(", .{ ");
+                try self.w.writeAll(", " ++ rt(.placeOf) ++ "(@src()), .{ ");
                 for (args, 0..) |arm, i| {
                     if (i > 0) try self.w.writeAll(", ");
                     try self.emitExpr(argValue(arm));
