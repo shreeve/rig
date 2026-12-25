@@ -27,7 +27,7 @@ The summary is in [docs/releases/v0.7.14.md](docs/releases/v0.7.14.md).
 
 ### Breaking
 
-- **What a name views stays viewed up to a line that moves the name to itself.** `t = <t` counted as if `t` first got a new value, so the old `t` was unused before the line, and what it views could be changed, replaced, moved, or dropped there. Now the line is a use of the old `t`, as the SPEC says of every assignment: it evaluates its value first. The error is the usual one, "cannot reassign `s` while a read view of it is still in use". The same holds for `t = (<t)`, for the line with a type written, for the line in every branch of an `if` or every arm of a `match`, and for every name that is a view or holds one. Delete the line; [MIGRATING-0.7](docs/MIGRATING-0.7.md#from-0713-to-0714) has the rewrites.
+- **What a name views stays viewed up to a line that moves the name to itself.** `t = <t` counted as if `t` first got a new value, so the old `t` was unused before the line, and what it views could be changed, replaced, moved, or dropped there. Now the line is a use of the old `t`, as the SPEC says of every assignment: it evaluates its value first. The error is the usual one, "cannot reassign `s` while a read view of it is still in use". The same holds for `t = (<t)`, for the line with a type written, for the line in a branch, an arm of a `match`, or a loop, and for every name that is a view or holds one. Delete the line; [MIGRATING-0.7](docs/MIGRATING-0.7.md#from-0713-to-0714) has the rewrites.
 
 ### Tests
 

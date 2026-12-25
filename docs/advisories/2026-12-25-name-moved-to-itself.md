@@ -51,7 +51,20 @@ move, and `p` reads their old place. In our runs this printed `0 6`.
 
 - `t = <t`, also in brackets, `t = (<t)`, or with its type written, `t: ?String = <t`;
 - the line twice in a row;
-- the line in every branch of an `if`, or in every arm of a `match`; or in one of them, where each other one gives the name another value.
+- the line in a branch of an `if`, in an arm of a `match`, or in a loop, unless a path that goes round it reaches a later use of the old `t`. So it does harm where every branch has the line,
+  where each other branch gives `t` another value, and where `t` is used only inside, after the line:
+
+```
+sub main()
+  xs = List([5, 6])
+  k = xs.len
+  p = ?xs[0..]
+  for i in 0..100000
+    !xs.push(i)
+  if k == 2
+    p = <p
+    print(p[0], p[1])
+```
 
 **The names.** Each of these does harm:
 
@@ -68,7 +81,7 @@ earlier round of a loop.
 The compiler always counted the old value as used in these:
 
 - a line with the move inside a call or a larger value: `t = f(<t)`, `t = <t if c else u`, `t = <t ?? u`, or a `match` that gives the value;
-- the line in a branch, where another path goes round it and `t` is used later: `t = <t if c`, or a loop that may run no round;
+- the line in a branch or a loop, where a path that goes round it reaches a later use of `t`: `t = <t if c`, and then `print(t)`;
 - a move by way of a second name, `u = <t` and `t = <u`;
 - `t = t`, `t = ?t`, `w = !w`;
 - a field or an element: `b.r = <b.r`;
@@ -81,7 +94,7 @@ A value that is no view, and holds none, has nothing to lose: `s = <s` of a `Str
 This finds a name moved to itself, wherever the statement stands on its line:
 
 ```sh
-grep -rnE '(^|[^A-Za-z0-9_.@])([A-Za-z_][A-Za-z0-9_]*)( *:[^=]*)? *= *\(*<\2([ )]|$)' --include='*.rig' .
+grep -rnE '(^|[^A-Za-z0-9_.@])([A-Za-z_][A-Za-z0-9_]*)( *:[^=]*)? *= *[( ]*<\2([ )]|$)' --include='*.rig' .
 ```
 
 It also shows some lines that are not affected, such as `new x = <x`. It doesn't find a statement that is written over two lines.
