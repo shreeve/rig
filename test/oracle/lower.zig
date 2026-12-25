@@ -93,6 +93,10 @@ const Place = struct {
     /// still reads the write view's place, up to that view where `cut`
     /// marks it.
     under_write: bool = false,
+    /// Where the path first passes through a view the root's own storage
+    /// holds (`k.r` of `k.r[0]`): the prefix of the path up to that view,
+    /// which is read out of there to reach the rest.
+    held_at: ?usize = null,
     /// The path passes through a counted handle: what it reaches is the
     /// box's, which a loan on the handle keeps alive (Core s8: handles
     /// only read).
@@ -4324,12 +4328,13 @@ const Lowerer = struct {
             },
             else => {},
         }
+        const held_at = if (base.via == .own and via == .read) base.path.len else base.held_at;
         // A slice of a field declared as a read view, reached through one
         // (`v0.hv[1..]`), views what the field's view views (Core sentence
         // 4): it is a copy of that view too, not a view of the holder.
         const field_of_view = (k == .member and self.ctx.types.get(base.ty) == .read_view) or
             (slice and (base.field_of_view or try copiedThroughView(self, base, obj)) and self.declaresReadView(base.ty));
-        return .{ .root = base.root, .path = path, .ty = try self.typeOf(e), .via = via, .slice = slice, .slice_of = if (slice) base.ty else 0, .carry = carry, .under_write = under_write, .handle = handle, .handle_at = handle_at, .cut = cut, .holder = holder, .holder_ty = holder_ty, .field_of_view = field_of_view };
+        return .{ .root = base.root, .path = path, .ty = try self.typeOf(e), .via = via, .slice = slice, .slice_of = if (slice) base.ty else 0, .carry = carry, .under_write = under_write, .held_at = held_at, .handle = handle, .handle_at = handle_at, .cut = cut, .holder = holder, .holder_ty = holder_ty, .field_of_view = field_of_view };
     }
 
     /// Whether a field moves out of a value of type `ty` alone (Core §5):
@@ -4522,7 +4527,9 @@ const Lowerer = struct {
     /// write view's place, when the path passed through one.
     fn readAccess(p: Place) ?core.Access {
         if (p.under_write) return .{ .root = p.root, .path = if (p.cut) |n| p.path[0..n] else &.{}, .deref = true, .kind = .read };
-        if (p.via == .read) return null;
+        // What a stored view sees is no place of the root, but the view is:
+        // it is read there, whole.
+        if (p.via == .read) return if (p.held_at) |n| .{ .root = p.root, .path = p.path[0..@min(n, p.cut orelse n)], .kind = .read } else null;
         return .{ .root = p.root, .path = p.loanPath(), .deref = p.via == .write, .kind = .read };
     }
 
