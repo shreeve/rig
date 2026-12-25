@@ -2540,17 +2540,9 @@ pub fn walkCall(self: *Checker, call: lowered.Expr) Error!Value {
     const once_mark = self.once_uses.items.len;
     const used = try rules.onceUses(self, node);
     const saved_waits = self.waits;
-    const waits = origins.waitsForTasks(self, node);
-    if (waits) self.waits = node;
-    const temps_start = self.temps.items.len;
+    if (origins.waitsForTasks(self, node)) self.waits = node;
     const v = try walkCallBody(self, call);
     self.waits = saved_waits;
-    // The tasks it was given have ended, however it returns: what the
-    // statement still holds of them is what its value holds, which a
-    // `catch` ends where the wait failed (`endCarried`).
-    if (waits) for (self.temps.items[@min(temps_start, self.temps.items.len)..]) |*l| {
-        l.running = false;
-    };
     self.once_uses.shrinkRetainingCapacity(once_mark);
     // A `once` parameter called, or passed to another, is used up.
     for (used) |u| if (self.flowLive(u.id)) try self.markInvalid(u.id, .moved, u.pos);

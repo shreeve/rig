@@ -280,110 +280,6 @@ test "gives a write view beside a task that panics", seeds: 20, '''
   !xs.push(inside_ran)
   print("caught", xs)
 
-test "gives a write view, its place read where the wait failed", seeds: 20, release: true, '''
-  Bad.no 2
-  13
-  14
-'''
-  # The task has ended with an error, so no view of `a` is left.
-  use std.task
-
-  error Bad
-    no
-
-  obj Acct
-    n: Int
-
-  fun may(a: !Acct, yes: Bool) -> (!Acct)!
-    a.n += 1
-    return Bad.no if not yes
-    !a
-
-  fun num(n: Int) -> Int
-    n
-
-  # A name's task, and one made in the call.
-  sub named(a: !Acct)
-    u = may(!a, false)&
-    v, k = task.all(<u, num(3)&) catch return
-    v.n += k
-
-  sub made(a: !Acct)
-    x, k = task.all(may(!a, false)&, num(3)&) catch return
-    x.n += k
-
-  a = Acct(n: 1)
-  t = may(!a, false)&
-  w = >t catch |e|
-    print(e, a.n)
-    !a
-  w.n += 0
-  a.n += 10
-  named(!a)
-  print(a.n)
-  made(!a)
-  print(a.n)
-
-test "gives a write view, its place written where the wait was canceled", seeds: 40, release: true, '''
-  task.Error.canceled 11
-'''
-  use std.time
-
-  # A rest that a cancel cuts short, and nothing else.
-  sub rest(n: Int)
-    time.sleep(ms: n) catch return
-
-  obj Acct
-    n: Int
-
-  fun slow(a: !Acct) -> (!Acct)!
-    a.n += 1
-    time.sleep(10)!
-    a.n += 100
-    !a
-
-  a = Acct(n: 0)
-  t = slow(!a)&
-  rest(1)
-  w = <t.cancel() catch |e|
-    a.n = 11
-    print(e, a.n)
-    return
-  w.n += 1
-
-test "gives a write view, its place written where the wait ran into a deadline", seeds: 40, release: true, '''
-  task.Error.timeout 8
-  8
-'''
-  # The wait that is cut short cancels the task and waits for its end.
-  use std.time
-
-  # A rest that a cancel cuts short, and nothing else.
-  sub rest(n: Int)
-    time.sleep(ms: n) catch return
-
-  obj Acct
-    n: Int
-
-  fun slow(a: !Acct) -> (!Acct)!
-    for _ in 0..3
-      rest(20)
-      a.n += 1
-    time.sleep(10)!
-    !a
-
-  sub late(a: !Acct)
-    t = slow(!a)&
-    w = >t catch |e|
-      a.n += 5
-      print(e, a.n)
-      return
-    w.n += 100
-
-  a = Acct(n: 0)
-  time.within(ms: 5, |!a| late(!a)) catch |e| print(e)
-  print(a.n)
-
 fail "gives a write view, its place read after the wait while the view lives", "cannot use `a.n` while a write view of `a` is still in use", errors: 1
   # Only where the wait failed is there no view.
   error Bad
@@ -401,28 +297,6 @@ fail "gives a write view, its place read after the wait while the view lives", "
   w = >t catch return
   print(a.n)
   w.n += 1
-
-fail "gives a write view, another task's place read where the wait failed", "cannot use `b.n` while a write view of `b` is still in use", errors: 1
-  # `u` still runs in the handler.
-  error Bad
-    no
-
-  obj Acct
-    n: Int
-
-  fun may(a: !Acct, yes: Bool) -> (!Acct)!
-    return Bad.no if not yes
-    !a
-
-  a = Acct(n: 1)
-  b = Acct(n: 1)
-  u = may(!b, true)&
-  t = may(!a, false)&
-  w = >t catch |_|
-    print(b.n)
-    !a
-  w.n += 1
-  _ = >u catch return
 
 fail "gives a write view, its place read while the view lives", "cannot use `a.n` while a write view of `a` is still in use", errors: 1
   use std.task
