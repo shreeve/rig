@@ -4346,7 +4346,7 @@ statements, after the statement that declares `u` or at the head of the
 block `u` heads, with only its like between. What it names is
 `SemContext.givenUp`, a fact apart from the names of leaves
 (`symbolOf` gives null), since a recorded name is a use, and a use moves
-where a task lives. The ownership checker marks the var (`given_up`), and at
+where a task lives. The ownership checker marks the var (`Var.at_error`), and at
 each exit that surely fails asks no more of it (`exits.checkLeft`). At a
 `!` it asks every task or set some path still holds that is not so marked
 (`exits.checkPassedOn`), once for each var, and says where the line goes

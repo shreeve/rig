@@ -6434,7 +6434,6 @@ test/reject/concurrency/task_fallible_in_a_`defer`.rig thrown_away
 test/reject/concurrency/task_fallible_in_a_`defer`.rig waited_for
 test/reject/concurrency/task_fallible_in_a_`defer`.rig given_away
 test/reject/concurrency/task_fallible_in_a_`defer`.rig in_a_branch
-test/reject/concurrency/task_fallible_in_a_`defer`.rig on_failure
 test/reject/ownership/apis_the_API's_keeps,_said_by_the_caller.rig pass_on
 test/reject/ownership/closure_stores_an_enclosing_view_through_a_local.rig wrapped
 test/reject/ownership/closure_stores_an_enclosing_view_through_a_loop_or_a_List.rig held
@@ -7725,6 +7724,17 @@ test/reject/ownership/an_errdefer_on_the_ways_out_that_do_not_run_it.rig p_resul
 test/reject/ownership/an_errdefer_on_the_ways_out_that_do_not_run_it.rig p_ternary
 test/reject/ownership/an_errdefer_on_the_ways_out_that_do_not_run_it.rig p_ternary_closure
 test/reject/ownership/an_errdefer_on_the_ways_out_that_do_not_run_it.rig p_ternary_generic
+test/reject/ownership/errdefer_drop,_closure_called_again_drop.rig f
+test/reject/ownership/errdefer_drop,_drop_body_block.rig f
+test/reject/ownership/errdefer_drop,_form_block.rig f
+test/reject/ownership/errdefer_drop,_form_block_one.rig f
+test/reject/ownership/errdefer_drop,_form_defer.rig f
+test/reject/ownership/errdefer_drop,_form_discard.rig f
+test/reject/ownership/errdefer_drop,_form_field.rig f
+test/reject/ownership/errdefer_drop,_form_parens.rig f
+test/reject/ownership/errdefer_drop,_form_parens_name.rig f
+test/reject/ownership/errdefer_drop,_form_wait.rig f
+test/reject/ownership/errdefer_drop,_self_name.rig Two.go
 test/reject/concurrency/task_that_writes,_dropped_after_its_wait.rig main
 test/reject/concurrency/task_that_writes,_dropped_in_a_loop_around_it.rig main
 test/reject/concurrency/task_that_writes,_dropped_on_a_branch_that_goes_on.rig main

@@ -229,13 +229,11 @@ pub const Var = struct {
     /// (`sema.dropRunsBody`): dropping it at scope exit may read what it
     /// captured.
     env_drop_reads: bool = false,
-    /// `errdefer <u` stands straight after its declaration: where an error
-    /// leaves the function, what it still holds is given up
-    /// (`exits.checkPassedOn`).
-    given_up: bool = false,
-    /// An error at an `e!` that drops it has been told: one line mends them
-    /// all.
-    told: bool = false,
+    /// What an `e!` asks of it (`exits.checkPassedOn`): `given_up`, nothing,
+    /// since `errdefer <u` stands straight after its declaration and gives up
+    /// what it still holds where an error leaves the function; `told`, nothing
+    /// more, since an error at an earlier `e!` names the line that mends all.
+    at_error: enum(u8) { asked, told, given_up } = .asked,
     /// Element of `for x in ?list` over a resource List: a view of
     /// the slot.
     loop_view: bool = false,

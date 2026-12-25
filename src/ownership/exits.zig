@@ -199,7 +199,7 @@ pub fn walkGivesUp(self: *Checker, node: Sexp) Error!void {
     const pos = ir.GivesUp.name(node).src.pos;
     if (self.sema.symbols.items[sym].kind == .capture and !self.sema.isOnceCapture(sym)) return notes.err(self, pos, "cannot give up captured `{s}`: the closure keeps what it captures for every call", .{v.name});
     if (v.standsInPlace()) return notes.err(self, pos, "cannot give up `{s}`: it is a view of a value that another place owns, and drops", .{v.name});
-    v.given_up = true;
+    v.at_error = .given_up;
 }
 
 /// Walk a `defer` body, which region `r` runs: where it is written
@@ -234,10 +234,10 @@ pub fn checkDeferBody(self: *Checker, body: Sexp, r: ?lir.RegionId, written: ?ri
     if (kind == .@"errdefer" and !m.part and !std.mem.eql(u8, v.name, "@")) {
         try notes.errAt(self, body, "an `errdefer` body cannot {s} `{s}`; of the names outside it, an `errdefer` may only give one up, alone on its line, straight after it is declared: `errdefer <{s}`", .{ what, v.name, v.name });
         // One error: this line was meant to give it up.
-        v.given_up = true;
+        v.at_error = .given_up;
     } else if (kind == .@"defer" and loses and body.isKind(.drop)) {
         try notes.errAt(self, body, "`defer <{s}` would throw the error of `{s}` away on every way out, so a forgotten `>{s}!` would go unseen: write `<{s}`, or wait for it, before each way out, and for an error that leaves the function `errdefer <{s}`, straight after `{s}` is declared", .{ v.name, v.name, v.name, v.name, v.name, v.name });
-        v.given_up = true;
+        v.at_error = .given_up;
     } else try notes.errAt(self, body, "{s} body cannot {s} `{s}`; it runs when the scope exits", .{ if (kind == .@"errdefer") "an `errdefer`" else "a `defer`", what, v.name });
     if (moved != null) try self.rewind(snap);
     return m.id;
@@ -447,7 +447,7 @@ fn bodyScope(self: *const Checker) usize {
 /// The error `node`, an `e!`, passes on leaves the function or closure, and
 /// drops each task or set of tasks that can fail and some path there still
 /// holds, whose own error would be lost: `errdefer <u`, straight after `u` is
-/// declared, says that it may (`Var.given_up`). One line mends every `!`, so
+/// declared, says that it may (`Var.at_error`). One line mends every `!`, so
 /// each var is told once, and all that one `!` drops in one error.
 pub fn checkPassedOn(self: *Checker, node: Sexp) Error!void {
     if (!self.reachable) return;
@@ -461,13 +461,13 @@ pub fn checkPassedOn(self: *Checker, node: Sexp) Error!void {
     const at: diag.Span = if (sp.end > sp.start) .{ .start = sp.end - 1, .end = sp.end } else sp;
     for (self.taskVarsFrom(scope.start)) |id| {
         const v = self.vars.items[id];
-        if (v.given_up or v.told or !self.mayDrop(id) or v.temp_value or v.standsInPlace() or std.mem.eql(u8, v.name, "_")) continue;
+        if (v.at_error != .asked or !self.mayDrop(id) or v.temp_value or v.standsInPlace() or std.mem.eql(u8, v.name, "_")) continue;
         if (try again.mayFail(self, v.ty.?)) {
             const place = try linePlace(self, v, body, node);
             const some = if (self.flowLive(id)) "" else ", which some path there still holds,";
             try notes.errSpan(self, at, "an error passed on by this `!` drops `{s}`{s} without waiting for it, so its own error would be lost: {s}, or " ++ lost_call, .{ v.name, some, place });
             if (self.quiet == 0) {
-                self.vars.items[id].told = true;
+                self.vars.items[id].at_error = .told;
                 if (self.asks) |a| {
                     const gop = try a.lost.getOrPut(self.gpa, at.start);
                     if (!gop.found_existing) gop.value_ptr.* = .{ .name = v.name, .where = .passed_on, .discard = true };
@@ -497,7 +497,7 @@ pub fn checkPassedOn(self: *Checker, node: Sexp) Error!void {
         }
     }
     if (self.quiet == 0) for (held.items) |id| {
-        self.vars.items[id].told = true;
+        self.vars.items[id].at_error = .told;
     };
 }
 
@@ -550,7 +550,7 @@ fn checkLeft(self: *Checker, start: u32, node: Sexp, way: []const u8) Error!void
         const ty = v.ty.?;
         if (!self.mayDrop(id) or v.temp_value or v.standsInPlace() or std.mem.eql(u8, v.name, "_")) continue;
         // An error that leaves the function gives it up.
-        if (v.given_up and self.sema.exitFails(node) == .yes) continue;
+        if (v.at_error == .given_up and self.sema.exitFails(node) == .yes) continue;
         const may_fail = try again.mayFail(self, ty);
         if (!may_fail and !sema.losesError(ctx, ty)) continue;
         const partly = !self.flowLive(id);
@@ -573,7 +573,7 @@ fn checkLeft(self: *Checker, start: u32, node: Sexp, way: []const u8) Error!void
             } else try notes.errSpan(self, at, "the task `{s}` can fail, and this `{s}` drops it without waiting for it, so its error would be lost: before the `{s}`, wait for it, `>{s}!`, or throw it away, `<{s}`", .{ v.name, way, way, v.name, v.name });
         }
         if (partly) try notes.notePartly(self, id);
-        if (v.given_up) try notes.note(self, v.decl, "`errdefer <{s}` gives `{s}` up only where an error surely leaves the function, not at this `{s}`", .{ v.name, v.name, way });
+        if (v.at_error == .given_up) try notes.note(self, v.decl, "`errdefer <{s}` gives `{s}` up only where an error surely leaves the function, not at this `{s}`", .{ v.name, v.name, way });
     }
 }
 

@@ -211,11 +211,14 @@ const SymbolResolver = struct {
     /// the field's name where it is bound by name (`:file`, `file: f`),
     /// and "" where by position (`.not_found(f)`).
     field_binding: ?[]const u8 = null,
-    /// The first scope of what heads the block about to be walked (a
-    /// function's or a closure's parameters, the names of an `if`, a loop,
-    /// an arm, or a `catch`), whose names the block's first lines may give
-    /// up (`placeGivesUp`). The walk of the block takes it.
-    heads: ?ScopeId = null,
+    /// The block whose statements are being walked, for `errdefer <u`
+    /// (`placeGivesUp`).
+    block: Sexp = .nil,
+    /// The body last headed by names (a function's or a closure's
+    /// parameters, the names of an `if`, a loop, an arm, or a `catch`),
+    /// and the first of their scopes: its first lines may give them up.
+    headed: Sexp = .nil,
+    heads: ScopeId = 0,
 
     const PendingShadow = struct { name_node: Sexp, what: []const u8, at: usize };
 
@@ -325,19 +328,14 @@ const SymbolResolver = struct {
                     for (ir.Block.stmts(sexp)) |c| try self.walk(c);
                     return;
                 }
-                const heads = self.heads;
-                self.heads = null;
                 const prev = try self.enter(sexp, .block);
                 defer self.scope = prev;
-                const stmts = ir.Block.stmts(sexp);
-                // One a chain held was placed by the module's walk.
-                for (stmts, 0..) |c, i| if (c.isKind(.gives_up) and c.list.id >= self.fresh) try self.placeGivesUp(stmts, i, heads) else try self.walk(c);
+                const within = self.block;
+                defer self.block = within;
+                self.block = sexp;
+                for (ir.Block.stmts(sexp)) |c| try self.walk(c);
             },
-            // Alone where a block could stand: nothing declares a name before it.
-            .gives_up => {
-                const name = identAt(self.ctx.source, ir.GivesUp.name(sexp)) orelse return;
-                try self.ctx.errAt(sexp, "`errdefer <{s}` stands on a line of its own, straight after `{s}` is declared: there is no room for it here, so write what this is part of as a block", .{ name, name });
-            },
+            .gives_up => try self.placeGivesUp(sexp),
             .@"for" => try self.walkFor(sexp),
             .@"if" => try self.walkConditional(ir.If.cond(sexp), &.{ir.If.then(sexp)}, ir.If.@"else"(sexp)),
             .write => {
@@ -360,21 +358,26 @@ const SymbolResolver = struct {
 
     /// Walk `body`, whose names from scope `heads` on head it.
     fn walkHeaded(self: *SymbolResolver, body: Sexp, heads: ScopeId) Error!void {
-        const saved = self.heads;
-        defer self.heads = saved;
-        self.heads = if (body.isKind(.block)) heads else null;
+        self.headed = body;
+        self.heads = heads;
         try self.walk(body);
     }
 
-    /// `errdefer <u`, statement `i` of a block, names `u`: it stands straight
-    /// after the statement that declares `u`, or, where `u` heads the block
-    /// (`heads`), first in it. Only others of its form stand between. It is a
-    /// rule of the text alone (CORE, "Defer").
-    fn placeGivesUp(self: *SymbolResolver, stmts: []const Sexp, i: usize, heads: ?ScopeId) Error!void {
+    /// `errdefer <u` (`node`), a statement of a block, names `u`: it stands
+    /// straight after the statement that declares `u`, or, where `u` heads the
+    /// block, first in it. Only others of its form stand between. It is a rule
+    /// of the text alone (CORE, "Defer").
+    fn placeGivesUp(self: *SymbolResolver, node: Sexp) Error!void {
         const ctx = self.ctx;
-        const node = stmts[i];
         const leaf = ir.GivesUp.name(node);
         const name = identAt(ctx.source, leaf) orelse return;
+        const stmts: []const Sexp = if (self.block == .nil) &.{} else ir.Block.stmts(self.block);
+        const i = for (stmts, 0..) |s, i| {
+            if (s == .list and s.list.id == node.list.id) break i;
+        } else {
+            // Alone where a block could stand: nothing declares a name before it.
+            return ctx.errAt(node, "`errdefer <{s}` stands on a line of its own, straight after `{s}` is declared: there is no room for it here, so write what this is part of as a block", .{ name, name });
+        };
         var first = i;
         while (first > 0 and stmts[first - 1].isKind(.gives_up)) first -= 1;
         for (stmts[first..i]) |e| if (std.mem.eql(u8, identAt(ctx.source, ir.GivesUp.name(e)) orelse "", name)) {
@@ -394,7 +397,7 @@ const SymbolResolver = struct {
         }
         try ctx.record(.given_up, node, id);
         const placed = if (first == 0 or (first == 1 and stmts[0].isKind(.rarely)))
-            heads != null and sym.scope >= heads.? and sym.scope != self.scope
+            self.headed == .list and self.headed.list.id == self.block.list.id and sym.scope >= self.heads and sym.scope != self.scope
         else if (declaredIn(ctx, stmts[first - 1], name)) |at|
             at == sym.decl_pos
         else
