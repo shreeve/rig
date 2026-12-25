@@ -61,8 +61,8 @@ The gates, and what makes each one GREEN, are `tools/release/gates`; its
 three checks are the exit status, the gate's own green line, and a floor
 under how much it ran. The release has passed only when the verdict is
 `RELEASE GATES PASS` (exit 0): exactly one GREEN row for every gate of the
-list, from its own host. Only the owner can accept another verdict, in their own
-words, and one case is foreseen: [Other Zig](#other-zig). The line before
+list, from its own host. One red row can be accepted, by the owner alone and in
+their own words: `proj`, for named programs ([Other Zig](#other-zig)). The line before
 the verdict names the inputs: the branch, the base, the pin PR and its head, and Trig's commit. The line after it
 says what a person still does before the tag: Trig's sign-off, and reading
 the judge diffs and the wrong programs newly accepted or refused. A gate that did not run, or died with its host, keeps
@@ -160,7 +160,7 @@ host.
 A release may write other Zig than the last one for a program of
 `examples/` or `bench/`, and rightly so. Then `tools/release/proj/emitted`
 names the program, with the reason and the exact lines that differ
-(approved by the owner, 2026-12-24). Five things keep that from hiding a fault:
+(approved by the owner, 2026-12-24). Six things keep that from hiding a fault:
 
 - **Exact differences.** The last release's Zig with the lines applied must
   be this release's Zig, byte for byte. A program that is not named, one more changed
@@ -172,15 +172,19 @@ names the program, with the reason and the exact lines that differ
   prints it, and approves it in chat, in words that name the programs:
 
   ```sh
-  tools/release/proj/emitted.py show tools/release/proj/emitted
+  tools/release/proj/emitted.py show tools/release/proj/emitted   # its last two lines, on signing, are out of use
   ```
 
   Only the owner's own words count: no session relays them, and a yes to the
   release as a whole does not cover it. They hold for those programs and that
   very list, whose SHA-256 is noted with them; a list changed afterwards needs
   new words. The gate can't know them. There each named program counts as a
-  difference, the gate says `NOT APPROVED`, and the row stays red. The owner's
-  words accept that one row, as they did for 0.7.11, and nothing else in it.
+  difference, the gate says `NOT APPROVED`, and the row stays red.
+- **The red row hides nothing else.** The owner's words accept it only where the named
+  programs are all that is red in it: its last line is `proj full RED: examples`; the
+  line of the examples says `check verdict changes 0`, and as many `emit diffs
+  base/head` as `named`; and the corpus has its floor of 100,000 rows. On the release
+  commit the list's SHA-256 is compared once more with the one noted.
 - **It expires by itself.** The list names the commit of the release it was
   written against. Held against any other, it is red.
 - **It is told.** The gate prints each named program with its whole
@@ -190,7 +194,9 @@ names the program, with the reason and the exact lines that differ
 **No key.** `emitted.py` can also check a signature of the owner's, against a key in
 `tools/release/owner.signers`. The owner decided against a key, with no end set
 (2026-12-24): there is no such file, no list is signed, and nobody makes or asks for a key.
-Where the tools still speak of a signature, that part is out of use.
+Where the tools still speak of a signature, that part is out of use. But the gate takes a
+first key with a note alone, and it would count from the next release on. So where a commit
+brings that file, or the row has a note `the owner's key`, there is no tag.
 
 What the gate can't see is a change of the gate itself: whoever reviews a release reads
 the diff of `tools/release/` since the last one.
