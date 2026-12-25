@@ -39,6 +39,9 @@ obj Keep[M: Mk]
   fun through(x: M.Item) -> M.Item from x
     <x
 
+fun pick[T, U](x: !T, s: ?U) -> ?U from x, s
+  s
+
 fun nx() -> X
   X(s: String("text, long enough for the heap"), n: 1)
 
@@ -662,6 +665,34 @@ fun param_loan_within_out(p: !X) -> Task[Int]! from p
   t = wr(<p)&
   time.within(5, |<t| <t)!
 
+# A task beside them changes nothing for a write view whose place could
+# hold nothing that the result views (Core §7).
+# oracle: beside_task accept
+sub beside_task()
+  n = 1
+  b = String("some text")
+  t = one()&
+  s = pick(!n, ?b)
+  n = 2
+  print(s, >t)
+
+# oracle: beside_none accept
+sub beside_none()
+  n = 1
+  b = String("some text")
+  s = pick(!n, ?b)
+  n = 2
+  print(s)
+
+# oracle: beside_task_text reject C4
+sub beside_task_text()
+  n = String("other text")
+  b = String("some text")
+  t = one()&
+  s = pick(!n, ?b)
+  n = String("a new text")
+  print(s, >t)
+
 sub main()
   print(1)
 RIG
@@ -669,5 +700,5 @@ out=$("$ORACLE" writes.rig 2>&1)
 wrong=$(grep '^FAIL' <<<"$out")
 [[ -z $wrong ]] || fail "verdicts that differ: $wrong"
 expect_has "$out" "not judged: 0 functions of modules with type errors" "writes.rig"
-expect_eq "$(grep -c '^# oracle: .* accept$' writes.rig) $(grep -c '^# oracle: .* incomplete$' writes.rig) $(grep -c '^# oracle: .* reject ' writes.rig)" "27 6 29" "accepted, accepted but for an instance, and refused"
+expect_eq "$(grep -c '^# oracle: .* accept$' writes.rig) $(grep -c '^# oracle: .* incomplete$' writes.rig) $(grep -c '^# oracle: .* reject ' writes.rig)" "29 6 30" "accepted, accepted but for an instance, and refused"
 exit 0
