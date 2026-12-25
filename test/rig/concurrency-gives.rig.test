@@ -460,6 +460,90 @@ fail "gives a write view, another task's place written while the view lives", "c
   b.n = 3
   w.n += k
 
+# What a wait gives is a view its statement still uses, as one a call
+# gives is: a later part of the statement may not use its place.
+
+fail "gives a write view, its place changed by a later argument", "cannot change `xs` while a write view of it is still in use", errors: 1
+  # `print` reads the elements after `more` has moved them.
+  fun rest(xs: !List[Int]) -> ![]Int
+    !xs[0..]
+
+  fun more(xs: !List[Int]) -> Int
+    for i in 0..200
+      !xs.push(i)
+    0
+
+  xs = List([1, 2])
+  t = rest(!xs)&
+  print(>t, more(!xs))
+
+fail "gives a write view, its place changed by an argument of its method", "cannot change `xs` while a write view of it is still in use", errors: 1
+  # `fill` writes the elements after `more` has moved them.
+  fun rest(xs: !List[Int]) -> ![]Int
+    !xs[0..]
+
+  fun more(xs: !List[Int]) -> Int
+    for i in 0..200
+      !xs.push(i)
+    0
+
+  xs = List([1, 2])
+  t = rest(!xs)&
+  !(>t).fill(more(!xs))
+  print(xs)
+
+fail "gives a write view, its place read by an argument of its method", "cannot use `xs` while a write view of it is still in use", errors: 1
+  fun same(xs: !List[Int]) -> !List[Int]
+    !xs
+
+  xs = List([1, 2])
+  t = same(!xs)&
+  !(>t).push(xs.len)
+  print(xs)
+
+test "gives a write view, its place used once the statement is over", seeds: 20, '''
+  [1, 2] 0
+  [1, 2, 2]
+'''
+  fun rest(xs: !List[Int]) -> ![]Int
+    !xs[0..]
+
+  fun same(xs: !List[Int]) -> !List[Int]
+    !xs
+
+  xs = List([1, 2])
+  t = rest(!xs)&
+  print(>t, 0)
+  n = xs.len
+  u = same(!xs)&
+  !(>u).push(n)
+  print(xs)
+
+fail "gives a value that holds a read view, beside a place its task wrote", "cannot use `ys` while a write view of it is still in use", errors: 1
+  # Where a wait fails, the views its value held have ended, and only
+  # those (CORE §4): `Kept` holds a view of `xs`, and none of `ys`.
+  error Bad
+    no
+
+  obj Kept
+    xs: ?List[Int]
+
+    drop(!@)
+      print("drop", @xs.len)
+
+  fun pass_on(k: Kept, ys: !List[Int]) -> Kept! from k
+    return Bad.no if ys.len < 2
+    !ys.push(k.xs.len)
+    <k
+
+  xs = List([1, 2])
+  ys = List([3])
+  t = pass_on(Kept(xs: ?xs), !ys)&
+  k = >t catch |_|
+    !ys.push(4)
+    return
+  print(k.xs.len)
+
 fail "gives two write views to task.all", "`task.all` gives one write view at most, and `pick(!a)&` and `pick(!b)&` each give one: wait for one of them on its own, `t = f(!x)&`, then `w = >t`", errors: 1
   use std.task
 

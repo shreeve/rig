@@ -7920,10 +7920,14 @@ test/reject/ownership/errdefer_drop,_such_a_type_and_a_real_`!`.rig held
 test/reject/ownership/names_h98_b_loop2.rig main
 test/reject/ownership/names_h98_b_loop3.rig main
 doc/SPEC/ce8f2dbde543 main
+test/reject/concurrency/gives_a_value_that_holds_a_read_view,_beside_a_place_its_task_wrote.rig main
 test/reject/concurrency/gives_a_write_view,_another_task's_place_read_where_the_wait_failed.rig main
 test/reject/concurrency/gives_a_write_view,_another_task's_place_written_while_the_view_lives.rig main
 test/reject/concurrency/gives_a_write_view,_held_by_a_closure_not_called_once.rig main
+test/reject/concurrency/gives_a_write_view,_its_place_changed_by_a_later_argument.rig main
+test/reject/concurrency/gives_a_write_view,_its_place_changed_by_an_argument_of_its_method.rig main
 test/reject/concurrency/gives_a_write_view,_its_place_read_after_the_wait_while_the_view_lives.rig main
+test/reject/concurrency/gives_a_write_view,_its_place_read_by_an_argument_of_its_method.rig main
 test/reject/concurrency/gives_a_write_view,_its_place_read_while_the_view_lives.rig main
 test/reject/concurrency/gives_a_write_view,_moved_in_a_branch_in_a_closure_called_once.rig main
 test/reject/concurrency/gives_a_write_view,_moved_in_a_closure_called_once.rig main
