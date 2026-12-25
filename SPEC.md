@@ -17707,6 +17707,13 @@ view, at each instance of a generic body that makes one too.
 Where several tasks receive from one channel, which of them gets a value
 is not said: it may be any of them.
 
+Values come out in the order they were sent: a value whose send has
+returned comes out before one whose send begins after that, whichever
+tasks send them. How the values of tasks that send at the same time mix
+is not said, nor, where several tasks receive, which of them acts on its
+value first. No task is promised a fair share of a channel, to send or to
+receive; only a select is fair, among its own arms (below).
+
 Sending and receiving change the channel, so each is marked with `!`
 through a handle the task holds, never a read view. The mark leaves
 the handle's place read-only, as a Cell's does, so

@@ -40,6 +40,7 @@ Nothing changes in what a program does; the SPEC says now what it left out.
 - **What a deferred body may take with `<`:** `defer <u.a` and `defer <l[0]` take an optional out of a field or an element, which leaves `none`; out of a parameter or a captured name that the body owns they take nothing.
 - **A List or an array that is dropped drops its elements last first,** and so does `!l.clear()`.
 - **Which of several waiting tasks gets a channel's next value is not said:** it may be any of them.
+- **The order of a channel's values:** they come out in the order they were sent, also where different tasks send them one after the other. No task is promised a fair share of a channel.
 
 ## v0.7.12 (2026-12-25)
 
