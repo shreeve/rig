@@ -426,4 +426,51 @@ wrong=$(grep '^FAIL' <<<"$out")
 expect_has "$out" "not judged: 0 functions of modules with type errors" "loops.rig"
 expect_has "$out" "; 0 differences" "loops.rig"
 expect_eq "$(grep -c '^# oracle: .* accept$' loops.rig) $(grep -c '^# oracle: .* reject ' loops.rig)" "9 24" "accepted and refused"
+
+# A name of the round itself (`for t in !v`) is another place in each round, so
+# a view of it does not stand in the way of the next one's. The compiler is
+# stricter: there the view stays held to `t` (test/oracle/differences). Made of
+# one name in every round, it is the same place.
+cat >rounds.rig <<'RIG'
+enum Way
+  one(n: Int)
+  empty
+
+# oracle: name_of_round accept
+sub name_of_round()
+  y = 0
+  w = !y
+  v: List[Way] = List()
+  !v.push(Way.one(n: 1))
+  !v.push(Way.one(n: 2))
+  for t in !v
+    match !t
+      .one(s) => w = <s
+      .empty => pass
+  w = w + 1
+  print(y, v.len)
+
+# oracle: name_before reject C4
+sub name_before()
+  y = 0
+  w = !y
+  v: List[Way] = List()
+  !v.push(Way.one(n: 1))
+  t = !v[0]
+  for _ in 0..2
+    match !t
+      .one(s) => w = <s
+      .empty => pass
+  w = w + 1
+  print(y, v.len)
+
+sub main()
+  print(1)
+RIG
+out=$("$ORACLE" rounds.rig 2>&1)
+wrong=$(grep '^FAIL' <<<"$out")
+[[ -z $wrong ]] || fail "verdicts that differ: $wrong"
+expect_has "$out" "not judged: 0 functions of modules with type errors" "rounds.rig"
+expect_has "$out" "STRICTER rounds.rig name_of_round prod=reject ref=accept" "rounds.rig"
+expect_has "$out" "; 1 differences" "rounds.rig"
 exit 0
