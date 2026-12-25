@@ -119,7 +119,7 @@ previous agents' private notes: what was decided is in this repository.
   #1578).
 - **Trig** moves onto the release commit by its pin PR
   ([release.md](docs/internals/process/release.md) section 5); before
-  it, Trig was pinned to [[OPEN: v0.7.12's 63fc75695, once its own pin PR is merged, else v0.7.11's 22e9f9de5]]. Its one g25 body
+  it, Trig was pinned to v0.7.12's 63fc75695. Its one g25 body
   (`breadth_first_search_parallel_ex`) already names `neighbors` in its
   `keeps`.
 - **A second AI reviewer, OpenCode,** reads the owner's checkout and
