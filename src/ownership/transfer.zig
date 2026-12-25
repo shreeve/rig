@@ -3811,12 +3811,12 @@ pub fn walkPropagate(self: *Checker, ex: lowered.Expr) Error!Value {
     // value owns or holds a write view (`checkNoImplicitCopy`).
     const copies = node.isKind(.propagate_none) and types.owningKind(self, ty) == null and !types.carriesWriteView(self, ty);
     const v = try walkTailPartE(self, lowered.operand(self, ex, 0), if (copies) null else passedOn(t, .propagated));
-    if (self.reachable) {
+    if (self.reachable and !self.unrun) {
         const at = self.point;
         defer self.point = at;
         live.atFailure(self, ex);
         // What `e?` passes on is no error, so one it drops is lost unseen.
-        if (self.unrun) {} else if (node.isKind(.propagate_none)) try exits.checkGivenUp(self, node, "?") else try exits.checkPassedOn(self, node);
+        if (node.isKind(.propagate_none)) try exits.checkGivenUp(self, node, "?") else try exits.checkPassedOn(self, node);
         _ = try exits.exitTo(self, .{ .exit = .{ .propagate = self.sema.exitFails(node) } });
     }
     return v;
