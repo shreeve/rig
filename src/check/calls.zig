@@ -2256,7 +2256,12 @@ pub fn taskOf(self: *Checker, node: Sexp, ty: TypeId) Error!TypeId {
             const to = self.ctx.symbols.items[id];
             break :blk to.kind != .capture and !sema.isViewType(self.ctx, to.ty);
         } else true;
-        if (!bound) {
+        // One that gives a write view may go straight to `task.all`, which
+        // waits for it (Core §5).
+        const joined = sema.holdsWriteView(self.ctx, ty) and for (self.expect.joined) |a| {
+            if (CompatCheck.sameNode(a, node)) break true;
+        } else false;
+        if (!bound and !joined) {
             // A method's self given a write view shows its `!`, which
             // the call's own text, from its self on, leaves out.
             const shown = sourceText(self, node);
@@ -2264,7 +2269,7 @@ pub fn taskOf(self: *Checker, node: Sexp, ty: TypeId) Error!TypeId {
             try self.errAt(callee, "this task holds a write view while it runs, so it stays where it is bound: `t = {s}{s}`, then `>t`", .{ if (bang) "!" else "", shown });
             return self.t().invalid_id;
         }
-        if (self.ctx.symbolOf(self.expect.local_target)) |id| try self.write_tasks.put(self.ctx.arena.allocator(), id, {});
+        if (bound) if (self.ctx.symbolOf(self.expect.local_target)) |id| try self.write_tasks.put(self.ctx.arena.allocator(), id, {});
     }
     var gone: std.ArrayList(Checker.Gone) = .empty;
     for (parts.items, 0..) |part, i| {

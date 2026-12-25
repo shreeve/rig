@@ -5015,8 +5015,13 @@ pub fn taskJoin(self: *Checker, pos: u32, args: []const Sexp) Error!TypeId {
     const name = "all";
     if (args.len < 2) return try CallCheck.badCall(self, args, pos, "`task.all` waits for two tasks or more, `task.all(f(x)&, g(y)&, h(z)&)`; for one, `>t`", .{});
     const a = self.ctx.arena.allocator();
+    const saved_joined = self.expect.joined;
+    defer self.expect.joined = saved_joined;
+    self.expect.joined = args;
     const params = try a.alloc(TypeId, args.len);
     const parts = try a.alloc(TypeId, args.len);
+    // The first task that gives a write view.
+    var writer: ?Sexp = null;
     var sets: std.ArrayList(TypeId) = .empty;
     var fails = false;
     // The first task that gives a value, and the first that gives none.
@@ -5034,6 +5039,11 @@ pub fn taskJoin(self: *Checker, pos: u32, args: []const Sexp) Error!TypeId {
             if (valueless == null) valueless = arg;
         } else if (valued == null) valued = arg;
         if (valued != null and valueless != null) return try CallCheck.badCall(self, args, arg, "`task.{s}` gives each task's value, or nothing when none gives one, and `{s}` gives none while `{s}` gives one: wait for the tasks that give none in a `task.{s}` of their own, or each on its own, `>t`", .{ name, CallCheck.sourceText(self, valueless.?), CallCheck.sourceText(self, valued.?), name });
+        // A call gives one write view at most (`resolveResults`).
+        if (sema.holdsWriteView(self.ctx, value)) {
+            if (writer) |w| return try CallCheck.badCall(self, args, arg, "`task.{s}` gives one write view at most, and `{s}` and `{s}` each give one: wait for one of them on its own, `t = f(!x)&`, then `w = >t`", .{ name, CallCheck.sourceText(self, w), CallCheck.sourceText(self, arg) });
+            writer = arg;
+        }
         fails = fails or can_fail;
         if (can_fail) try sets.append(a, self.ctx.types.get(gives).fallible.set);
         p.* = ty;
