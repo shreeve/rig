@@ -18,7 +18,7 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
-## v0.7.12 (unreleased)
+## v0.7.12 (2026-12-25)
 
 The summary is in [docs/releases/v0.7.12.md](docs/releases/v0.7.12.md). [docs/MIGRATING-0.7.md](docs/MIGRATING-0.7.md#from-0711-to-0712) has a
 program and the rewrite for each thing under "Breaking".
