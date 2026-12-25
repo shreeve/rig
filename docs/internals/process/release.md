@@ -64,7 +64,7 @@ under how much it ran. The release has passed only when the verdict is
 list, from its own host. One red row can be accepted, by the owner alone and in
 their own words: `proj`, for named programs ([Other Zig](#other-zig)). The line before
 the verdict names the inputs: the branch, the base, the pin PR and its head, and Trig's commit. The line after it
-says what a person still does before the tag: Trig's sign-off, and reading
+says what no gate does and is still to do before the tag: Trig's sign-off, and reading
 the judge diffs and the wrong programs newly accepted or refused. A gate that did not run, or died with its host, keeps
 the verdict at `NOT A RELEASE PASS`, with its name. The logs are in `~/gate-logs/release/SHA10/` on each
 host.
@@ -118,7 +118,8 @@ host.
   `~/cpuq/worktrees/rg-ruleoff-SHA10/wrong`. A wrong program that the last
   release refused and this one accepts is never red, nor one that it
   accepted and this one refuses. The log lists both, by the error, with
-  one whole program for each and every id, and a person reads them: a hole
+  one whole program for each and every id, and a reviewer who did not write the
+  change reads them line by line: a hole
   in a rule shows there first, and so does a right program refused.
 - **`rule-off`** (`tools/release/proj/ruleoff.sh`) holds the last
   release's rig against this one, both self-check builds
