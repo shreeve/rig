@@ -109,10 +109,12 @@ sub main()!
     !b.t.push(i)
     !keep.push(<b)
   ts = Tasks[Int!]()
+  errdefer <ts
   for _ in 0..task.worker_count() + 1
     !ts.add(busy(?keep)&)
   ch = *Chan[Int](1)
   p = ping(?keep, +ch)&
+  errdefer <p
   _ = !ch.recv()!
   print("exiting", keep.len)
   os.exit(5)

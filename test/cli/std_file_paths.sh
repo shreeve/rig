@@ -54,7 +54,9 @@ fun count(path: String) -> Int!
 sub main()!
   a = size(String("d/a.txt"))&
   b = count(String("d"))&
+  errdefer <b
   c = size(String("d/missing"))&
+  errdefer <c
   print(>a!, >b!, >c!)
 EOF2
 

@@ -77,6 +77,7 @@ leaves() {
 sub f()!
   ch = *Chan[Int](4)
   p = produce(+ch, 1000)&
+  errdefer <p
   some(+ch, 3)!
   $1"
 }
@@ -86,7 +87,9 @@ mixed() {
 sub f()!
   ch = *Chan[Int](2)
   p = produce(+ch, $1)&
+  errdefer <p
   c = consume(+ch)&
+  errdefer <c
   time.sleep(ms: 1)!
   now()!
   $2
@@ -129,6 +132,7 @@ sub f()!
   ch = *Chan[Int](4)
   a = *Actor(Pump(n: 1))
   p = ask(+a, +ch)&
+  errdefer <p
   some(+ch, 3)!
   print(>p!)
 EOF
@@ -149,6 +153,7 @@ sub again()
 sub f()!
   ch = *Chan[Int](1)
   p = stubborn(+ch)&
+  errdefer <p
   some(+ch, 3)!
   >p!
 EOF

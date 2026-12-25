@@ -90,6 +90,7 @@ sub main()!
   l = net.listen("127.0.0.1:0")!
   port = l.port()
   e = echo(<l)&
+  errdefer <e
   c = net.connect(String("127.0.0.1:", port))!
   d = driver(<c)&
   s = time.Stopwatch.start()

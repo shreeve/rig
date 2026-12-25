@@ -316,6 +316,50 @@ drops it: at its end, when it is cleared, or when something else is written in t
 An error can stand in another place than before: what a method
 asks by a bound of its own is told where the method is called, no more where its type is made.
 
+## From 0.7.12 to 0.7.13
+
+Run `rig check`: every form in the table is an error there, and the error names the line to write and where. Each fix is by hand.
+The new line runs nothing and changes no order, so a program does what it did.
+
+An error passed on with `!` leaves the function, and drops each task that is still held there. Where that task can fail, its own
+error is lost, and up to 0.7.12 there was no message. Now the program says so: `errdefer <y`, alone on its line, straight after
+`y` is declared, gives `y` up where an error leaves the function. One line covers every `!` after it.
+
+| 0.7.12 | 0.7.13 | The error says |
+|---|---|---|
+| `t = f(1)&` and `u = f(2)&`, then `x = >t!` with `u` still held | `errdefer <u` on the line after `u = f(2)&`. `t` needs none: `>t!` waits for it | ``the task `u` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write `errdefer <u` on the line after `u` is declared, line 9`` |
+| several tasks held at one `!` | a line for each, straight after it is declared | `` `a` and `b` can fail, and an error passed on by this `!` drops them, so their own errors would be lost: write an `errdefer` for each, straight after it is declared`` |
+| `ts = Tasks[Int!]()`, filled, then a `!` | `errdefer <ts` on the line after `ts` is declared | ``the tasks of `ts` can fail, and an error passed on by this `!` drops them, so their own errors would be lost: ...`` |
+| a parameter `t: Task[Int!]`, or a name that a `for`, an `as`, or a match arm binds, then a `!` | the line first in the body or the block | the same, with ``as the first line of the function`` or ``of the block`` |
+| `pair(f(1)&, g()!)`, `pair(<t, g()!)` | `k = g()!`, then `pair(f(1)&, k)`: such a task has no name to give up | ``the task `f(1)&` can fail, and it is made before `g()!` leaves, which drops it without waiting for it, so its error would be lost: bind `g()!` to a name first`` |
+| `keep(f(1)&)`, where `fun keep[T](x: T) -> Int!` has a `!` while it holds `x` | `errdefer <x` first in `keep`'s body; or wait before the call, and pass what it gives | `` `keep[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: an error passed on by this `!` drops `x` without waiting for it, ...`` |
+
+```rig
+error E
+  bad
+
+fun f(n: Int) -> Int!
+  return E.bad if n > 1
+  n
+
+fun both() -> Int!
+  t = f(0)&
+  u = f(1)&
+  errdefer <u
+  x = >t!
+  x + >u!
+
+sub main()
+  print(both() catch -1)
+```
+
+```output
+1
+```
+
+A task held inside another value (a List, a Map, an array, an optional, a field, or an enum's payload) drops with that value, unasked,
+as before.
+
 ## `x =! e` is `x = e`
 
 0.6's fixed binding is gone; a binding has one spelling, `x = e`, and a
@@ -1228,7 +1272,7 @@ A task that can fail holds an error until someone waits for it. So where a name 
 the program says what becomes of it on every path that ends the scope, leaves it by `return`, `break`, `continue`, or `x?`,
 or writes over it. Two things still drop such a task with no message, and its error is lost:
 
-- an error passed on with `!`: `x = other(a)!` while `y` is held. 0.7.13 will ask there too;
+- an error passed on with `!`: `x = other(a)!` while `y` is held. [0.7.13](#from-0712-to-0713) asks there too;
 - a value that holds the task (a List, a Map, an array, an optional, a field, or an enum's payload), whenever that value drops it: at its end, when it is cleared, or when something else is written in the task's place. So `!l.clear()`, `l[0] = f(2)&`, `h.t = f(2)&`, `o = none`, and `_ = !l.pop()` lose the error too. Once it is taken out as a task by itself, by a name, a call, a loop, an `as`, a `match`, or `??`, it is asked about. Empty a List first: `for t in <l`, with `>t!` or `<t` in the body.
 
 There are four ways to say it:
@@ -1318,6 +1362,7 @@ fun f(n: Int) -> Int!
 
 sub main()!
   y = f(1)&
+  errdefer <y
   match task.select(done: ?y.on_end(), late: time.after(10))!
     .done => print(>y catch -1)
     .late => print("late")
@@ -1327,7 +1372,7 @@ sub main()!
 the task `y` can fail, and some path drops it where its scope ends without waiting for it
 ```
 
-Make the arm a block, with `<y` and then `print("late")`.
+Make the arm a block, with `<y` and then `print("late")`. The line `errdefer <y` is 0.7.13's, for the `!`; leave it out in 0.7.12.
 
 **A new task over an old one.**
 
@@ -1557,7 +1602,7 @@ sub main()
 `eat[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped on some paths where its scope ends without being waited for
 ```
 
-An error passed on, `other(a)!`, still drops a task that is held there, as in every release before. 0.7.13 will ask for it too.
+An error passed on, `other(a)!`, still drops a task that is held there, as in every release before. [0.7.13](#from-0712-to-0713) asks for it too.
 
 ## A task that writes stays where it is bound (0.7.12)
 

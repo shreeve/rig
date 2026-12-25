@@ -38,8 +38,10 @@ sub main()!
   made = *Cell(0)
   a = *Actor.supervised(*|+made| Slow(n: 100 * (!made).add(1)), restarts: 1, per: 0.01)
   t = holder(+a)&
+  errdefer <t
   time.sleep(ms: 5)!
   u = behind(+a)&
+  errdefer <u
   n = task.isolate(|+a| a.boom(9)) catch -1
   print(n, >t!, >u!)
   time.sleep(ms: 20)!

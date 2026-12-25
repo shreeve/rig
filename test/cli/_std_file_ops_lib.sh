@@ -136,6 +136,7 @@ sub main()!
   t0 = time.Stopwatch.start()
   print(slow_within() catch |e| -3)
   r = slow()&
+  errdefer <r
   time.sleep(ms: 50)!
   print(<r.cancel() catch |e| -4)
   print(t0.elapsed() < time.duration(30))
@@ -245,6 +246,7 @@ fun ends(k: Int, rounds: Int) -> Int!
   n = 0
   for i in 0..rounds
     t = leave(k, i)&
+    errdefer <t
     n += 1 if (file.read(`e/f{k}`)! ?? String("none")).len == 0
     >t!
   n

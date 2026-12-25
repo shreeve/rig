@@ -31,6 +31,7 @@ fun echo(c: net.Stream) -> Int!
 # Take `conns` connections, each echoed by a task of its own.
 fun serve(l: net.Listener, conns: Int) -> Int!
   ts = Tasks[Int!]()
+  errdefer <ts
   for 0..conns
     !ts.add(echo(l.accept()!)&)
   xs = >ts!
@@ -62,6 +63,7 @@ called sub pingpong()!
   l = net.listen("127.0.0.1:0")!
   port = Int(l.port())
   s = serve(<l, 1)&
+  errdefer <s
   t = time.Stopwatch.start()
   back = client(port, ?msg, PING)!
   ns = t.elapsed().ns()
@@ -73,6 +75,7 @@ called sub echoes()!
   l = net.listen("127.0.0.1:0")!
   port = Int(l.port())
   s = serve(<l, ECHO_CONNS)&
+  errdefer <s
   t = time.Stopwatch.start()
   cs = Tasks[Int!]()
   for 0..ECHO_CONNS
@@ -89,6 +92,7 @@ called sub connects()!
   l = net.listen("127.0.0.1:0")!
   port = Int(l.port())
   s = serve(<l, CONNECTS)&
+  errdefer <s
   t = time.Stopwatch.start()
   back = 0
   for 0..CONNECTS
