@@ -399,7 +399,7 @@ pub const lost_call = "wait for it before the call, and pass what it gives";
 /// its scope ends, would be dropped there without being waited for, and its
 /// error lost (docs/design/concurrency.md, "Tasks"). So too at a `return`, a
 /// `break`, a `continue`, or an `e?` that gives `none` (`checkLeft`). Where an
-/// error passes on (`e!`) the drop is what cancels it, and is not reported.
+/// error passes on (`e!`) the drop is what cancels it: `checkPassedOn`.
 pub fn checkLostTasks(self: *Checker, start: u32) Error!void {
     const ctx = self.sema;
     for (self.taskVarsFrom(start)) |id| {
