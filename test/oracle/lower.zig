@@ -595,8 +595,9 @@ fn bodyFinding(a: std.mem.Allocator, c: Callee, strict: bool) Error!ItemCheck {
 
 /// Whether generic body `c` stores a value of one of `writes`, associated
 /// types that are write views at an instance (Core §5, "Write views are
-/// not stored": a `List[M.Item]`). `unknown` when the body abstains, or
-/// passes its parameters to other generic bodies.
+/// not stored": a `List[M.Item]`), or gives a task that gives one away
+/// inside a closure (T2). `unknown` when the body abstains, or passes its
+/// parameters to other generic bodies.
 fn writeFinding(a: std.mem.Allocator, c: Callee, writes: []const kinds.Held.Var) Error!ItemCheck {
     const saved_reason = abstain_reason;
     defer abstain_reason = saved_reason;
@@ -615,7 +616,9 @@ fn writeFinding(a: std.mem.Allocator, c: Callee, writes: []const kinds.Held.Var)
         error.Abstain => return .unknown,
         else => |x| return x,
     };
-    if (l.f.early) |f| if (f.rule == .W1) return .{ .found = f };
+    // `writes` is asked about by these two rules alone. Another's finding
+    // is the body's at every instance, which its own check reports.
+    if (l.f.early) |f| if (f.rule == .W1 or f.rule == .T2) return .{ .found = f };
     return if (l.t_calls.items.len > 0 or l.f.unsure != null) .unknown else .clean;
 }
 
@@ -4628,6 +4631,7 @@ const Lowerer = struct {
         // A closure made where `$plain` narrowed runs only there.
         try inner.kinds.narrowed.appendSlice(self.a, self.kinds.narrowed.items);
         inner.module = self.module;
+        inner.write_items = self.write_items;
         inner.runClosure(e) catch |err| switch (err) {
             error.Found => {},
             else => |x| return x,
@@ -6891,7 +6895,7 @@ const Lowerer = struct {
         const c = self.calleeDecl(e) orelse return self.deferAbstain("a generic instance whose associated type is a write view");
         switch (try writeFinding(self.a, c, writes.items)) {
             .clean, .pending => {},
-            .found => |x| return self.found(.W1, self.posOf(e), "at this instance, whose associated type is a write view, the body breaks a rule ({s})", .{x.reason}),
+            .found => |x| return self.found(x.rule, self.posOf(e), "at this instance, whose associated type is a write view, the body breaks a rule ({s})", .{x.reason}),
             .unknown => try self.deferAbstain("a generic instance whose associated type is a write view"),
         }
     }

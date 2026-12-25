@@ -92,6 +92,9 @@ fun goT(f: once ?fun() -> Task[Int]) -> Task[Int] from f
 fun goL(f: once ?fun() -> List[Task[Int]]) -> List[Task[Int]] from f
   f()
 
+fun many(f: ?fun() -> Int) -> Int
+  f() + 1
+
 fun pass3(x: !X, l: ?List[Int]) -> !X from x
   !x.s.append(l.len)
   <x
@@ -540,6 +543,54 @@ sub int_item_ok()
   y = y + 1
   print(b.n)
 
+# oracle: gen_in_list reject W1
+fun gen_in_list_in[M: Mk + Sends, M.Item: Sends](m: !M) -> Int
+  t = !m.make()&
+  go(|<t|
+    l = [<t]
+    l.len
+  )
+
+sub gen_in_list()
+  a = nx()
+  print(gen_in_list_in[X](!a))
+
+# oracle: gen_moved reject T2
+fun gen_moved_in[M: Mk + Sends, M.Item: Sends](m: !M) -> Int
+  t = !m.make()&
+  go(|<t|
+    u = <t
+    <u
+    1
+  )
+
+sub gen_moved()
+  a = nx()
+  print(gen_moved_in[X](!a))
+
+# oracle: gen_waited accept
+fun gen_waited_in[M: Mk + Sends, M.Item: Sends](m: !M) -> Int
+  t = !m.make()&
+  go(|<t|
+    _ = >t
+    1
+  )
+
+sub gen_waited()
+  a = nx()
+  print(gen_waited_in[X](!a))
+
+# oracle: gen_many reject T2
+fun gen_many_in[M: Mk + Sends, M.Item: Sends](m: !M) -> Int
+  t = !m.make()&
+  many(|<t|
+    1
+  )
+
+sub gen_many()
+  a = nx()
+  print(gen_many_in[X](!a))
+
 # The body of another module's `time.within` is not written out here, so what these
 # calls do in it is left undecided. What the closure lets out is not.
 
@@ -618,5 +669,5 @@ out=$("$ORACLE" writes.rig 2>&1)
 wrong=$(grep '^FAIL' <<<"$out")
 [[ -z $wrong ]] || fail "verdicts that differ: $wrong"
 expect_has "$out" "not judged: 0 functions of modules with type errors" "writes.rig"
-expect_eq "$(grep -c '^# oracle: .* accept$' writes.rig) $(grep -c '^# oracle: .* incomplete$' writes.rig) $(grep -c '^# oracle: .* reject ' writes.rig)" "26 6 26" "accepted, accepted but for an instance, and refused"
+expect_eq "$(grep -c '^# oracle: .* accept$' writes.rig) $(grep -c '^# oracle: .* incomplete$' writes.rig) $(grep -c '^# oracle: .* reject ' writes.rig)" "27 6 29" "accepted, accepted but for an instance, and refused"
 exit 0
