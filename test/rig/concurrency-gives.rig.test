@@ -492,6 +492,45 @@ fail "gives a write view beside a read view", "`see(?b)&` gives a view, `?Acct`,
   w, r = task.all(pick(!a)&, see(?b)&)
   w.n += r.n
 
+test "gives a write view beside a view that can see nothing it writes", seeds: 20, release: true, "[1, 2] hi"
+  # A `?String` views no List of Ints (CORE §7, "Several results").
+  use std.task
+
+  obj Box
+    s: String
+
+  fun fill(xs: !List[Int]) -> !List[Int]
+    !xs.push(1)
+    !xs
+
+  fun text(b: ?Box) -> ?String
+    ?b.s
+
+  xs = List[Int]()
+  b = Box(s: String("hi"))
+  w, t = task.all(fill(!xs)&, text(?b)&)
+  !w.push(t.len)
+  print(xs, b.s)
+
+fail "gives a write view beside a view that could see what it writes", "`text(?b)&` gives a view, `?String`, beside the write view `fill(!xs)&` gives, and what `task.all` gives keeps every view its tasks were given, so both would view `xs`: wait for `text(?b)&` on its own, `>t`", errors: 1
+  use std.task
+
+  obj Box
+    s: String
+
+  fun fill(xs: !List[String]) -> !List[String]
+    !xs.push(String("a"))
+    !xs
+
+  fun text(b: ?Box) -> ?String
+    ?b.s
+
+  xs = List[String]()
+  b = Box(s: String("hi"))
+  w, t = task.all(fill(!xs)&, text(?b)&)
+  !w.push(String(t))
+  print(xs, b.s)
+
 fail "gives a write view, the same place given twice", "cannot use `a` while a write view of it is still in use", errors: 1
   use std.task
 
