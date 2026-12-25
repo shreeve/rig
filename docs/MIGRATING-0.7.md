@@ -323,7 +323,7 @@ Run `rig check`: every form in the table is an error there, and the error names 
 The new line runs nothing and changes no order, so a program with it does what it did. Two rewrites
 in the table have no such line: they bind a call to a name first, `k = g()!`, so that call runs earlier. The [SPEC](../SPEC.md#defer-and-errdefer) says where the line may stand.
 
-How many programs need it: none of the 372 files of Trig that 0.7.12 accepts, three lines in loco, and 145 of our 154,171 older test programs. A program with the line
+How many programs need it: none of the 372 files of Trig that 0.7.12 accepts, three lines in loco, and 145 of the 89,531 older test programs of ours that 0.7.12 accepts. A program with the line
 needs 0.7.13: 0.7.12 refuses it.
 
 An error passed on with `!` leaves the function, and drops each task that is still held there. Where that task can fail, its own
@@ -368,7 +368,7 @@ A task held inside another value (a List, a Map, an array, an optional, a field,
 as before.
 
 **A task that gives a write view** has a rule of its own now, in the [SPEC](../SPEC.md#tasks-that-give-a-write-view): it is waited for or dropped where it is bound, and inside a closure
-that takes it, there. Only our own test programs moved such a task on: [[OPEN: counts on the combined head: Trig, loco, older programs]].
+that takes it, there. No file of Trig or loco needs a change for it, and 6 of the 89,531 older test programs of ours that 0.7.12 accepts do. All six give such a task to a closure that is not known to be called once.
 
 | 0.7.12 | 0.7.13 | The error says |
 |---|---|---|
