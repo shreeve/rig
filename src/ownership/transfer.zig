@@ -505,6 +505,7 @@ pub fn walkList(self: *Checker, ex: lowered.Expr, kind: Tag) Error!Value {
         .@"continue" => try exits.walkJump(self, ex, .cont),
         .panic => try walkPanic(self, ex),
         .@"defer", .@"errdefer" => try exits.walkDefer(self, ex),
+        .gives_up => try exits.walkGivesUp(self, sexp),
         else => return switch (kind) {
             .block => walkBlock(self, ex),
             .move => blk: {
@@ -3807,7 +3808,7 @@ pub fn walkPropagate(self: *Checker, ex: lowered.Expr) Error!Value {
         defer self.point = at;
         live.atFailure(self, ex);
         // What `e?` passes on is no error, so one it drops is lost unseen.
-        if (node.isKind(.propagate_none)) try exits.checkGivenUp(self, node, "?");
+        if (node.isKind(.propagate_none)) try exits.checkGivenUp(self, node, "?") else try exits.checkPassedOn(self, node);
         _ = try exits.exitTo(self, .{ .exit = .{ .propagate = self.sema.exitFails(node) } });
     }
     return v;

@@ -300,7 +300,7 @@ pub fn declClass(tag: Tag) DeclClass {
         .api, .api_add => .api,
         .set, .default, .valued, .none_value => .value,
         .use, .type, .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .error_join, .api_type, .variant, .@":" => .bodiless,
-        .lambda, .@"inline", .called, .rarely, .labeled, .bound, .assoc_bound, .once, .group_param, .field_of, .drop, .destructure, .result_part, .item_type, .item_value, .results, .pass, .@"if", .as, .as_results, .as_pattern, .matches, .as_match, .@"while", .@"for", .loop, .match, .arm, .alt_pattern, .paren_alts, .range_pattern, .set_pattern, .variant_pattern, .some_pattern, .none_pattern, .value_pattern, .slice_pattern, .rest_pattern, .enum_lit, .symbol, .@"return", .@"break", .@"continue", .panic, .template, .show, .spec, .@"defer", .@"errdefer", .raw_block, .propagate, .propagate_none, .@"catch", .block, .captures, .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write, .call, .dot_type, .builtin, .member, .paren, .wait, .index, .inst, .ct_call, .array, .array_fill, .tuple, .kwarg, .spread, .@"+", .@"-", .@"*", .@"/", .@"%", .@"+%", .@"-%", .@"*%", .@"+|", .@"-|", .@"==", .@"!=", .@"<", .@">", .@"<=", .@">=", .@"&", .@"|", .@"^", .@"<<", .@"<<%", .@">>", .@"??", .@"and", .@"or", .@"..", .neg, .not, .move, .read, .write, .clone, .share, .weak, .box, .optional, .read_view, .write_view, .shared, .boxed, .slice, .error_union, .generic_inst, .array_type, .fun_type, .results_type, .api_object, .outside, .unique, .exact, .open, .fixed, .shadow, .@"+=", .@"-=", .@"*=", .@"/=", .@"%=", .@"+%=", .@"-%=", .@"*%=", .@"+|=", .@"-|=", .@"&=", .@"|=", .@"^=", .@"<<=", .@"<<%=", .@">>=", .iter, .inclusive, .task, .fails => .none,
+        .lambda, .@"inline", .called, .rarely, .labeled, .bound, .assoc_bound, .once, .group_param, .field_of, .drop, .destructure, .result_part, .item_type, .item_value, .results, .pass, .gives_up, .@"if", .as, .as_results, .as_pattern, .matches, .as_match, .@"while", .@"for", .loop, .match, .arm, .alt_pattern, .paren_alts, .range_pattern, .set_pattern, .variant_pattern, .some_pattern, .none_pattern, .value_pattern, .slice_pattern, .rest_pattern, .enum_lit, .symbol, .@"return", .@"break", .@"continue", .panic, .template, .show, .spec, .@"defer", .@"errdefer", .raw_block, .propagate, .propagate_none, .@"catch", .block, .captures, .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write, .call, .dot_type, .builtin, .member, .paren, .wait, .index, .inst, .ct_call, .array, .array_fill, .tuple, .kwarg, .spread, .@"+", .@"-", .@"*", .@"/", .@"%", .@"+%", .@"-%", .@"*%", .@"+|", .@"-|", .@"==", .@"!=", .@"<", .@">", .@"<=", .@">=", .@"&", .@"|", .@"^", .@"<<", .@"<<%", .@">>", .@"??", .@"and", .@"or", .@"..", .neg, .not, .move, .read, .write, .clone, .share, .weak, .box, .optional, .read_view, .write_view, .shared, .boxed, .slice, .error_union, .generic_inst, .array_type, .fun_type, .results_type, .api_object, .outside, .unique, .exact, .open, .fixed, .shadow, .@"+=", .@"-=", .@"*=", .@"/=", .@"%=", .@"+%=", .@"-%=", .@"*%=", .@"+|=", .@"-|=", .@"&=", .@"|=", .@"^=", .@"<<=", .@"<<%=", .@">>=", .iter, .inclusive, .task, .fails => .none,
     };
 }
 
@@ -330,7 +330,7 @@ pub fn stmtClass(tag: Tag) StmtClass {
         .block, .@"if", .@"while", .@"for", .match, .labeled, .@"defer", .@"errdefer" => .structured,
         .raw_block => .raw,
         // Assignments, drops, `pass`, the exits and jumps, and expressions.
-        .set, .destructure, .tuple, .drop, .pass, .rarely, .@"return", .@"break", .@"continue", .panic, .propagate, .propagate_none, .@"catch", .call, .builtin, .member, .index, .inst, .ct_call, .array, .array_fill, .lambda, .@"+", .@"-", .@"*", .@"/", .@"%", .@"+%", .@"-%", .@"*%", .@"+|", .@"-|", .@"==", .@"!=", .@"<", .@">", .@"<=", .@">=", .@"&", .@"|", .@"^", .@"<<", .@"<<%", .@">>", .@"??", .@"and", .@"or", .@"..", .neg, .not, .move, .read, .write, .clone, .share, .weak, .box, .template => .unit,
+        .set, .destructure, .tuple, .drop, .gives_up, .pass, .rarely, .@"return", .@"break", .@"continue", .panic, .propagate, .propagate_none, .@"catch", .call, .builtin, .member, .index, .inst, .ct_call, .array, .array_fill, .lambda, .@"+", .@"-", .@"*", .@"/", .@"%", .@"+%", .@"-%", .@"*%", .@"+|", .@"-|", .@"==", .@"!=", .@"<", .@">", .@"<=", .@">=", .@"&", .@"|", .@"^", .@"<<", .@"<<%", .@">>", .@"??", .@"and", .@"or", .@"..", .neg, .not, .move, .read, .write, .clone, .share, .weak, .box, .template => .unit,
         .module, .use, .fun, .sub, .@"struct", .@"enum", .errors, .error_join, .generic_struct, .generic_enum, .api, .api_type, .api_add, .type, .@"test", .@"pub", .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .drop_decl, .@"inline", .called, .@":", .bound, .assoc_bound, .default, .group_param, .field_of, .valued, .none_value, .variant, .as, .as_results, .as_pattern, .as_match, .matches, .item_type, .item_value, .results, .result_part, .results_type, .arm, .alt_pattern, .paren_alts, .range_pattern, .set_pattern, .variant_pattern, .some_pattern, .none_pattern, .value_pattern, .slice_pattern, .rest_pattern, .enum_lit, .symbol, .captures, .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write, .kwarg, .spread, .optional, .error_union, .read_view, .write_view, .shared, .boxed, .slice, .generic_inst, .array_type, .fun_type, .api_object, .fails, .unique, .exact, .open, .fixed, .task, .shadow, .@"+=", .@"-=", .@"*=", .@"/=", .@"%=", .@"+%=", .@"-%=", .@"*%=", .@"+|=", .@"-|=", .@"&=", .@"|=", .@"^=", .@"<<=", .@"<<%=", .@">>=", .iter, .inclusive, .show, .spec, .dot_type => .none,
         // `>t`, rewritten to a call; `f: once T`, rewritten to a
         // parameter; and `(e)`, whose `paren` is dropped; `loop`,
@@ -5488,7 +5488,19 @@ pub const Parser = struct {
                 try self.valueTail(&walked[ir.slot(.lambda, .body)]);
             },
             .block => for (walked[1..]) |*stmt| try self.dropStatement(stmt),
-            .@"defer", .@"errdefer" => try self.dropStatement(&walked[ir.slot(.@"defer", .body)]),
+            .@"errdefer" => {
+                const body = walked[ir.slot(.@"errdefer", .body)];
+                // `errdefer <u` moves nothing: it names the drop that comes.
+                // It is written so and in no other way, `(<u)` among them.
+                if (body.isKind(.move)) {
+                    const name = ir.Move.operand(body);
+                    const bare = name == .src and std.mem.endsWith(u8, std.mem.trimEnd(u8, self.base.source[0 .. name.src.pos -| 1], " "), "errdefer");
+                    if (bare and isBindingName(self.base.source, name) and !std.mem.eql(u8, leafText(self.base.source, name.src), "@"))
+                        return self.base.newNode(.gives_up, &.{name}, self.span(out));
+                }
+                try self.dropStatement(&walked[ir.slot(.@"errdefer", .body)]);
+            },
+            .@"defer" => try self.dropStatement(&walked[ir.slot(.@"defer", .body)]),
             .labeled => try self.dropStatement(&walked[ir.slot(.labeled, .stmt)]),
             .@"??" => return self.nearestFallback(try self.rightNested(out)),
             .destructure => try self.destructureTargets(walked),

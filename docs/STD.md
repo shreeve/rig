@@ -1346,6 +1346,7 @@ fun count() -> Int!
 
 sub main()!
   t = count()&
+  errdefer <t
   time.sleep(ms: 1)!
   n = <t.cancel() catch |e|
     print(e)
@@ -1767,6 +1768,7 @@ sub main()!
   l = net.listen("127.0.0.1:0")!
   port = l.port()
   t = echo(<l)&
+  errdefer <t
   c = net.connect(String("127.0.0.1:", port))!
   !c.write("hello")!
   got = String()
@@ -1807,9 +1809,11 @@ sub main()!
   l = net.listen("127.0.0.1:0")!
   port = l.port()
   t = answer(<l)&
+  errdefer <t
   c = net.connect(String("127.0.0.1:", port))!
   r, w = <c.split()
   s = send(<w)&
+  errdefer <s
   back = String()
   loop
     if !r.read(!back, 64)! == 0
@@ -1864,6 +1868,7 @@ sub main()!
   l = net.listen("127.0.0.1:0")!
   port = l.port()
   t = serve(<l)&
+  errdefer <t
   c = net.connect(String("127.0.0.1:", port))!
   !c.write("GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")!
   got = String()

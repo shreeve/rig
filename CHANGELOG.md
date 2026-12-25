@@ -18,6 +18,20 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## v0.7.13 (unreleased)
+
+### Breaking
+
+- **An error passed on with `!` does not drop a task that can fail unasked.** Where a `!` left the function, each task still held was canceled and dropped, and its own error with it, with no message. Now the `!` is an error: "the task `u` can fail, and an error passed on by this `!` drops it, so its own error would be lost". Write `errdefer <u` on the line after `u` is declared; the message names the line. A set, `Tasks[T!]`, is held to the same, and so is a `T` of a generic body. A task made or moved before a `!` of the same statement, `pair(<t, g()!)`, has no such line: bind `g()!` first. A task held in a List, an optional, a field, or an enum's payload drops with its holder, unasked, as before.
+
+### Added
+
+- **`errdefer <u` gives `u` up where an error leaves the function.** Alone on its line, straight after `u` is declared, it names the drop that comes there anyway. It runs nothing, adds nothing to the program, and changes no order. It answers for a `!`, and for a `return` whose value is surely an error; a `return` that may succeed asks for `<u` or `>u!` as before. It covers the parameters of a function too, as its first lines, and the names a loop, an `as`, or a match arm binds, as the first line of their block. An `errdefer` with any other body that moves or drops a name of the function is refused as before, and the message offers this line.
+
+### Fixed
+
+- A `defer` or `errdefer` refused for moving a name is one error. Where the name was moved by the end of the scope too, a second one said that it "was moved" there.
+
 ## v0.7.12 (unreleased)
 
 ### Breaking

@@ -2702,7 +2702,7 @@ pub const Checker = struct {
                 .drop => "drop",
                 .pass => "`pass`",
                 .rarely => "`rarely`",
-                .@"defer", .@"errdefer" => "deferred statement",
+                .@"defer", .@"errdefer", .gives_up => "deferred statement",
                 else => "jump",
             };
             // A local named like the word alone on the last line reads as it.

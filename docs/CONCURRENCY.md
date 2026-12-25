@@ -77,6 +77,7 @@ sub main()!
   l = net.listen("127.0.0.1:0")!
   port = l.port()
   t = echo(<l)&
+  errdefer <t
   c = net.connect(String("127.0.0.1:", port))!
   !c.write("ping")!
   got = String()
@@ -279,6 +280,7 @@ fun broken() -> Int!
 
 fun both() -> Int!
   slow = nap(60_000)&
+  errdefer <slow
   bad = broken()&
   b = >bad!
   b + >slow!
@@ -302,7 +304,8 @@ nap of 60000 ends
 **Underneath,** a `Task` is an owned value whose drop cancels it, if it
 can fail, and waits for it. In `both`, `>bad!` fails and returns, so
 `slow` drops on the error path: it is canceled, its `defer` runs, and
-`both` returns once it ends. A deadline passes down with no context
+`both` returns once it ends. `errdefer <slow` runs nothing: it says that
+`slow`, and its error, is given up there, which the `!` asks for. A deadline passes down with no context
 object, to every task its closure starts. `task.isolate(f)` stops a
 panic in `f` as the error `task.Error.panicked`, once the tasks started inside
 are canceled and waited for; `http.serve` runs each request so.
@@ -328,6 +331,7 @@ sub numbers(out: *Chan[Int], n: Int)!
 sub main()!
   ch = *Chan[Int](2)
   p = numbers(+ch, 3)&
+  errdefer <p
   open = true
   while open
     match task.select(got: !ch.on_recv(), late: time.after(1))!

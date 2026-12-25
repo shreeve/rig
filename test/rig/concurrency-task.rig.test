@@ -435,6 +435,7 @@ test "task fallible", seeds: 20, '''
   fun both(a: Int, b: Int) -> Int!
     t = half(a)&
     u = half(b)&
+    errdefer <u
     x = >t!
     y = >u!
     x + y
@@ -970,7 +971,7 @@ fail "task that writes, dropped where an older view is still in use", "cannot ch
   <t
   print(r.len)
 
-fail "task that writes, dropped by a deferred body", "a `defer` body cannot move or drop `t`; it runs when the scope exits", errors: 1
+fail "task that writes, dropped by a deferred body", "`defer <t` would throw the error of `t` away on every way out, so a forgotten `>t!` would go unseen", errors: 1
   use std.time
 
   sub fill(xs: !List[Int])!
@@ -984,7 +985,7 @@ fail "task that writes, dropped by a deferred body", "a `defer` body cannot move
     defer <t
     print(1)
 
-fail "task that writes, dropped by an errdefer", "a `defer` body cannot move or drop `t`; it runs when the scope exits", errors: 1
+test "task that writes, given up by an errdefer", "9"
   use std.time
 
   sub fill(xs: !List[Int])
@@ -996,6 +997,8 @@ fail "task that writes, dropped by an errdefer", "a `defer` body cannot move or 
     t = fill(!xs)&
     errdefer <t
     time.sleep(ms: 1)!
+    <t
+    print(xs.len)
 
 fail "task that writes, dropped in a deferred block", "a `defer` body cannot move or drop `t`; it runs when the scope exits", errors: 1
   use std.time
@@ -3278,7 +3281,7 @@ test "task fallible handled on every path", seeds: 20, '''
       <y
       print("no hit")
 
-  # Before each way out of its scope but an error's.
+  # Before each way out of its scope; an error's is said by `errdefer`.
   sub leaves_early(n: Int)
     y = f(1)&
     if n > 5
@@ -3297,6 +3300,7 @@ test "task fallible handled on every path", seeds: 20, '''
 
   fun passes_on(n: Int) -> Int!
     y = f(0)&
+    errdefer <y
     k = f(n)!
     k + >y!
 
@@ -3672,7 +3676,7 @@ test "task fallible viewed, whose viewer owes nothing", seeds: 20, '''
     more(!ts)
     print((>ts catch List[Int]()).len)
 
-fail "task fallible in a `defer`", "13:9: a `defer` body cannot move or drop `y1`; it runs when the scope exits", "18:9: a `defer` body cannot move or drop `y2`; it runs when the scope exits", "24:10: a `defer` body cannot move or drop `y3`; it runs when the scope exits", "30:11: a `defer` body cannot move or drop `y4`; it runs when the scope exits", "28:3: the task `y4` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost", "30:12: `y4` is dropped here, but not on every path", "35:3: the task `y5` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "40:3: the task `y6` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "47:12: a `defer` body cannot move or drop `y7`; it runs when the scope exits", "47:13: cannot drop `y7` after it was moved", "49:8: `y7` was waited for here; a wait takes what it waits for, so it waits once", "53:5: the task `y8` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "59:5: the task `y9` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost", "61:14: `y9` is waited for here, but not on every path", "41:3: the task `y6` can fail, and this `return` drops it without waiting for it", errors: 12
+fail "task fallible in a `defer`", "13:9: `defer <y1` would throw the error of `y1` away on every way out, so a forgotten `>y1!` would go unseen", "18:9: a `defer` body cannot move or drop `y2`; it runs when the scope exits", "24:10: a `defer` body cannot move or drop `y3`; it runs when the scope exits", "30:11: `defer <y4` would throw the error of `y4` away on every way out, so a forgotten `>y4!` would go unseen", "28:3: the task `y4` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost", "30:12: `y4` is dropped here, but not on every path", "35:3: the task `y5` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "40:3: the task `y6` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "54:5: the task `y8` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "60:5: the task `y9` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost", "62:14: `y9` is waited for here, but not on every path", "41:3: the task `y6` can fail, and this `return` drops it without waiting for it", errors: 10
   error E
     bad
 
@@ -3717,6 +3721,7 @@ fail "task fallible in a `defer`", "13:9: a `defer` body cannot move or drop `y1
     defer look(?y6)
     print(6)
 
+  # `errdefer <y7` is no body: it says what an error drops.
   fun on_failure(n: Int) -> Int!
     y7 = f(1)&
     errdefer <y7
@@ -3808,7 +3813,7 @@ test "task fallible in a `defer` that handles its own", seeds: 20, '''
     print(passed_on(0) catch -1)
     print(passed_on(1) catch -1)
 
-fail "task fallible written over", "10:3: the task `y1` can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first, `>y1!`, or throw it away, `<y1`", "16:5: the task `y2` can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first, `>y2!`, or throw it away, `<y2`", "23:3: the task `y3` can fail, and some path still holds it where this writes over it, so its error would be lost there: wait for it there too, `>y3!`, or throw it away there, `<y3`", "22:12: `y3` is waited for here, but not on every path", "29:3: the tasks of `y4` can fail, and this writes over them without waiting for them, so their errors would be lost: wait for them first, `>y4!`, or throw them away, `<y4`", "34:3: the task `y5` views can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first where it is held, since a view cannot", "39:3: the task `y6` views can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first where it is held, since a view cannot", "45:5: the task `y7` views can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first where it is held, since a view cannot", "51:5: the task `y8` views can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first where it is held, since a view cannot", "55:3: the task `y9` can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first, `>y9!`, or throw it away, `<y9`", errors: 9
+fail "task fallible written over", "10:3: the task `y1` can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first, `>y1!`, or throw it away, `<y1`", "16:5: the task `y2` can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first, `>y2!`, or throw it away, `<y2`", "23:3: the task `y3` can fail, and some path still holds it where this writes over it, so its error would be lost there: wait for it there too, `>y3!`, or throw it away there, `<y3`", "22:12: `y3` is waited for here, but not on every path", "29:3: the tasks of `y4` can fail, and this writes over them without waiting for them, so their errors would be lost: wait for them first, `>y4!`, or throw them away, `<y4`", "34:3: the task `y5` views can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first where it is held, since a view cannot", "39:3: the task `y6` views can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first where it is held, since a view cannot", "45:5: the task `y7` views can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first where it is held, since a view cannot", "51:5: the task `y8` views can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first where it is held, since a view cannot", "55:3: the task `y9` can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first, `>y9!`, or throw it away, `<y9`", "55:14: the task `y9` can fail, and an error passed on by this `!` drops it", errors: 10
   error E
     bad
 
@@ -4160,6 +4165,31 @@ fail "task fallible still held at a way out", "13:3: the task `y1` can fail, and
     d = D(n: 0)
     print(d.n)
 
+fail "task fallible dropped by an error that passes on", "13:11: the task `y` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write `errdefer <y` on the line after `y` is declared, line 12", "19:11: the task `y` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write `errdefer <y` on the line after `y` is declared, line 18", errors: 2
+  # The two `passes_on` of the tests "task fallible handled on every path" and
+  # "... before a way out", without the line that gives `y` up. Until 0.7.13
+  # the error dropped `y`, and its own error, unasked.
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  fun passes_on(n: Int) -> Int!
+    y = f(0)&
+    k = f(n)!
+    k + >y!
+
+  # The error of `y` is lost where both fail.
+  fun both_fail(n: Int) -> Int!
+    y = f(1)&
+    k = f(n)!
+    k + >y!
+
+  sub main()
+    print(passes_on(0) catch -1, passes_on(1) catch -1, both_fail(1) catch -1)
+
 test "task fallible handled before a way out", seeds: 20, '''
   result 0 -1
   itself -1
@@ -4215,9 +4245,11 @@ test "task fallible handled before a way out", seeds: 20, '''
       return
     print("then", >y catch -1)
 
-  # An error that passes on drops the task, which cancels it.
+  # An error that passes on drops the task, which cancels it: `errdefer`
+  # says so.
   fun passes_on(n: Int) -> Int!
     y = f(0)&
+    errdefer <y
     k = f(n)!
     k + >y!
 
@@ -5712,6 +5744,7 @@ test "task function value through a channel", seeds: 20, "10"
 
   ch = *Chan[F](1)
   t = worker(+ch)&
+  errdefer <t
   !ch.send(inc)!
   print((>t)!)
 
@@ -6509,6 +6542,7 @@ test "task inline cancel reaches the level that sleeps", timeout: 30, '''
 
   fun both(k: Int, inner: Bool) -> Int!
     a = boom()&
+    errdefer <a
     if inner
       c = guarded(k)&
       return >c! + >a!
@@ -6643,6 +6677,7 @@ test "task inline forks that sleep, on one worker and on four", timeout: 30, '''
   fun fib(n: Int) -> Int!
     return nap(n)! if n < 2
     t = fib(n - 1)&
+    errdefer <t
     u = fib(n - 2)&
     >u! + >t!
 

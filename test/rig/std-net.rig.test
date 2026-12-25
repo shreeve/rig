@@ -26,6 +26,7 @@ test "net echo", seeds: 20, '''
   port = Int(l.port())
   print(port > 0)
   t = serve(<l)&
+  errdefer <t
   c = net.connect(String("127.0.0.1:", port))!
   (!c).write("hello")!
   got = String()
@@ -52,6 +53,7 @@ test "net many connections", seeds: 20, "20000 20000"
 
   fun serve(l: net.Listener, conns: Int) -> Int!
     ts = Tasks[Int!]()
+    errdefer <ts
     for 0..conns
       !ts.add(conn(l.accept()!)&)
     xs = >ts!
@@ -74,6 +76,7 @@ test "net many connections", seeds: 20, "20000 20000"
   l = net.listen("127.0.0.1:0")!
   port = Int(l.port())
   s = serve(<l, 40)&
+  errdefer <s
   cs = Tasks[Int!]()
   for 0..40
     !cs.add(client(port, 50)&)
@@ -162,6 +165,7 @@ test "net read of more than a block", seeds: 20, "100000 true"
 
   l = net.listen("127.0.0.1:0")!
   t = send(Int(l.port()))&
+  errdefer <t
   s = l.accept()!
   got = String()
   loop
@@ -228,6 +232,7 @@ test "net small writes go at once", "true"
   l = net.listen("127.0.0.1:0")!
   port = Int(l.port())
   t = serve(<l, 20)&
+  errdefer <t
   c = net.connect(String("127.0.0.1:", port))!
   start = time.Stopwatch.start()
   for 0..20
@@ -276,9 +281,11 @@ test "net split: one task reads while another writes", seeds: 20, "20000 20000"
   l = net.listen("127.0.0.1:0")!
   port = Int(l.port())
   e = echo(<l)&
+  errdefer <e
   c = net.connect(String("127.0.0.1:", port))!
   r, w = <c.split()
   tr = take(<r)&
+  errdefer <tr
   tw = send(<w, 2000)&
   sent = >tw!
   print(sent, >tr!)
@@ -363,6 +370,7 @@ test "net tasks share a listener", seeds: 20, timeout: 60, "8"
   l = net.listen("127.0.0.1:0")!
   port = Int(l.port())
   ts = Tasks[Int!]()
+  errdefer <ts
   for 0..8
     !ts.add(take(?l)&)
   time.sleep(ms: 20)!
@@ -412,6 +420,7 @@ test "net writes go on after the other end half-closes", seeds: 20, "200000 2000
   l = net.listen("127.0.0.1:0")!
   port = Int(l.port())
   t = drain(<l)&
+  errdefer <t
   c = net.connect(String("127.0.0.1:", port))!
   end = String()
   _ = (!c).read(!end, 16)!
@@ -436,6 +445,7 @@ test "net a write fails once the other end closes", seeds: 20, "failed"
   l = net.listen("127.0.0.1:0")!
   port = Int(l.port())
   t = close_after(<l)&
+  errdefer <t
   c = net.connect(String("127.0.0.1:", port))!
   text = String()
   for 0..8000000
@@ -457,6 +467,7 @@ test "net a write to a closed peer fails when a broken pipe dies", seeds: 20, "f
   l = net.listen("127.0.0.1:0")!
   port = Int(l.port())
   t = close_after(<l)&
+  errdefer <t
   c = net.connect(String("127.0.0.1:", port))!
   text = String()
   for 0..8000000

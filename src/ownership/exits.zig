@@ -185,14 +185,28 @@ pub fn walkDefer(self: *Checker, e: lowered.Expr) Error!void {
     const node = e.node;
     const body = ir.get(node, .body);
     const r = lowered.lastRegion(lowered.stepsIn(self, e));
-    try checkDeferBody(self, body, r, true);
-    try self.scopes.items[self.scopes.items.len - 1].defers.append(self.gpa, .{ .body = body, .r = r, .vars = @intCast(self.vars.items.len), .err_only = node.isKind(.@"errdefer") });
+    const moves = try checkDeferBody(self, body, r, node.kind().?);
+    try self.scopes.items[self.scopes.items.len - 1].defers.append(self.gpa, .{ .body = body, .r = r, .vars = @intCast(self.vars.items.len), .err_only = node.isKind(.@"errdefer"), .moves = moves });
+}
+
+/// `errdefer <u`: it moves nothing and runs nothing. From here on, an error
+/// that leaves the function gives `u` up, whatever `u` then holds. It is said
+/// of the var, not of its name: a `new u` later is another.
+pub fn walkGivesUp(self: *Checker, node: Sexp) Error!void {
+    const sym = self.sema.givenUp(node) orelse return;
+    const id = self.varOf(sym) orelse return;
+    const v = &self.vars.items[id];
+    const pos = ir.GivesUp.name(node).src.pos;
+    if (self.sema.symbols.items[sym].kind == .capture and !self.sema.isOnceCapture(sym)) return notes.err(self, pos, "cannot give up captured `{s}`: the closure keeps what it captures for every call", .{v.name});
+    if (v.standsInPlace()) return notes.err(self, pos, "cannot give up `{s}`: it is a view of a value that another place owns, and drops", .{v.name});
+    v.given_up = true;
 }
 
 /// Walk a `defer` body, which region `r` runs: where it is written
-/// (`report_changes`), and its effects undone; at an exit, where it
-/// runs, leaving them to `exitDefers`.
-pub fn checkDeferBody(self: *Checker, body: Sexp, r: ?lir.RegionId, report_changes: bool) Error!void {
+/// (`written`, as a `defer` or an `errdefer`), and its effects undone; at an
+/// exit, where it runs (null), leaving them to `exitDefers`. Gives the var
+/// outside it that it is refused for moving, where it is written.
+pub fn checkDeferBody(self: *Checker, body: Sexp, r: ?lir.RegionId, written: ?rig.Tag) Error!?VarId {
     const snap = try self.here();
     const saved_loop = self.loop;
     const saved_in_defer = self.in_defer;
@@ -206,16 +220,27 @@ pub fn checkDeferBody(self: *Checker, body: Sexp, r: ?lir.RegionId, report_chang
     self.loop = saved_loop;
     self.in_defer = saved_in_defer;
     self.defer_scope = saved_scope;
-    if (!report_changes) return;
+    const kind = written orelse return null;
     // A body that moves an outer binding and assigns it again
     // (`defer x = f(<x)`) leaves it as it was, and still moved it.
     const moved = movedInDefer(self, snap);
     const m: Moved = moved orelse for ((try self.leave(snap, null)).changes) |e| {
         if (e.flow.status != self.flows.items[e.id].status) break .{ .id = e.id, .part = false };
         if (!partSetEql(e.flow.parts, self.flows.items[e.id].parts)) break .{ .id = e.id, .part = true };
-    } else return;
-    try notes.errAt(self, body, "a `defer` body cannot {s} `{s}`; it runs when the scope exits", .{ if (m.part) "move a field out of" else "move or drop", self.vars.items[m.id].name });
+    } else return null;
+    const v = &self.vars.items[m.id];
+    const what = if (m.part) "move a field out of" else "move or drop";
+    const loses = if (v.ty) |ty| sema.losesError(self.sema, ty) else false;
+    if (kind == .@"errdefer" and !m.part and !std.mem.eql(u8, v.name, "@")) {
+        try notes.errAt(self, body, "an `errdefer` body cannot {s} `{s}`; of the names outside it, an `errdefer` may only give one up, alone on its line, straight after it is declared: `errdefer <{s}`", .{ what, v.name, v.name });
+        // One error: this line was meant to give it up.
+        v.given_up = true;
+    } else if (kind == .@"defer" and loses and body.isKind(.drop)) {
+        try notes.errAt(self, body, "`defer <{s}` would throw the error of `{s}` away on every way out, so a forgotten `>{s}!` would go unseen: write `<{s}`, or wait for it, before each way out, and for an error that leaves the function `errdefer <{s}`, straight after `{s}` is declared", .{ v.name, v.name, v.name, v.name, v.name, v.name });
+        v.given_up = true;
+    } else try notes.errAt(self, body, "{s} body cannot {s} `{s}`; it runs when the scope exits", .{ if (kind == .@"errdefer") "an `errdefer`" else "a `defer`", what, v.name });
     if (moved != null) try self.rewind(snap);
+    return m.id;
 }
 
 /// A var a `defer` body moved or dropped, or moved a field out of (`part`).
@@ -259,12 +284,15 @@ pub fn runDefers(self: *Checker, scope_idx: usize, fails: bool, result: []const 
         i -= 1;
         const d = self.scopes.items[scope_idx].defers.items[i];
         if (d.err_only and !fails) continue;
+        // Refused where it is written for moving `id`: where `id` is gone by
+        // now, that it is moved twice would be the same error again.
+        if (d.moves) |id| if (self.flows.items[id].status != .live) continue;
         const dropped: state.DroppedBefore = .{ .from = d.vars, .to = @intCast(self.vars.items.len), .outer = outer };
         self.dropped_before = &dropped;
         try endYoungerTemps(self, d, &ended);
         const held = self.temps.items.len;
         if (!d.err_only) for (result) |l| if (!l.ext) try live.addTemp(self, l);
-        try checkDeferBody(self, d.body, d.r, false);
+        _ = try checkDeferBody(self, d.body, d.r, null);
         self.temps.shrinkRetainingCapacity(@min(held, self.temps.items.len));
     }
     for (ended.items) |e| try self.setFlow(e.id, e.flow);
@@ -406,9 +434,109 @@ pub fn checkLostTasks(self: *Checker, start: u32) Error!void {
 /// `checkLeft` for the `return` or `e?` (`way`) `node`, which leaves the
 /// function or closure the walk is in.
 pub fn checkGivenUp(self: *Checker, node: Sexp, way: []const u8) Error!void {
+    try checkLeft(self, self.scopes.items[bodyScope(self)].start, node, way);
+}
+
+/// The scope of the function or closure the walk is in.
+fn bodyScope(self: *const Checker) usize {
     var si = self.scopes.items.len - 1;
     while (si > 0 and self.scopes.items[si].kind == .block) si -= 1;
-    try checkLeft(self, self.scopes.items[si].start, node, way);
+    return si;
+}
+
+/// The error `node`, an `e!`, passes on leaves the function or closure, and
+/// drops each task or set of tasks that can fail and some path there still
+/// holds, whose own error would be lost: `errdefer <u`, straight after `u` is
+/// declared, says that it may (`Var.given_up`). One line mends every `!`, so
+/// each var is told once, and all that one `!` drops in one error.
+pub fn checkPassedOn(self: *Checker, node: Sexp) Error!void {
+    if (!self.reachable) return;
+    const ctx = self.sema;
+    const scope = self.scopes.items[bodyScope(self)];
+    const body = if (scope.kind == .closure) scope.node else self.fn_body;
+    var held: std.ArrayList(VarId) = .empty;
+    defer held.deinit(self.gpa);
+    const sp = stmtSpan(self, node);
+    // The `!` itself.
+    const at: diag.Span = if (sp.end > sp.start) .{ .start = sp.end - 1, .end = sp.end } else sp;
+    for (self.taskVarsFrom(scope.start)) |id| {
+        const v = self.vars.items[id];
+        if (v.given_up or v.told or !self.mayDrop(id) or v.temp_value or v.standsInPlace() or std.mem.eql(u8, v.name, "_")) continue;
+        if (try again.mayFail(self, v.ty.?)) {
+            const place = try linePlace(self, v, body, node);
+            const some = if (self.flowLive(id)) "" else ", which some path there still holds,";
+            try notes.errSpan(self, at, "an error passed on by this `!` drops `{s}`{s} without waiting for it, so its own error would be lost: {s}, or " ++ lost_call, .{ v.name, some, place });
+            if (self.quiet == 0) {
+                self.vars.items[id].told = true;
+                if (self.asks) |a| {
+                    const gop = try a.lost.getOrPut(self.gpa, at.start);
+                    if (!gop.found_existing) gop.value_ptr.* = .{ .name = v.name, .where = .passed_on, .discard = true };
+                }
+            }
+        } else if (sema.losesError(ctx, v.ty.?)) try held.append(self.gpa, id);
+    }
+    if (held.items.len == 0) return;
+    if (held.items.len == 1) {
+        const v = self.vars.items[held.items[0]];
+        const place = try linePlace(self, v, body, node);
+        const partly = !self.flowLive(held.items[0]);
+        if (sema.isTaskSet(ctx, v.ty.?)) {
+            try notes.errSpan(self, at, "the tasks of `{s}` can fail, and an error passed on by this `!` drops them{s}, so their own errors would be lost: {s}", .{ v.name, if (partly) " where some path still holds them" else "", place });
+        } else try notes.errSpan(self, at, "the task `{s}` can fail, and an error passed on by this `!` drops it{s}, so its own error would be lost: {s}", .{ v.name, if (partly) " where some path still holds it" else "", place });
+        if (partly) try notes.notePartly(self, held.items[0]);
+    } else {
+        var names: std.ArrayList(u8) = .empty;
+        for (held.items, 0..) |id, i| {
+            const sep = if (i == 0) "" else if (i + 1 == held.items.len) " and " else ", ";
+            try names.print(self.arena(), "{s}`{s}`", .{ sep, self.vars.items[id].name });
+        }
+        try notes.errSpan(self, at, "{s} can fail, and an error passed on by this `!` drops them, so their own errors would be lost: write an `errdefer` for each, straight after it is declared", .{names.items});
+        for (held.items) |id| {
+            const v = self.vars.items[id];
+            try notes.note(self, v.decl, "`{s}`: {s}", .{ v.name, try linePlace(self, v, body, node) });
+        }
+    }
+    if (self.quiet == 0) for (held.items) |id| {
+        self.vars.items[id].told = true;
+    };
+}
+
+/// Where the line `errdefer <v` goes, for an error at `node`, in `body`, that
+/// drops `v`; or, where no line can stand between the two, what makes room.
+fn linePlace(self: *Checker, v: state.Var, body: Sexp, node: Sexp) Error![]const u8 {
+    const a = self.arena();
+    const line = diag.lineCol(self.sema.source, v.decl).line;
+    const sym = if (v.sym) |s| self.sema.symbols.items[s] else return a.print("write `errdefer <{s}` straight after `{s}` is declared, line {d}", .{ v.name, v.name, line });
+    const headed = sym.kind != .local or sym.flags.pattern_bound or sym.flags.as_bound;
+    if (!headed) return a.print("write `errdefer <{s}` on the line after `{s}` is declared, line {d}", .{ v.name, v.name, line });
+    var block = body;
+    if (sym.kind == .local) {
+        const head = headOf(self, body, v.decl) orelse return a.print("write `errdefer <{s}` as the first line of the block that `{s}`, on line {d}, heads", .{ v.name, v.name, line });
+        if (!holds(head, node)) return a.print("the `!` stands before the block that `{s}` heads, where `errdefer <{s}` could be written: bind what may fail to a name before that, or ask for it inside the block, after the line", .{ v.name, v.name });
+        block = head;
+    }
+    // On one line with its header, or no block at all.
+    const starts = if (block.isKind(.block) and ir.Block.stmts(block).len > 0) notes.startOf(self, ir.Block.stmts(block)[0]) else v.decl;
+    if (diag.lineCol(self.sema.source, starts).line == line) return a.print("write what `{s}`, on line {d}, heads as a block, and `errdefer <{s}` first in it", .{ v.name, line, v.name });
+    if (sym.kind != .local) return a.print("write `errdefer <{s}` as the first line of the {s}", .{ v.name, if (self.scopes.items[bodyScope(self)].kind == .closure) "closure" else "function" });
+    return a.print("write `errdefer <{s}` as the first line of the block that `{s}`, on line {d}, heads", .{ v.name, v.name, line });
+}
+
+/// What the name declared at `decl` heads, in `node`: the body of the `if`,
+/// loop, arm, or `catch` whose header binds it.
+fn headOf(self: *const Checker, node: Sexp, decl: u32) ?Sexp {
+    const kind = node.kind() orelse return null;
+    const sp = notes.extent(self, node);
+    if (decl < sp.lo or decl > sp.hi) return null;
+    for (rig.children(node)) |c| if (headOf(self, c, decl)) |b| return b;
+    return switch (kind) {
+        .@"if" => ir.If.then(node),
+        .@"while" => ir.While.body(node),
+        .@"for" => ir.For.body(node),
+        .arm => ir.Arm.body(node),
+        .@"catch" => ir.Catch.handler(node),
+        else => null,
+    };
 }
 
 /// The `return`, `break`, `continue`, or `e?` (`way`) `node` leaves the scopes of the
@@ -421,6 +549,8 @@ fn checkLeft(self: *Checker, start: u32, node: Sexp, way: []const u8) Error!void
         const v = &self.vars.items[id];
         const ty = v.ty.?;
         if (!self.mayDrop(id) or v.temp_value or v.standsInPlace() or std.mem.eql(u8, v.name, "_")) continue;
+        // An error that leaves the function gives it up.
+        if (v.given_up and self.sema.exitFails(node) == .yes) continue;
         const may_fail = try again.mayFail(self, ty);
         if (!may_fail and !sema.losesError(ctx, ty)) continue;
         const partly = !self.flowLive(id);
@@ -443,6 +573,7 @@ fn checkLeft(self: *Checker, start: u32, node: Sexp, way: []const u8) Error!void
             } else try notes.errSpan(self, at, "the task `{s}` can fail, and this `{s}` drops it without waiting for it, so its error would be lost: before the `{s}`, wait for it, `>{s}!`, or throw it away, `<{s}`", .{ v.name, way, way, v.name, v.name });
         }
         if (partly) try notes.notePartly(self, id);
+        if (v.given_up) try notes.note(self, v.decl, "`errdefer <{s}` gives `{s}` up only where an error surely leaves the function, not at this `{s}`", .{ v.name, v.name, way });
     }
 }
 
@@ -469,7 +600,7 @@ pub fn checkUnbound(self: *Checker, start: u32, end: u32, node: Sexp) Error!void
 /// Each of `parts`, a call's arguments, an array's elements, or a `return`'s
 /// results, is made before the next: a task that can fail, made or moved
 /// there, would be dropped, and its error lost, where a later one leaves by a
-/// `return`, a `break`, a `continue`, or an `e?`.
+/// `return`, a `break`, a `continue`, an `e?`, or an `e!`.
 pub fn checkMadeBefore(self: *Checker, parts: []const Sexp) Error!void {
     // Only a list leaves: the parts before the last one that is a list.
     var end = parts.len;
@@ -485,7 +616,7 @@ pub fn checkMadeBefore(self: *Checker, parts: []const Sexp) Error!void {
             else => continue,
         }
         const way = for (parts[next..]) |p| {
-            if (givesUp(self, p, p)) break lowering.argValue(p);
+            if (givesUp(self, p, p)) break leaves(self, lowering.argValue(p));
         } else continue;
         const moved = node.isKind(.move);
         const text = notes.spanText(self, if (moved) ir.Move.operand(node) else node);
@@ -499,12 +630,19 @@ pub fn checkMadeBefore(self: *Checker, parts: []const Sexp) Error!void {
     }
 }
 
-/// Whether `node`, in `part`, may leave `part` other than with a value or an
-/// error that passes on.
+/// What to bind first of `node`, which may leave: `node`, or, of a task
+/// `f(a, b!)&`, whose name would be moved into its place, its argument.
+fn leaves(self: *const Checker, node: Sexp) Sexp {
+    if (!node.isKind(.call) or ir.Call.task(node) == .nil) return node;
+    for (ir.Call.args(node)) |arg| if (givesUp(self, arg, arg)) return leaves(self, lowering.argValue(arg));
+    return node;
+}
+
+/// Whether `node`, in `part`, may leave `part` other than with a value.
 fn givesUp(self: *const Checker, node: Sexp, part: Sexp) bool {
     switch (node.kind() orelse return false) {
         .lambda => return false,
-        .@"return", .propagate_none => return true,
+        .@"return", .propagate, .propagate_none => return true,
         .@"break", .@"continue" => return if (self.sema.jumpDestOf(node)) |d| !holds(part, d.target) else true,
         else => {},
     }

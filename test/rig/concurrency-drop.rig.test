@@ -34,12 +34,14 @@ test "drop cleans up what a task started, before its scope is left", seeds: 20, 
     defer print("u's defer")
     b = quiet()&
     a = child()&
+    errdefer <a
     time.sleep(10)!
     >b
     >a!
 
   sub f()!
     t = u()&
+    errdefer <t
     bad(5)!
     print(>t!)
 
@@ -75,6 +77,7 @@ test "drop of a task not started yet", seeds: 20, '''
 
   sub f()!
     t = u()&
+    errdefer <t
     now()!
     print(>t!)
 
@@ -113,6 +116,7 @@ test "drop waits for a task that computes", seeds: 20, '''
 
   sub f()!
     t = u()&
+    errdefer <t
     bad(5)!
     print(>t!)
 
@@ -141,6 +145,7 @@ test "drop stops a task that computes and checks", seeds: 20, '''
 
   sub f()!
     t = u()&
+    errdefer <t
     bad(5)!
     print(>t!)
 
@@ -176,11 +181,13 @@ test "drop keeps the error the scope is left with", seeds: 20, '''
 
   sub f()!
     t = u()&
+    errdefer <t
     bad(5)!
     print(>t!)
 
   sub g()!
     t = v()&
+    errdefer <t
     bad(5)!
     print(>t!)
 
@@ -211,6 +218,7 @@ test "drop frees what a task gave", seeds: 20, '''
 
   sub f()!
     t = u()&
+    errdefer <t
     bad(5)!
     print((>t!).len)
 
@@ -241,6 +249,7 @@ test "drop of a task that panicked", seeds: 20, '''
 
   sub f()!
     t = u()&
+    errdefer <t
     bad(5)!
     print(>t!)
 
@@ -286,8 +295,11 @@ test "drop of three names, one by one", seeds: 20, '''
 
   sub three(now: *Cell[Int], most: *Cell[Int])!
     a = u(+now, +most)&
+    errdefer <a
     b = u(+now, +most)&
+    errdefer <b
     c = u(+now, +most)&
+    errdefer <c
     bad(5)!
     print(>a!, >b!, >c!)
 
@@ -329,6 +341,7 @@ test "drop at a deadline waits as well", seeds: 20, '''
 
   sub g()!
     t = u()&
+    errdefer <t
     time.sleep(10)!
     print(>t!)
 
@@ -369,6 +382,7 @@ test "drop of a producer that can fail", seeds: 20, '''
   sub f()!
     ch = *Chan[Int](4)
     p = produce(+ch, 1000)&
+    errdefer <p
     some(+ch, 3)!
     >p!
 
@@ -444,6 +458,7 @@ bomb "drop of an actor's producer, its channel closed first", seeds: 20, "send o
     ch = *Chan[Int](4)
     a = *Actor(Pump(n: 1))
     p = ask(+a, +ch)&
+    errdefer <p
     defer !ch.close()
     some(+ch, 3)!
     print(>p!)
@@ -581,6 +596,7 @@ test "drop by hand stops a task that writes, in the middle", seeds: 20, '''
   sub main()!
     xs: List[String] = List()
     t = fill(!xs)&
+    errdefer <t
     time.sleep(ms: 20)!
     <t
     n = xs.len
@@ -620,6 +636,7 @@ test "drop by hand of a task that writes, done already", seeds: 20, "[0, 1, 2, 3
   sub main()!
     xs: List[Int] = List()
     t = fill(!xs)&
+    errdefer <t
     time.sleep(ms: 500)!
     <t
     !xs.push(3)
@@ -681,6 +698,7 @@ test "drop by hand of a task that writes, on one branch and in a loop", seeds: 2
   fun f(stop: Bool) -> Int!
     xs: List[Int] = List()
     t = fill(!xs)&
+    errdefer <t
     time.sleep(ms: 5)!
     if stop
       <t
@@ -694,6 +712,7 @@ test "drop by hand of a task that writes, on one branch and in a loop", seeds: 2
     xs: List[Int] = List()
     for i in 0..3
       t = fill(!xs)&
+      errdefer <t
       time.sleep(ms: 5)!
       <t
       print(i, xs.len < 30)

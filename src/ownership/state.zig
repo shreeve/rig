@@ -229,6 +229,13 @@ pub const Var = struct {
     /// (`sema.dropRunsBody`): dropping it at scope exit may read what it
     /// captured.
     env_drop_reads: bool = false,
+    /// `errdefer <u` stands straight after its declaration: where an error
+    /// leaves the function, what it still holds is given up
+    /// (`exits.checkPassedOn`).
+    given_up: bool = false,
+    /// An error at an `e!` that drops it has been told: one line mends them
+    /// all.
+    told: bool = false,
     /// Element of `for x in ?list` over a resource List: a view of
     /// the slot.
     loop_view: bool = false,
@@ -334,8 +341,9 @@ pub const Scope = struct {
 
 /// A `defer` or `errdefer` body, the region LIR made for it, and the
 /// number of vars declared before it: the rest are dropped before it
-/// runs. An `errdefer` runs only at an exit that fails.
-pub const Deferred = struct { body: Sexp, r: ?lir.RegionId, vars: u32, err_only: bool };
+/// runs. An `errdefer` runs only at an exit that fails. `moves` is the var
+/// outside it that it is refused for moving.
+pub const Deferred = struct { body: Sexp, r: ?lir.RegionId, vars: u32, err_only: bool, moves: ?VarId };
 
 /// An error whose last part, from `cut` on, binds a temporary to a name
 /// first, before a statement of the block that spans `lo`..`hi` of the

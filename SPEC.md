@@ -16698,6 +16698,7 @@ fun half(x: Int) -> Int!
 fun both(a: Int, b: Int) -> Int!
   t = half(a)&
   u = half(b)&
+  errdefer <u
   x = >t!
   y = >u!
   x + y
@@ -17627,6 +17628,7 @@ fun take(ch: !Chan[Int]) -> Int!
 sub main()!
   c = *Chan[Int](2)
   t = take(!c)&
+  errdefer <t
   !c.send(5)!
   !c.send(6)!
   print(>t!, !c.recv()! ?? -1)
@@ -17677,6 +17679,7 @@ sub produce(ch: *Chan[Int], n: Int)!
 sub main()!
   ch = *Chan[Int](4)
   p = produce(+ch, 5)&
+  errdefer <p
   sum = 0
   loop
     v = !ch.recv()! ?? -1
@@ -17720,7 +17723,9 @@ fun fetch(n: Int, ms: Int) -> Int!
 
 sub main()!
   near = fetch(1, 1)&
+  errdefer <near
   far = fetch(2, 5000)&
+  errdefer <far
   match task.select(
     near: ?near.on_end(),
     far:  ?far.on_end(),
@@ -17767,6 +17772,7 @@ sub main()!
   ch = *Chan[Int](4)
   print(task.poll(got: !ch.on_recv()) == none)
   p = produce(+ch, 4)&
+  errdefer <p
   sum = 0
   open = true
   while open

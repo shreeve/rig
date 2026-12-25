@@ -3214,6 +3214,8 @@ pub const Emitter = struct {
 
     fn emitStmts(self: *Emitter, stmts: []const Sexp) Error!void {
         for (stmts) |stmt| {
+            // It names a drop that comes anyway, and makes no code.
+            if (stmt.isKind(.gives_up)) continue;
             try self.writeIndent(self.indent);
             try self.beginLine(stmt);
             defer self.endLine();
@@ -3231,6 +3233,7 @@ pub const Emitter = struct {
         const stmts = try self.stmtsOf(body);
         const last = stmts.len - 1;
         try self.emitStmts(stmts[0..last]);
+        if (stmts[last].isKind(.gives_up)) return self.closeBrace();
         try self.writeIndent(self.indent);
         if (self.yieldsValue(stmts[last])) {
             try self.enterLine(stmts[last]);
@@ -3494,6 +3497,8 @@ pub const Emitter = struct {
             },
             .destructure => try self.emitDestructure(sexp),
             .drop => try self.emitDrop(sexp),
+            // `emitStmts` skips it.
+            .gives_up => {},
             // An empty block: a statement wherever Zig wants one.
             .pass => try self.w.writeAll("{}"),
             // `rarely`: the function it starts is cold (`rig.cold`), and

@@ -211,6 +211,11 @@ const SymbolResolver = struct {
     /// the field's name where it is bound by name (`:file`, `file: f`),
     /// and "" where by position (`.not_found(f)`).
     field_binding: ?[]const u8 = null,
+    /// The first scope of what heads the block about to be walked (a
+    /// function's or a closure's parameters, the names of an `if`, a loop,
+    /// an arm, or a `catch`), whose names the block's first lines may give
+    /// up (`placeGivesUp`). The walk of the block takes it.
+    heads: ?ScopeId = null,
 
     const PendingShadow = struct { name_node: Sexp, what: []const u8, at: usize };
 
@@ -320,9 +325,18 @@ const SymbolResolver = struct {
                     for (ir.Block.stmts(sexp)) |c| try self.walk(c);
                     return;
                 }
+                const heads = self.heads;
+                self.heads = null;
                 const prev = try self.enter(sexp, .block);
                 defer self.scope = prev;
-                for (ir.Block.stmts(sexp)) |c| try self.walk(c);
+                const stmts = ir.Block.stmts(sexp);
+                // One a chain held was placed by the module's walk.
+                for (stmts, 0..) |c, i| if (c.isKind(.gives_up) and c.list.id >= self.fresh) try self.placeGivesUp(stmts, i, heads) else try self.walk(c);
+            },
+            // Alone where a block could stand: nothing declares a name before it.
+            .gives_up => {
+                const name = identAt(self.ctx.source, ir.GivesUp.name(sexp)) orelse return;
+                try self.ctx.errAt(sexp, "`errdefer <{s}` stands on a line of its own, straight after `{s}` is declared: there is no room for it here, so write what this is part of as a block", .{ name, name });
             },
             .@"for" => try self.walkFor(sexp),
             .@"if" => try self.walkConditional(ir.If.cond(sexp), &.{ir.If.then(sexp)}, ir.If.@"else"(sexp)),
@@ -342,6 +356,64 @@ const SymbolResolver = struct {
             .@"catch" => try self.walkCatch(sexp),
             else => for (rig.children(sexp)) |c| try self.walk(c),
         }
+    }
+
+    /// Walk `body`, whose names from scope `heads` on head it.
+    fn walkHeaded(self: *SymbolResolver, body: Sexp, heads: ScopeId) Error!void {
+        const saved = self.heads;
+        defer self.heads = saved;
+        self.heads = if (body.isKind(.block)) heads else null;
+        try self.walk(body);
+    }
+
+    /// `errdefer <u`, statement `i` of a block, names `u`: it stands straight
+    /// after the statement that declares `u`, or, where `u` heads the block
+    /// (`heads`), first in it. Only others of its form stand between. It is a
+    /// rule of the text alone (CORE, "Defer").
+    fn placeGivesUp(self: *SymbolResolver, stmts: []const Sexp, i: usize, heads: ?ScopeId) Error!void {
+        const ctx = self.ctx;
+        const node = stmts[i];
+        const leaf = ir.GivesUp.name(node);
+        const name = identAt(ctx.source, leaf) orelse return;
+        var first = i;
+        while (first > 0 and stmts[first - 1].isKind(.gives_up)) first -= 1;
+        for (stmts[first..i]) |e| if (std.mem.eql(u8, identAt(ctx.source, ir.GivesUp.name(e)) orelse "", name)) {
+            return ctx.errAt(node, "`errdefer <{s}` is written twice: one line covers every error that leaves the function", .{name});
+        };
+        const id = ctx.lookupBefore(self.scope, name, leaf.src.pos) orelse {
+            // Written before the name exists.
+            for (stmts[i + 1 ..]) |s| if (declaredIn(ctx, s, name)) |at| {
+                return ctx.errAt(node, "`errdefer <{s}` is written before `{s}` is declared, on line {d}, so there is no `{s}` to give up here: move it to the line after that", .{ name, name, diag.lineCol(ctx.source, at).line, name });
+            };
+            return ctx.errAt(node, "use of unbound name `{s}`", .{name});
+        };
+        const sym = ctx.symbols.items[id];
+        switch (sym.kind) {
+            .local, .param, .capture => if (sym.scope != self.module_scope) {} else return ctx.errAt(node, "`errdefer <{s}` gives up nothing: `{s}` is the module's, not the function's", .{ name, name }),
+            else => return ctx.errAt(node, "`{s}` names no value, so there is nothing to give up", .{name}),
+        }
+        try ctx.record(.given_up, node, id);
+        const placed = if (first == 0 or (first == 1 and stmts[0].isKind(.rarely)))
+            heads != null and sym.scope >= heads.? and sym.scope != self.scope
+        else if (declaredIn(ctx, stmts[first - 1], name)) |at|
+            at == sym.decl_pos
+        else
+            false;
+        if (placed) return;
+        const line = diag.lineCol(ctx.source, sym.decl_pos).line;
+        if (sym.kind == .local and !sym.flags.pattern_bound and !sym.flags.as_bound) {
+            try ctx.errAt(node, "`errdefer <{s}` stands straight after `{s}` is declared, and from there covers every error that leaves the function: write it on the line after that, line {d}", .{ name, name, line });
+        } else try ctx.errAt(node, "`errdefer <{s}` stands first where `{s}` is known, and from there covers every error that leaves the function: write it as the first line of the block that `{s}`, on line {d}, heads", .{ name, name, name, line });
+    }
+
+    /// Where `stmt` binds `name`, by the name's own leaf, if it does.
+    fn declaredIn(ctx: *const SemContext, stmt: Sexp, name: []const u8) ?u32 {
+        const sets: []const Sexp = if (stmt.isKind(.destructure)) ir.Destructure.targets(stmt).items() else &.{stmt};
+        for (sets) |s| if (s.isKind(.set)) {
+            const target = ir.Set.target(s);
+            if (target == .src and std.mem.eql(u8, identAt(ctx.source, target) orelse "", name)) return target.src.pos;
+        };
+        return null;
     }
 
     /// Walk `loops[i]`, a chain's loop, in `scope`: the scope the chain
@@ -604,7 +676,7 @@ const SymbolResolver = struct {
             }
             try self.markStated(node, tparams, ids.items, public);
         }
-        try self.walk(ir.get(node, .body));
+        try self.walkHeaded(ir.get(node, .body), self.scope);
     }
 
     /// The type parameters `ids` of generic declaration `node`, whose
@@ -709,7 +781,7 @@ const SymbolResolver = struct {
             try self.ctx.errAt(sema.captureNameNode(cap).?, "capture `{s}` or `{s}`, not both: one holds the other", .{ outer, inner });
         };
         try self.bindParams(ir.Lambda.params(node), .run_time, .nil, captures, .nil);
-        try self.walk(ir.Lambda.body(node));
+        try self.walkHeaded(ir.Lambda.body(node), self.scope);
     }
 
     /// `params`: a parameter group, or `_`. `earlier`: the group bound
@@ -1419,7 +1491,7 @@ const SymbolResolver = struct {
             defer self.scope = prev;
             _ = try self.bindFresh(ir.For.@"var"(node), "`for` binding");
             _ = try self.bindFresh(ir.For.index(node), "`for` binding");
-            try self.walk(ir.For.body(node));
+            try self.walkHeaded(ir.For.body(node), self.scope);
         }
     }
 
@@ -1431,8 +1503,9 @@ const SymbolResolver = struct {
         if (rig.bindsInCondition(cond)) {
             const prev = self.scope;
             defer self.scope = prev;
+            const heads: ScopeId = @intCast(self.ctx.scopes.items.len);
             try self.walkConditionParts(cond);
-            for (bodies) |b| try self.walk(b);
+            for (bodies) |b| try self.walkHeaded(b, heads);
         } else {
             try self.walk(cond);
             for (bodies) |b| try self.walk(b);
@@ -1486,7 +1559,7 @@ const SymbolResolver = struct {
             const prev = try self.enter(node, .block);
             defer self.scope = prev;
             _ = try self.bindFresh(name, "`catch` binding");
-            try self.walk(ir.Catch.handler(node));
+            try self.walkHeaded(ir.Catch.handler(node), self.scope);
         } else {
             try self.walk(ir.Catch.handler(node));
         }
@@ -1577,7 +1650,7 @@ const SymbolResolver = struct {
         try self.bindPattern(pattern, in_test);
         // A guard sees the pattern's bindings.
         try self.walk(ir.Arm.guard(node));
-        try self.walk(ir.Arm.body(node));
+        try self.walkHeaded(ir.Arm.body(node), self.scope);
     }
 };
 

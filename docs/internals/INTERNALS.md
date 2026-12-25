@@ -4335,6 +4335,22 @@ it views. Where the path goes on (`e!`, `e?`), they run only on the
 path that leaves, so their effects are undone after the check
 (`Exit.goesOn`).
 
+`errdefer <u` is a node of its own, `gives_up`, made of the parse of an
+`errdefer` whose body is `<` and a bare name (`rig.rewrite`). It has no
+body: no pass sees a use of `u` there, and emit writes nothing, so the Zig
+is the same with the line and without. The resolver decides where it may
+stand, by the text alone (`resolve.placeGivesUp`): in a block's list of
+statements, after the statement that declares `u` or at the head of the
+block `u` heads, with only its like between. What it names is
+`SemContext.givenUp`, a fact apart from the names of leaves
+(`symbolOf` gives null), since a recorded name is a use, and a use moves
+where a task lives. The ownership checker marks the var (`given_up`), and at
+each exit that surely fails asks no more of it (`exits.checkLeft`). At a
+`!` it asks every task or set some path still holds that is not so marked
+(`exits.checkPassedOn`), once for each var, and says where the line goes
+(`exits.linePlace`). A generic body records the same as a requirement on
+its parameter (`BodyFailure.Lost.passed_on`), asked of each instance.
+
 **Exits.** Every path ends through one primitive, `exitTo(.{ to,
 exit, resume_at })`, which desugars an exit into three steps:
 

@@ -499,6 +499,9 @@ tokens
     # orders them (`rig.FormatSpec`).
     spec                        value text:leaf ...parts
     defer, errdefer             body
+    # `errdefer <u`: names the drop of `u` that comes anyway where an
+    # error leaves the function. It runs nothing, so no code is made of it.
+    gives_up                    name:leaf @wrapper
     raw_block                   body:block
     propagate, propagate_none   value
     catch                       value name:leaf? handler

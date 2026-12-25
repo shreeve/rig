@@ -2895,6 +2895,10 @@ pub const Facts = struct {
     /// `E.name` nodes that name a member of an error set `E`, through
     /// its module or an alias.
     error_members: FastMap(NodeKey, void) = .empty,
+    /// `errdefer <u` lines -> `u`. The name's leaf is in no other column,
+    /// so no pass that looks for uses of `u` finds one: the line reads
+    /// nothing and changes nothing of the code made of `u`.
+    given_up: FastMap(NodeKey, SymbolId) = .empty,
     /// `T.name` reading a constant of type `T` (`Field.is_constant`),
     /// which emit writes as the call of its method.
     type_constants: FastMap(NodeKey, void) = .empty,
@@ -4175,7 +4179,7 @@ fn witnessBaseName(home: *const SemContext, a: std.mem.Allocator, index: u32) st
 fn writeFactValue(ctx: *const SemContext, a: std.mem.Allocator, w: *std.Io.Writer, comptime name: []const u8, v: anytype) !void {
     const V = @TypeOf(v);
     if (V == void) return;
-    if (comptime std.mem.eql(u8, name, "names")) {
+    if (comptime std.mem.eql(u8, name, "names") or std.mem.eql(u8, name, "given_up")) {
         const sym = ctx.symbols.items[v];
         return w.print(" {s} {s}", .{ sym.name, @tagName(sym.kind) });
     }
@@ -5484,7 +5488,7 @@ pub const BodyFailure = struct {
     /// it or an early way out, and whether `<name` there would throw it away.
     pub const Lost = struct {
         name: []const u8,
-        where: enum { end, some_paths, earlier },
+        where: enum { end, some_paths, earlier, passed_on },
         discard: bool,
     };
 };
@@ -7869,6 +7873,12 @@ pub const SemContext = struct {
 
     pub fn isErrorMember(self: *const SemContext, node: Sexp) bool {
         return self.facts.error_members.contains(nodeKey(node) orelse return false);
+    }
+
+    /// The binding the line `node`, `errdefer <u`, names; null where the
+    /// resolver reported it.
+    pub fn givenUp(self: *const SemContext, node: Sexp) ?SymbolId {
+        return self.facts.given_up.get(nodeKey(node) orelse return null);
     }
 
     pub fn isTypeConstant(self: *const SemContext, node: Sexp) bool {
@@ -21557,7 +21567,7 @@ fn shapeOf(source: []const u8, node: Sexp) Shape {
         // Declarations and their parts.
         .module, .use, .fun, .sub, .@"struct", .@"enum", .errors, .error_join, .generic_struct, .generic_enum, .api, .api_type, .api_add, .type, .@"test", .@"pub", .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .drop_decl, .@"inline", .called, .rarely, .@":", .bound, .assoc_bound, .default, .group_param, .valued, .none_value, .variant, .captures, .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write => .none,
         // Statements, and the parts of statements, conditions, and calls.
-        .set, .destructure, .results, .drop, .pass, .@"defer", .@"errdefer", .as, .as_results, .as_pattern, .as_match, .shadow, .@"+=", .@"-=", .@"*=", .@"/=", .@"%=", .@"+%=", .@"-%=", .@"*%=", .@"+|=", .@"-|=", .@"&=", .@"|=", .@"^=", .@"<<=", .@"<<%=", .@">>=", .iter, .kwarg, .spread => .none,
+        .set, .destructure, .results, .drop, .gives_up, .pass, .@"defer", .@"errdefer", .as, .as_results, .as_pattern, .as_match, .shadow, .@"+=", .@"-=", .@"*=", .@"/=", .@"%=", .@"+%=", .@"-%=", .@"*%=", .@"+|=", .@"-|=", .@"&=", .@"|=", .@"^=", .@"<<=", .@"<<%=", .@">>=", .iter, .kwarg, .spread => .none,
         // `.(fields)`'s `.`, which stands for the type its call makes.
         .dot_type => .none,
         // Patterns and arms.

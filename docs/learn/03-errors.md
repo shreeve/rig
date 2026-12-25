@@ -507,7 +507,9 @@ close
 
 The first load succeeds, so only `close` runs. The second fails on
 `b`, and the `!` leaves `load` at once. Both cleanups run, in reverse
-order of their declarations: the `errdefer`, then the `defer`.
+order of their declarations: the `errdefer`, then the `defer`. A task
+that can fail has a form of its own, `errdefer <t`
+([journey 04](04-concurrency.md)).
 
 There is no `try`, `finally`, or `ensure` block. Each cleanup is
 written next to the work it undoes, and the `!` marks each place the

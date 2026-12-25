@@ -1257,7 +1257,8 @@ A statement is one of:
   branch's value: in a ternary, a `match` arm, after `??`, or as a
   `catch` handler ([SPEC §17](../SPEC.md#panic));
 - `defer` or `errdefer` with a statement or block (a one-line
-  statement may not declare a name);
+  statement may not declare a name), and `errdefer <u`, which runs
+  nothing ([below](#defer-and-errdefer));
 - a `raw` block ([SPEC §15](../SPEC.md#15-raw-code-and-ffi));
 - a labeled loop, `match`, or `raw` block, `$name: stmt`, or a label
   alone on a line over the block it names, `$name:`.
@@ -1636,6 +1637,30 @@ sub main()
 body
 cleanup 2
 cleanup 1
+```
+
+`errdefer <u`, alone on the line after `u` is declared, says that `u` is
+given up where an error leaves the function. A task that can fail needs it
+before a `!` that would drop it
+([SPEC §6](../SPEC.md#defer-and-errdefer)).
+
+```rig
+fun half(n: Int) -> Int!
+  n / 2
+
+fun both(a: Int, b: Int) -> Int!
+  t = half(a)&
+  u = half(b)&
+  errdefer <u
+  x = >t!
+  x + >u!
+
+sub main()
+  print(both(2, 6) catch -1)
+```
+
+```output
+4
 ```
 
 ### Conditions that bind

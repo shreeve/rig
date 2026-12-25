@@ -1,0 +1,3722 @@
+# errdefer <u: a name given up where an error leaves the function, and what a `!` asks
+# of the tasks it would drop. SPEC, "defer and errdefer" and "Drop"; CORE sentence 3 and §7.
+
+fail "errdefer drop, bang alone", "17:8: the task `u` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write `errdefer <u` on the line after `u` is declared, line 16", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    bad()!
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, bang line", '''
+  u ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer <u
+    bad()!
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, bang value alone", "21:14: the task `u` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write `errdefer <u` on the line after `u` is declared, line 20", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    print(num()!)
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, bang value line", '''
+  u ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer <u
+    print(num()!)
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, ret error alone", "18:3: the task `u` can fail, and this `return` drops it without waiting for it, so its error would be lost: before the `return`, wait for it, `>u!`, or throw it away, `<u`", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun maybe(k: Int) -> Int?
+    return none if k == 0
+    k
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    return Bad.no if maybe(1) != none
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, ret error line", '''
+  u ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun maybe(k: Int) -> Int?
+    return none if k == 0
+    k
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer <u
+    return Bad.no if maybe(1) != none
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, catch ret alone", "21:25: the task `u` can fail, and this `return` drops it without waiting for it, so its error would be lost: before the `return`, wait for it, `>u!`, or throw it away, `<u`", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    print(num() catch |e| return <e)
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, catch ret line", '''
+  u ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer <u
+    print(num() catch |e| return <e)
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, none ret alone", "18:21: the task `u` can fail, and this `return` drops it without waiting for it, so its error would be lost: before the `return`, wait for it, `>u!`, or throw it away, `<u`", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun maybe(k: Int) -> Int?
+    return none if k == 0
+    k
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    print(maybe(0) ?? return Bad.no)
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, none ret line", '''
+  u ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun maybe(k: Int) -> Int?
+    return none if k == 0
+    k
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer <u
+    print(maybe(0) ?? return Bad.no)
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, two waits alone", "11:11: the task `u` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write `errdefer <u` on the line after `u` is declared, line 9", errors: 1
+  use std.time
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    v = work("v", 5)&
+    print(>v!)
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, two waits line", '''
+  v ends
+  5
+  u ends
+  50
+'''
+  use std.time
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer <u
+    v = work("v", 5)&
+    errdefer <v
+    print(>v!)
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, ret value line", "11:3: the task `u` can fail, and this `return` drops it without waiting for it, so its error would be lost: before the `return`, wait for it, `>u!`, or throw it away, `<u`", "9:3: `errdefer <u` gives `u` up only where an error surely leaves the function, not at this `return`", errors: 1
+  use std.time
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer <u
+    return 0
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, ret maybe line", "19:3: the task `u` can fail, and this `return` drops it without waiting for it, so its error would be lost: before the `return`, wait for it, `>u!`, or throw it away, `<u`", "17:3: `errdefer <u` gives `u` up only where an error surely leaves the function, not at this `return`", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun maybe(k: Int) -> Int?
+    return none if k == 0
+    k
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer <u
+    return 0 if maybe(0) == none else Bad.no
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, ret call line", "22:3: the task `u` can fail, and this `return` drops it without waiting for it, so its error would be lost: before the `return`, wait for it, `>u!`, or throw it away, `<u`", "20:3: `errdefer <u` gives `u` up only where an error surely leaves the function, not at this `return`", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer <u
+    return num()!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, ret plain call line", "14:3: the task `u` can fail, and this `return` drops it without waiting for it, so its error would be lost: before the `return`, wait for it, `>u!`, or throw it away, `<u`", "12:3: `errdefer <u` gives `u` up only where an error surely leaves the function, not at this `return`", errors: 1
+  use std.time
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun plain(n: Int) -> Int
+    n
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer <u
+    return plain(1)
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, maybe none line", "14:3: `errdefer` runs only when the function fails, and `f` cannot fail: write `<u`, or wait for it, before each way out", errors: 1
+  use std.time
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun maybe(k: Int) -> Int?
+    return none if k == 0
+    k
+
+  fun f() -> Int?
+    u = work("u", 50)&
+    errdefer <u
+    n = maybe(0)?
+    n + (>u catch 0)
+
+  sub main()
+    print(f() == none)
+
+fail "errdefer drop, end line", "9:3: the task `u` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost: wait for it, `>u!`, or handle its error with `catch`", errors: 1
+  use std.time
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer <u
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, break line", "12:5: the task `u` can fail, and this `break` drops it without waiting for it, so its error would be lost: before the `break`, wait for it, `>u!`, or throw it away, `<u`", "10:5: `errdefer <u` gives `u` up only where an error surely leaves the function, not at this `break`", errors: 1
+  use std.time
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun f() -> Int!
+    for i in 0..2
+      u = work("u", 5)&
+      errdefer <u
+      break if i == 0
+      >u!
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, continue line", "12:5: the task `u` can fail, and this `continue` drops it without waiting for it, so its error would be lost: before the `continue`, wait for it, `>u!`, or throw it away, `<u`", "10:5: `errdefer <u` gives `u` up only where an error surely leaves the function, not at this `continue`", errors: 1
+  use std.time
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun f() -> Int!
+    for i in 0..2
+      u = work("u", 5)&
+      errdefer <u
+      continue if i == 0
+      >u!
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, waited before", '''
+  u ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u = work("u", 5)&
+    >u!
+    bad()!
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, moved before", '''
+  u ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun pair(t: Task[Int!], n: Int) -> Int!
+    n + >t!
+
+  fun f() -> Int!
+    u = work("u", 5)&
+    n = pair(<u, 1)!
+    bad()!
+    n
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, dropped after line", '''
+  u ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer <u
+    <u
+    bad()!
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, held on some alone", "23:8: the task `u` can fail, and an error passed on by this `!` drops it where some path still holds it, so its own error would be lost: write `errdefer <u` on the line after `u` is declared, line 20", "20:3: the task `u` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost there: wait for it there too, `>u!`, or throw it away there, `<u`", "22:6: `u` is waited for here, but not on every path", "22:6: `u` is waited for here, but not on every path", errors: 2
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun maybe(k: Int) -> Int?
+    return none if k == 0
+    k
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    if maybe(1) == none
+      >u!
+    bad()!
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, own wait", '''
+  u ends
+  50
+'''
+  use std.time
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, return moved", '''
+  u ends
+  5
+  ok
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun maybe(k: Int) -> Int?
+    return none if k == 0
+    k
+
+  fun f() -> Int!
+    t = g()!
+    >t!
+
+  fun g() -> Task[Int!]!
+    u = work("u", 5)&
+    errdefer <u
+    bad()! if maybe(1) == none
+    return <u
+
+  sub main()
+    print(f() catch 0)
+    print("ok")
+
+fail "errdefer drop, place between", "23:3: `errdefer <u` stands straight after `u` is declared, and from there covers every error that leaves the function: write it on the line after that, line 21", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  obj Noisy
+    n: Int
+    drop(!@)
+      print("drop", @n)
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    s = Noisy(n: 1)
+    errdefer <u
+    bad()!
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, place between plain", "18:3: `errdefer <u` stands straight after `u` is declared, and from there covers every error that leaves the function: write it on the line after that, line 16", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    k = 1
+    errdefer <u
+    bad()!
+    >u! + k
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, place after bang", "18:3: `errdefer <u` stands straight after `u` is declared, and from there covers every error that leaves the function: write it on the line after that, line 16", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    bad()!
+    errdefer <u
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, place inner", "22:5: `errdefer <u` stands straight after `u` is declared, and from there covers every error that leaves the function: write it on the line after that, line 20", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun maybe(k: Int) -> Int?
+    return none if k == 0
+    k
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    if maybe(1) != none
+      errdefer <u
+      bad()!
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, place before", "16:3: `errdefer <u` is written before `u` is declared, on line 17, so there is no `u` to give up here: move it to the line after that", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    errdefer <u
+    u = work("u", 50)&
+    bad()!
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, place two starts", '''
+  v ends
+  u ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer <u
+    v = work("v", 50)&
+    errdefer <v
+    bad()!
+    >u! + >v!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, place starts then lines", "18:3: `errdefer <u` stands straight after `u` is declared, and from there covers every error that leaves the function: write it on the line after that, line 16", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    v = work("v", 50)&
+    errdefer <u
+    errdefer <v
+    bad()!
+    >u! + >v!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, place second start", "25:3: `errdefer <u` stands straight after `u` is declared, and from there covers every error that leaves the function: write it on the line after that, line 21", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  obj Noisy
+    n: Int
+    drop(!@)
+      print("drop", @n)
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    >u!
+    s = Noisy(n: 1)
+    u = work("u", 0)&
+    errdefer <u
+    bad()!
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, line speaks after restart", '''
+  u ends
+  u ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer <u
+    >u!
+    u = work("u", 5)&
+    bad()!
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, new u", "20:8: the task `u` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write `errdefer <u` on the line after `u` is declared, line 19", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer <u
+    >u!
+    new u = work("u", 5)&
+    bad()!
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, twice", "18:3: `errdefer <u` is written twice: one line covers every error that leaves the function", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer <u
+    errdefer <u
+    bad()!
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, param line", '''
+  u ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    g(work("u", 50)&)!
+
+  fun g(t: Task[Int!]) -> Int!
+    errdefer <t
+    bad()!
+    >t!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, param alone", "19:8: the task `t` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write `errdefer <t` as the first line of the function", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    g(work("u", 50)&)!
+
+  fun g(t: Task[Int!]) -> Int!
+    bad()!
+    >t!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, set line", '''
+  a ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    ts = Tasks[Int!]()
+    errdefer <ts
+    !ts.add(work("a", 50)&)
+    bad()!
+    (>ts!).len
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, set alone", "18:8: the tasks of `ts` can fail, and an error passed on by this `!` drops them, so their own errors would be lost: write `errdefer <ts` on the line after `ts` is declared, line 16", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    ts = Tasks[Int!]()
+    !ts.add(work("a", 50)&)
+    bad()!
+    (>ts!).len
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, loop name line", '''
+  a ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    jobs = List[Task[Int!]]()
+    !jobs.push(work("a", 50)&)
+    for t in <jobs
+      errdefer <t
+      bad()!
+      >t!
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, loop name alone", "19:10: the task `t` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write `errdefer <t` as the first line of the block that `t`, on line 18, heads", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    jobs = List[Task[Int!]]()
+    !jobs.push(work("a", 50)&)
+    for t in <jobs
+      bad()!
+      >t!
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, if as line", '''
+  a ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    o: Task[Int!]? = work("a", 50)&
+    if <o as t
+      errdefer <t
+      bad()!
+      >t!
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, if as alone", "18:10: the task `t` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write `errdefer <t` as the first line of the block that `t`, on line 17, heads", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    o: Task[Int!]? = work("a", 50)&
+    if <o as t
+      bad()!
+      >t!
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, generic alone", "16:3: `keep[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: an error passed on by this `!` drops `x` without waiting for it, so its own error would be lost: write `errdefer <x` as the first line of the function, or wait for it before the call, and pass what it gives", "19:8: here", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    keep(work("u", 50)&)!
+
+  fun keep[T](x: T) -> Int!
+    bad()!
+    <x
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, generic line", '''
+  u ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    keep(work("u", 50)&)!
+
+  fun keep[T](x: T) -> Int!
+    errdefer <x
+    bad()!
+    <x
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, generic line plain", '''
+  failed Bad.no
+  -1
+'''
+  error Bad
+    no
+    late
+
+  sub bad()!
+    return Bad.no
+
+  obj Noisy
+    n: Int
+    drop(!@)
+      print("drop", @n)
+
+  fun f() -> Int!
+    keep(1)! + keep(String("s"))! + keep(Noisy(n: 2))!
+
+  fun keep[T](x: T) -> Int!
+    errdefer <x
+    bad()!
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, room ternary", "21:8: the task `t` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write what `t`, on line 21, heads as a block, and `errdefer <t` first in it", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun f() -> Int!
+    o: Task[Int!]? = work("a", 5)&
+    num()! + >t! if <o as t else 0
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, room closure", "21:28: the task `t` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write what `t`, on line 21, heads as a block, and `errdefer <t` first in it", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun f() -> Int!
+    t = work("u", 5)&
+    time.within(1, |<t| num()! + >t!)!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, unnamed before", "23:24: the task `work(\"u\", 50)&` can fail, and it is made before `num()!` leaves, which drops it without waiting for it, so its error would be lost: bind `num()!` to a name first", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun pair(t: Task[Int!], n: Int) -> Int!
+    n + >t!
+
+  fun f() -> Int!
+    pair(work("u", 50)&, num()!)!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, unnamed moved", "25:12: the task `u` can fail, and it is moved before `num()!` leaves, which drops it without waiting for it, so its error would be lost: bind `num()!` to a name first", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun pair(t: Task[Int!], n: Int) -> Int!
+    n + >t!
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer <u
+    pair(<u, num()!)!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, unnamed all", "21:44: the task `work(\"a\", 5)&` can fail, and it is made before `num()!` leaves, which drops it without waiting for it, so its error would be lost: bind `num()!` to a name first", errors: 1
+  use std.task
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun f() -> Int!
+    x, y = task.all(work("a", 5)&, work("b", num()!)&)!
+    x + y
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, unnamed result", "26:14: the task `u` can fail, and it is moved before `num()!` leaves, which drops it without waiting for it, so its error would be lost: bind `num()!` to a name first", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun f() -> Int!
+    a, b = g()!
+    >a! + b
+
+  fun g() -> (Task[Int!], Int)!
+    u = work("u", 5)&
+    errdefer <u
+    return <u, num()!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, named first", '''
+  u ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun pair(t: Task[Int!], n: Int) -> Int!
+    n + >t!
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer <u
+    n = num()!
+    pair(<u, n)!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, unnamed last", '''
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun pair(t: Task[Int!], n: Int) -> Int!
+    n + >t!
+
+  fun f() -> Int!
+    n = num()!
+    pair(work("u", 5)&, n)!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, form defer", "10:9: `defer <u` would throw the error of `u` away on every way out, so a forgotten `>u!` would go unseen: write `<u`, or wait for it, before each way out, and for an error that leaves the function `errdefer <u`, straight after `u` is declared", errors: 1
+  use std.time
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    defer <u
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, form wait", "17:12: an `errdefer` body cannot move or drop `u`; of the names outside it, an `errdefer` may only give one up, alone on its line, straight after it is declared: `errdefer <u`", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer print(>u catch 0)
+    bad()!
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, form block", "18:5: an `errdefer` body cannot move or drop `u`; of the names outside it, an `errdefer` may only give one up, alone on its line, straight after it is declared: `errdefer <u`", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer
+      <u
+      print("x")
+    bad()!
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, form if", "21:3: `errdefer <u` stands straight after `u` is declared, and from there covers every error that leaves the function: write it on the line after that, line 20", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun maybe(k: Int) -> Int?
+    return none if k == 0
+    k
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer <u if maybe(1) != none
+    bad()!
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, form field", "10:12: an `errdefer` body cannot move a field out of `p`; it runs when the scope exits", errors: 1
+  error Bad
+    no
+    late
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    p = Two(a: String("a"), b: String("b"))
+    errdefer <p.a
+    bad()!
+    1
+
+  obj Two
+    a: String
+    b: String
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, form cannot fail", "10:3: `errdefer` runs only when the function fails, and `f` cannot fail: write `<u`, or wait for it, before each way out", errors: 1
+  use std.time
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun f() -> Int
+    u = work("u", 50)&
+    errdefer <u
+    >u catch 0
+
+  sub main()
+    print(f())
+
+test "errdefer drop, string line", '''
+  failed Bad.no
+  -1
+'''
+  error Bad
+    no
+    late
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    s = String("a long text that lives in the heap, surely")
+    errdefer <s
+    bad()!
+    s.len
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, partly moved", '''
+  failed Bad.no
+  -1
+'''
+  error Bad
+    no
+    late
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    p = Two(a: String("a"), b: String("b"))
+    errdefer <p
+    x = <p.a
+    bad()!
+    x.len
+
+  obj Two
+    a: String
+    b: String
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, order", '''
+  drop 3
+  drop 2
+  drop 1
+  failed Bad.no
+  -1
+'''
+  error Bad
+    no
+    late
+
+  sub bad()!
+    return Bad.no
+
+  obj Noisy
+    n: Int
+    drop(!@)
+      print("drop", @n)
+
+  fun f() -> Int!
+    a = Noisy(n: 1)
+    b = Noisy(n: 2)
+    errdefer <b
+    d = Noisy(n: 3)
+    bad()!
+    a.n + b.n + d.n
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, in list", '''
+  a ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    jobs = List[Task[Int!]]()
+    !jobs.push(work("a", 50)&)
+    bad()!
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, in optional", '''
+  a ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    o: Task[Int!]? = work("a", 50)&
+    bad()!
+    if <o as t
+      >t!
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, cannot fail", '''
+  failed Bad.no
+  -1
+'''
+  error Bad
+    no
+    late
+
+  fun plain(n: Int) -> Int
+    n
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u = plain(1)&
+    bad()!
+    >u
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, closure own alone", "18:10: the task `u` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write `errdefer <u` on the line after `u` is declared, line 17", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    g: fun() -> Int! = ||
+      u = work("u", 50)&
+      bad()!
+      >u!
+    g()!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, closure own line", '''
+  u ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    g: fun() -> Int! = ||
+      u = work("u", 50)&
+      errdefer <u
+      bad()!
+      >u!
+    g()!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, closure inside", '''
+  u ends
+  50
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    g: fun() -> Int! = || num()!
+    n = g() catch 0
+    n + >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, writes line", '''
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  sub bad()!
+    return Bad.no
+
+  fun fill(xs: !List[Int]) -> Int!
+    !xs.push(1)
+    time.sleep(ms: 20)!
+    1
+
+  fun f() -> Int!
+    xs: List[Int] = List()
+    t = fill(!xs)&
+    errdefer <t
+    bad()!
+    >t!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, writes alone", "18:8: the task `t` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write `errdefer <t` on the line after `t` is declared, line 17", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  sub bad()!
+    return Bad.no
+
+  fun fill(xs: !List[Int]) -> Int!
+    !xs.push(1)
+    time.sleep(ms: 20)!
+    1
+
+  fun f() -> Int!
+    xs: List[Int] = List()
+    t = fill(!xs)&
+    bad()!
+    >t!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, writes younger defer", "19:15: cannot use `xs` while a write view of it is still in use", "17:13: a write view of `xs` is made here", "21:6: `t` is dropped here, at the end of its scope, and waits for its task, which still uses the view", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  sub bad()!
+    return Bad.no
+
+  fun fill(xs: !List[Int]) -> Int!
+    !xs.push(1)
+    time.sleep(ms: 20)!
+    1
+
+  fun f() -> Int!
+    xs: List[Int] = List()
+    t = fill(!xs)&
+    errdefer <t
+    defer print(xs.len)
+    bad()!
+    >t!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, holder view", "14:3: cannot reassign `xs` while a read view of it is still in use", "12:18: a read view of `xs` is made here", "15:43: `h` is dropped here, at the end of its scope, and its `drop` body could still read the view", errors: 1
+  error Bad
+    no
+    late
+
+  fun maybe(k: Int) -> Int?
+    return none if k == 0
+    k
+
+  fun f() -> Int!
+    xs = List[Int]()
+    defer print(xs.len)
+    h = Holder(v: ?xs[..])
+    errdefer <h
+    xs = List()
+    return 1 if maybe(1) == none else Bad.no
+
+  obj Holder
+    v: []Int
+    drop(!@)
+      print(@v.len)
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, read later", "11:3: `errdefer <s` stands straight after `s` is declared, and from there covers every error that leaves the function: write it on the line after that, line 9", errors: 1
+  error Bad
+    no
+    late
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    s = String("abc")
+    v = ?s[..]
+    errdefer <s
+    defer print(v)
+    <s
+    bad()!
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, guard part", "21:23: the task `t` can fail, and an error passed on by this `!` drops it, so its own error would be lost: the `!` stands before the block that `t` heads, where `errdefer <t` could be written: bind what may fail to a name before that, or ask for it inside the block, after the line", "21:18: the task `t` can fail, and it is dropped where this condition fails, without being waited for, so its error would be lost: ask it inside, where `t` can be waited for, `>t!`, or thrown away, `<t`", errors: 2
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun f() -> Int!
+    o: Task[Int!]? = work("a", 5)&
+    if <o as t and num()! > 5
+      >t!
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, while as line", '''
+  a ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    jobs = List[Task[Int!]]()
+    !jobs.push(work("a", 50)&)
+    while !jobs.pop() as t
+      errdefer <t
+      bad()!
+      >t!
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, while as alone", "19:10: the task `t` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write `errdefer <t` as the first line of the block that `t`, on line 18, heads", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    jobs = List[Task[Int!]]()
+    !jobs.push(work("a", 50)&)
+    while !jobs.pop() as t
+      bad()!
+      >t!
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, arm line", '''
+  a ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    j: Job = .run(work("a", 5)&)
+    match <j
+      .run(t) =>
+        errdefer <t
+        bad()!
+        >t!
+      .idle => 1
+
+  enum Job
+    run(t: Task[Int!])
+    idle
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, arm alone", "19:12: the task `t` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write `errdefer <t` as the first line of the block that `t`, on line 18, heads", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    j: Job = .run(work("a", 5)&)
+    match <j
+      .run(t) =>
+        bad()!
+        >t!
+      .idle => 1
+
+  enum Job
+    run(t: Task[Int!])
+    idle
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, arm one line", "22:21: the task `t` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write what `t`, on line 22, heads as a block, and `errdefer <t` first in it", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun f() -> Int!
+    j: Job = .run(work("a", 5)&)
+    match <j
+      .run(t) => num()! + >t!
+      .idle => 1
+
+  enum Job
+    run(t: Task[Int!])
+    idle
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, arm line first", "11:16: `errdefer <t` stands on a line of its own, straight after `t` is declared: there is no room for it here, so write what this is part of as a block", errors: 1
+  use std.time
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun f() -> Int!
+    j: Job = .run(work("a", 5)&)
+    match <j
+      .run(t) => errdefer <t
+      .idle => pass
+    1
+
+  enum Job
+    run(t: Task[Int!])
+    idle
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, arm guard", "22:21: the task `t` can fail, and an error passed on by this `!` drops it, so its own error would be lost: the `!` stands before the block that `t` heads, where `errdefer <t` could be written: bind what may fail to a name before that, or ask for it inside the block, after the line", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun f() -> Int!
+    j: Job = .run(work("a", 5)&)
+    match <j
+      .run(t) if num()! > 1 => >t!
+      _ => 1
+
+  enum Job
+    run(t: Task[Int!])
+    idle
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, arm read", "19:7: `errdefer <t` gives up nothing: `t` is a view, which owns nothing", "18:10: `t` is bound but never read; leave its field out of the pattern", errors: 2
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    j: Job = .run(work("a", 5)&)
+    match j
+      .run(t) =>
+        errdefer <t
+        bad()!
+      .idle => pass
+    1
+
+  enum Job
+    run(t: Task[Int!])
+    idle
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, several line", '''
+  b ends
+  a ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    a, b = mk()
+    errdefer <b
+    errdefer <a
+    bad()!
+    >a! + >b!
+
+  fun mk() -> (Task[Int!], Task[Int!])
+    return work("a", 50)&, work("b", 50)&
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, several one missing", "18:8: the task `b` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write `errdefer <b` on the line after `b` is declared, line 16", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    a, b = mk()
+    errdefer <a
+    bad()!
+    >a! + >b!
+
+  fun mk() -> (Task[Int!], Task[Int!])
+    return work("a", 50)&, work("b", 50)&
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, several alone", "17:8: `a` and `b` can fail, and an error passed on by this `!` drops them, so their own errors would be lost: write an `errdefer` for each, straight after it is declared", "16:3: `a`: write `errdefer <a` on the line after `a` is declared, line 16", "16:6: `b`: write `errdefer <b` on the line after `b` is declared, line 16", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    a, b = mk()
+    bad()!
+    >a! + >b!
+
+  fun mk() -> (Task[Int!], Task[Int!])
+    return work("a", 50)&, work("b", 50)&
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, closure capture line", '''
+  u ends
+  50
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun maybe(k: Int) -> Int?
+    return none if k == 0
+    k
+
+  fun f() -> Int!
+    t = work("u", 5)&
+    n = time.within(1, |<t|
+      errdefer <t
+      num()! if maybe(1) == none
+      >t!
+    ) catch 0
+    n + 45
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, closure outer name", "22:5: `errdefer <u` stands straight after `u` is declared, and from there covers every error that leaves the function: write it on the line after that, line 20", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    g: fun() -> Int! = ||
+      errdefer <u
+      num()!
+    n = g() catch 0
+    n + >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, closure capture alone", "26:10: the task `t` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write `errdefer <t` as the first line of the closure", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun maybe(k: Int) -> Int?
+    return none if k == 0
+    k
+
+  fun f() -> Int!
+    t = work("u", 5)&
+    n = time.within(1, |<t|
+      num()! if maybe(1) == none
+      >t!
+    ) catch 0
+    n + 45
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, closure called again", "15:15: cannot give up captured `s`: the closure keeps what it captures for every call", errors: 1
+  error Bad
+    no
+    late
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun f() -> Int!
+    s = String("abc")
+    twice(|<s|
+      errdefer <s
+      num()! + s.len
+    )!
+
+  fun twice(g: ?fun() -> Int!) -> Int!
+    g()! + g()!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, closure called again drop", "15:6: cannot drop captured `s`: the closure keeps what it captures for every call", errors: 1
+  error Bad
+    no
+    late
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun f() -> Int!
+    s = String("abc")
+    twice(|<s|
+      <s
+      num()!
+    )!
+
+  fun twice(g: ?fun() -> Int!) -> Int!
+    g()! + g()!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, form parens", "17:13: an `errdefer` body cannot move or drop `u`; of the names outside it, an `errdefer` may only give one up, alone on its line, straight after it is declared: `errdefer <u`", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u = work("u", 5)&
+    errdefer (<u)
+    bad()!
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, form parens name", "17:12: an `errdefer` body cannot move or drop `u`; of the names outside it, an `errdefer` may only give one up, alone on its line, straight after it is declared: `errdefer <u`", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u = work("u", 5)&
+    errdefer <(u)
+    bad()!
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, form block one", "18:5: an `errdefer` body cannot move or drop `u`; of the names outside it, an `errdefer` may only give one up, alone on its line, straight after it is declared: `errdefer <u`", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u = work("u", 5)&
+    errdefer
+      <u
+    bad()!
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, form condition", "18:3: `errdefer <u` stands straight after `u` is declared, and from there covers every error that leaves the function: write it on the line after that, line 17", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    k = 1
+    u = work("u", 5)&
+    errdefer <u if k > 1
+    bad()!
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, form discard", "17:12: an `errdefer` body cannot move or drop `u`; of the names outside it, an `errdefer` may only give one up, alone on its line, straight after it is declared: `errdefer <u`", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u = work("u", 5)&
+    errdefer _ = <u
+    bad()!
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, form two names", "18:14: unexpected `,`", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    a = work("a", 5)&
+    b = work("b", 5)&
+    errdefer <a, <b
+    bad()!
+    >a! + >b!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, optional view", "18:3: `errdefer <v` gives up nothing: `v` is a view, which owns nothing", errors: 1
+  error Bad
+    no
+    late
+
+  sub bad()!
+    return Bad.no
+
+  obj Noisy
+    n: Int
+    drop(!@)
+      print("drop", @n)
+
+  fun f() -> Int!
+    n = Noisy(n: 1)
+    g(?n)!
+
+  fun g(v: (?Noisy)?) -> Int!
+    errdefer <v
+    bad()!
+    if v as w
+      return w.n
+    0
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, optional write view", "18:3: `errdefer <v` gives up nothing: `v` is a view, which owns nothing", errors: 1
+  error Bad
+    no
+    late
+
+  sub bad()!
+    return Bad.no
+
+  obj Noisy
+    n: Int
+    drop(!@)
+      print("drop", @n)
+
+  fun f() -> Int!
+    n = Noisy(n: 1)
+    g(!n)!
+
+  fun g(v: (!Noisy)?) -> Int!
+    errdefer <v
+    bad()!
+    if v as w
+      return w.n
+    0
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, module name", "9:3: `errdefer <limit` gives up nothing: `limit` is the module's, not the function's", errors: 1
+  error Bad
+    no
+    late
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    errdefer <limit
+    bad()!
+    1
+
+  limit = 5
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, type name", "14:3: `Noisy` names no value, so there is nothing to give up", errors: 1
+  error Bad
+    no
+    late
+
+  sub bad()!
+    return Bad.no
+
+  obj Noisy
+    n: Int
+    drop(!@)
+      print("drop", @n)
+
+  fun f() -> Int!
+    errdefer <Noisy
+    bad()!
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, unbound", "9:3: use of unbound name `nope`", errors: 1
+  error Bad
+    no
+    late
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    errdefer <nope
+    bad()!
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, plain data", "10:3: `errdefer <k` gives up nothing: `k` is plain data", errors: 1
+  error Bad
+    no
+    late
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    k = 1
+    errdefer <k
+    bad()!
+    k
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, a view", "11:3: `errdefer <v` gives up nothing: `v` is a view, which owns nothing", errors: 1
+  error Bad
+    no
+    late
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    s = String("abc")
+    v = ?s
+    errdefer <v
+    bad()!
+    v.len
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, a view param", "12:3: `errdefer <v` gives up nothing: `v` is a view, which owns nothing", errors: 1
+  error Bad
+    no
+    late
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    g(?String("abc"))!
+
+  fun g(v: ?String) -> Int!
+    errdefer <v
+    bad()!
+    v.len
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, self name", "14:14: an `errdefer` body cannot move or drop `@`; it runs when the scope exits", errors: 1
+  error Bad
+    no
+    late
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    Two(a: String("a")).go()!
+
+  obj Two
+    a: String
+    fun go(<@) -> Int!
+      errdefer <@
+      bad()!
+      1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, unnamed array", "20:34: the task `work(\"a\", 5)&` can fail, and it is made before `num()!` leaves, which drops it without waiting for it, so its error would be lost: bind `num()!` to a name first", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun f() -> Int!
+    ts = [work("a", 5)&, work("b", num()!)&]
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, unnamed nested", "26:23: the task `work(\"a\", 5)&` can fail, and it is made before `plain(num()!)` leaves, which drops it without waiting for it, so its error would be lost: bind `plain(num()!)` to a name first", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun plain(n: Int) -> Int
+    n
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun pair(t: Task[Int!], n: Int) -> Int!
+    n + >t!
+
+  fun f() -> Int!
+    pair(work("a", 5)&, plain(num()!))!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, named arg", "23:29: the task `work(\"a\", 5)&` can fail, and it is made before `num()!` leaves, which drops it without waiting for it, so its error would be lost: bind `num()!` to a name first", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun num() -> Int!
+    bad()!
+    1
+
+  fun pair(t: Task[Int!], n: Int) -> Int!
+    n + >t!
+
+  fun f() -> Int!
+    pair(t: work("a", 5)&, n: num()!)!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, rarely line", '''
+  u ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun maybe(k: Int) -> Int?
+    return none if k == 0
+    k
+
+  fun f() -> Int!
+    if maybe(1) == none
+      1
+    else
+      g(work("u", 50)&)!
+
+  fun g(t: Task[Int!]) -> Int!
+    rarely
+    errdefer <t
+    bad()!
+    >t!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, label line", "10:7: `errdefer <u` stands on a line of its own, straight after `u` is declared: there is no room for it here, so write what this is part of as a block", "10:3: a label names a loop, `match`, or `raw` block that `break` or `continue` can leave, or, on a line of its own, the block under it; `$a` on this statement would do nothing", errors: 2
+  use std.time
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    $a: errdefer <u
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, guarded line", "14:3: `errdefer <u` stands straight after `u` is declared, and from there covers every error that leaves the function: write it on the line after that, line 13", errors: 1
+  use std.time
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun maybe(k: Int) -> Int?
+    return none if k == 0
+    k
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer <u if maybe(1) == none
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, raw inside", "18:10: the task `u` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write `errdefer <u` on the line after `u` is declared, line 16", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    raw
+      bad()!
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, chain closure", '''
+  u ends
+  50
+'''
+  use std.time
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer <u
+    n = (0..3).map(|x| x * 2).sum()
+    n - 6 + >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, many bangs", "17:8: the task `u` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write `errdefer <u` on the line after `u` is declared, line 16", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    bad()!
+    bad()!
+    for _ in 0..3
+      bad()!
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, annotated", '''
+  u ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u: Task[Int!] = work("u", 50)&
+    errdefer <u
+    bad()!
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+test "errdefer drop, own wait in loop", '''
+  u ends
+  u ends
+  failed Bad.no
+  -1
+'''
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    for i in 0..2
+      u = work("u", 5)&
+      errdefer <u
+      bad()! if i == 1
+      >u!
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, main bang", "20:8: the task `u` can fail, and an error passed on by this `!` drops it, so its own error would be lost: write `errdefer <u` on the line after `u` is declared, line 19", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    1
+
+  sub main()!
+    u = work("u", 5)&
+    bad()!
+    >u!
+
+fail "errdefer drop, generic set", "9:3: `keep[Tasks[Int!]]` breaks a rule in the generic body, where `T = Tasks[Int!]` is a set of tasks that can fail: an error passed on by this `!` drops `x` without waiting for it, so its own error would be lost: write `errdefer <x` as the first line of the function, or wait for it before the call, and pass what it gives", "12:8: here", errors: 1
+  error Bad
+    no
+    late
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    keep(Tasks[Int!]())!
+
+  fun keep[T](x: T) -> Int!
+    bad()!
+    <x
+    1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, generic ret", "9:3: `keep[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: a `return` drops `x` without waiting for it, so its error would be lost: throw it away before the `return`, `<x`, or wait for it before the call, and pass what it gives", "13:3: here", "11:13: `errdefer <x` gives `x` up only where an error surely leaves the function, not at this `return`", errors: 1
+  use std.time
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  fun f() -> Int!
+    keep(work("u", 50)&)!
+
+  fun keep[T](x: T) -> Int!
+    errdefer <x
+    return 1
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+
+fail "errdefer drop, drop body block", "18:5: an `errdefer` body cannot move or drop `u`; of the names outside it, an `errdefer` may only give one up, alone on its line, straight after it is declared: `errdefer <u`", errors: 1
+  use std.time
+
+  error Bad
+    no
+    late
+
+  fun work(name: ?String, ms: Int) -> Int!
+    defer print(name, "ends")
+    time.sleep(ms: ms)!
+    ms
+
+  sub bad()!
+    return Bad.no
+
+  fun f() -> Int!
+    u = work("u", 50)&
+    errdefer
+      <u
+    bad()!
+    >u!
+
+  sub main()
+    r = f() catch |e|
+      print("failed", e)
+      -1
+    print(r)
+test "errdefer drop, held by a List", "end"
+  # A task in another value drops with its holder, unasked (CORE sentence 3).
+  error Bad
+    no
+
+  fun work(k: Int) -> Int!
+    return Bad.no if k == 0
+    k
+
+  sub main()
+    l: List[Task[Int!]] = List()
+    !l.push(work(0)&)
+    print("end")
+
+test "errdefer drop, held by an optional", "end"
+  error Bad
+    no
+
+  fun work(k: Int) -> Int!
+    return Bad.no if k == 0
+    k
+
+  sub main()
+    o: Task[Int!]? = work(0)&
+    print("end")
+
+test "errdefer drop, held by a field", "end"
+  error Bad
+    no
+
+  fun work(k: Int) -> Int!
+    return Bad.no if k == 0
+    k
+
+  obj Box
+    t: Task[Int!]
+
+  sub main()
+    b = Box(t: work(0)&)
+    print("end")
+
+test "errdefer drop, held by an enum's payload", "end"
+  error Bad
+    no
+
+  fun work(k: Int) -> Int!
+    return Bad.no if k == 0
+    k
+
+  enum Job
+    one(t: Task[Int!])
+    idle
+
+  sub main()
+    j = Job.one(work(0)&)
+    print("end")
+
+fail "errdefer drop, taken out by an arm", "16:10: the task `t` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost: wait for it, `>t!`, or handle its error with `catch`", errors: 1
+  # Taken out into a name of its own, it is asked again.
+  error Bad
+    no
+
+  fun work(k: Int) -> Int!
+    return Bad.no if k == 0
+    k
+
+  enum Job
+    one(t: Task[Int!])
+    idle
+
+  sub main()
+    j = Job.one(work(0)&)
+    match <j
+      .one(t) => print("held")
+      .idle => print("none")
+
+fail "errdefer drop, one of several results", "12:3: the task `t` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost: wait for it, `>t!`, or handle its error with `catch`", errors: 1
+  error Bad
+    no
+
+  fun work(k: Int) -> Int!
+    return Bad.no if k == 0
+    k
+
+  fun two() -> (Task[Int!], Int)
+    return work(0)&, 1
+
+  sub main()
+    t, n = two()
+    print(n)
+
+test "errdefer drop, optional field taken in a `defer`", '''
+  body
+  drop 1
+  none after true
+  -1
+  body
+  drop 1
+  none after true
+  3
+'''
+  # A deferred body may take an optional out of a field of an outer name: what
+  # it held is dropped there, once, and the field holds `none` after.
+  error Bad
+    no
+
+  obj Noisy
+    n: Int
+    drop(!@)
+      print("drop", @n)
+
+  obj Two
+    a: Noisy?
+    b: Int
+
+  fun check(k: Int) -> Int!
+    return Bad.no if k == 0
+    k
+
+  fun f(k: Int) -> Int!
+    u = Two(a: Noisy(n: 1), b: 2)
+    defer print("none after", u.a == none)
+    defer <u.a
+    print("body")
+    check(k)! + u.b
+
+  sub main()
+    print(f(0) catch -1)
+    print(f(1) catch -1)
+
+test "errdefer drop, optional field taken in a `errdefer`", '''
+  body
+  drop 1
+  none after true
+  -1
+  body
+  none after false
+  drop 1
+  3
+'''
+  # The same in an `errdefer`, which runs where the function fails: a body, not
+  # the line `errdefer <u`, which names a whole name.
+  error Bad
+    no
+
+  obj Noisy
+    n: Int
+    drop(!@)
+      print("drop", @n)
+
+  obj Two
+    a: Noisy?
+    b: Int
+
+  fun check(k: Int) -> Int!
+    return Bad.no if k == 0
+    k
+
+  fun f(k: Int) -> Int!
+    u = Two(a: Noisy(n: 1), b: 2)
+    defer print("none after", u.a == none)
+    errdefer <u.a
+    print("body")
+    check(k)! + u.b
+
+  sub main()
+    print(f(0) catch -1)
+    print(f(1) catch -1)
+

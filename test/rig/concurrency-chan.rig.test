@@ -21,6 +21,7 @@ test "chan producer and consumer", seeds: 20, "499500"
   ch = *Chan[Int](4)
   p = produce(+ch, 1000)&
   c = consume(+ch)&
+  errdefer <c
   >p!
   print(>c!)
 
@@ -33,6 +34,7 @@ test "chan many senders", seeds: 20, "8000 8"
 
   ch = *Chan[Int](16)
   ts = Tasks[Void!]()
+  errdefer <ts
   for 0..8
     !ts.add(produce(+ch, 1000)&)
   sum = 0
@@ -372,6 +374,7 @@ test "chan deadline and cancel", seeds: 20, '''
   n = time.within(ms: 5, |+a| (!a).recv()! ?? -1) catch -9
   print(n)
   t = wait_for(+a)&
+  errdefer <t
   time.sleep(ms: 1)!
   r = <t.cancel() catch |e|
     print(e)
@@ -693,6 +696,7 @@ test "chan close with a sender waiting panics in the sender", seeds: 20, timeout
   !ch.send(1)!
   r = task.isolate(|+ch|
     t = fill(+ch)&
+    errdefer <t
     time.sleep(ms: 5)!
     !ch.close()
     >t!
@@ -716,7 +720,9 @@ test "chan select named", seeds: 20, timeout: 10, "4"
   a = *Chan[Int](4)
   b = *Chan[Int](4)
   fa = feed(+a, 3)&
+  errdefer <fa
   fb = feed(+b, 2)&
+  errdefer <fb
   n = 0
   a_open = true
   b_open = true
@@ -1055,6 +1061,7 @@ test "chan select end before and after", seeds: 20, timeout: 10, "25 7"
     .done => a = >t
     .late => print("late")
   u = later(2)&
+  errdefer <u
   b = 0
   match task.select(done: ?u.on_end(), late: time.after(10))!
     .done => b = >u!
@@ -1074,6 +1081,7 @@ test "chan select end never", seeds: 20, timeout: 10, "late -1"
 
   g = *Chan[Int](1)
   t = stuck(+g)&
+  errdefer <t
   match task.select(done: ?t.on_end(), late: time.after(ms: 1))!
     .done => print(>t!)
     .late => print("late", <t.cancel() catch -1)
@@ -1098,6 +1106,7 @@ test "chan select end of a failing task", seeds: 20, timeout: 10, '''
 
   fun pick(x: Int) -> Int!
     t = half(x)&
+    errdefer <t
     match task.select(done: ?t.on_end(), late: time.after(1))!
       .done => >t!
       .late =>
@@ -1124,6 +1133,7 @@ test "chan select end canceled", seeds: 20, timeout: 10, '''
 
   fun watch(g: *Chan[Int], ready: *Chan[Int]) -> Int!
     t = stuck(+g)&
+    errdefer <t
     !ready.send(1)!
     match task.select(done: ?t.on_end())!
       .done => >t!
@@ -1131,6 +1141,7 @@ test "chan select end canceled", seeds: 20, timeout: 10, '''
   g = *Chan[Int](1)
   ready = *Chan[Int](1)
   w = watch(+g, +ready)&
+  errdefer <w
   _ = (!ready).recv()!
   print("watching")
   print(<w.cancel() catch -1)
@@ -1152,6 +1163,7 @@ test "chan select end race", seeds: 20, timeout: 10, '''
 
   g = *Chan[Int](1)
   a = gated(+g, 1)&
+  errdefer <a
   b = now(2)&
   match task.select(slow: ?a.on_end(), fast: ?b.on_end())!
     .slow => print("slow first")
@@ -1175,6 +1187,7 @@ test "chan select end beside a closed channel", seeds: 20, timeout: 10, '''
   c = *Chan[Int](1)
   !c.close()
   t = gated(+g)&
+  errdefer <t
   match task.select(got: !c.on_recv(), done: ?t.on_end())!
     .got(v?) => print(v)
     .got(none) => print("closed")
@@ -1198,6 +1211,7 @@ test "chan select end lost, then waited elsewhere", seeds: 20, timeout: 10, '''
     9
 
   fun watch(t: Task[Int!], ch: *Chan[Int]) -> Task[Int!]!
+    errdefer <t
     match task.select(got: !ch.on_recv(), done: ?t.on_end())!
       .got => print("lost")
       .done => print("won")
@@ -1212,6 +1226,7 @@ test "chan select end lost, then waited elsewhere", seeds: 20, timeout: 10, '''
   t = gated(+g)&
   w = watch(<t, +ch)&
   t2 = >w!
+  errdefer <t2
   !g.send(1)!
   time.sleep(ms: 5)!
   f = finish(<t2)&
@@ -1351,6 +1366,7 @@ test "chan select through a write view leaves the handle read-only", seeds: 20, 
 
   c = *Chan[Int](2)
   t = take(!c)&
+  errdefer <t
   !c.send(5)!
   r = ?c
   give(!c, 6)!
@@ -1414,7 +1430,9 @@ test "chan select races two write views", seeds: 20, timeout: 10, "3 3"
   a = *Chan[Int](4)
   b = *Chan[Int](4)
   fa = feed(+a, 3)&
+  errdefer <fa
   fb = feed(+b, 3)&
+  errdefer <fb
   n = drain(!a, !b)!
   >fa!
   >fb!
@@ -1519,6 +1537,7 @@ test "chan poll end", seeds: 20, timeout: 10, '''
 
   g = *Chan[Int](1)
   t = slow(+g)&
+  errdefer <t
   if task.poll(done: ?t.on_end()) == none
     print("running")
   !g.send(10)!
@@ -1577,6 +1596,7 @@ test "chan poll canceled", seeds: 20, timeout: 10, '''
   ready = *Chan[Int](1)
   go = *Chan[Int](1)
   t = drain(+ch, +ready, +go)&
+  errdefer <t
   _ = !ready.recv()!
   !ch.send(5)!
   !go.send(1)!
@@ -1596,6 +1616,7 @@ test "chan poll in a loop", seeds: 20, timeout: 10, "4950 100"
 
   ch = *Chan[Int](4)
   p = produce(+ch, 100)&
+  errdefer <p
   sum = 0
   count = 0
   open = true
@@ -1624,6 +1645,7 @@ test "chan poll spins with check", seeds: 20, timeout: 10, "4950"
 
   ch = *Chan[Int](2)
   p = produce(+ch, 100)&
+  errdefer <p
   sum = 0
   open = true
   while open

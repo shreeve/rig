@@ -503,6 +503,7 @@ fn unwritten(self: *Checker, home: *const sema.SemContext, body: *const sema.Bod
         .end => try a.print("throw it away with `<{s}` where that scope ends, or ", .{lost.name}),
         .some_paths => try a.print("throw it away on each path that still holds it, `<{s}`, or ", .{lost.name}),
         .earlier => try a.print("throw it away before that, `<{s}`, or ", .{lost.name}),
+        .passed_on => try a.print("write `errdefer <{s}` straight after it is declared, or ", .{lost.name}),
     };
     return .{ .method = method, .message = try a.print("{s}. Rig calls `{s}` by itself, so it is checked where the type is made, used or not: {s}wait for the task first, and make the type of what it gives", .{ f.message[0..std.mem.findScalarLast(u8, f.message, ':').?], method, discard }) };
 }

@@ -322,6 +322,7 @@ test "isolate waits asleep for a task in a wait no cancel ends", seeds: 20, time
   c = *Actor(Slow(n: 1))
   r = task.isolate(|+c|
     a = ask(+c)&
+    errdefer <a
     time.sleep(ms: 5)!
     x = pick([1, 2, 3], 9)
     x + >a!
@@ -586,5 +587,6 @@ test "isolate leaves a task cancelable after an actor's method panics inline", s
   sub main()
     a = *Actor(Box(n: 5))
     t = worker(+a)&
+    errdefer <t
     time.sleep(ms: 50)!
     print(<t.cancel() catch -1)
