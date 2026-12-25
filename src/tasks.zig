@@ -2371,9 +2371,9 @@ fn selectArms(place: u64, arms: anytype) anyerror!u32 {
 /// index, the locks let go and every other arm lost (`finishAll`). Null,
 /// still locked, when none can. Where several may, they are tried in this
 /// task's order for this select (`Turns`), and the one taken goes to its
-/// end: so between two times an arm is taken, each other arm is taken
-/// before it at most once. Where one may, there is nothing to choose, and
-/// the order stays as it is.
+/// end: so of the rounds in which an arm may complete, each other arm is
+/// taken in at most one before it is. Rounds in which it can't don't count.
+/// Where one may, there is nothing to choose, and the order stays as it is.
 inline fn armNow(place: u64, arms: anytype) ?u32 {
     const n = @typeInfo(@TypeOf(arms.*)).@"struct".field_types.len;
     if (n == 1) {
@@ -3780,6 +3780,24 @@ test "an arm taken goes behind every other, whose order stays, in one word or se
             }
         }
     }
+}
+
+test "a task that ends between a select's look and its watch claims the select" {
+    // Its end found no select to claim, so the arm does it (`EndArm.wait`):
+    // else a select on that task alone would wait for ever.
+    var fiber: rt.sched.Fiber = undefined;
+    var sel: Sel = .{ .fiber = &fiber };
+    var runs: rt.sched.Done = .{};
+    var ends: rt.sched.Done = .{};
+    var arms = .{ EndArm{ .done = &runs }, EndArm{ .done = &ends } };
+    try std.testing.expect(!arms[0].now() and !arms[1].now());
+    ends.finish();
+    arms[0].wait(&sel, 0);
+    try std.testing.expectEqual(Sel.open, sel.state.load(.seq_cst));
+    arms[1].wait(&sel, 1);
+    try std.testing.expectEqual(@as(u32, 2), sel.state.load(.seq_cst));
+    arms[0].unwait();
+    arms[1].unwait();
 }
 
 test "a task keeps the order of every select it runs, and of one select the 32 used last" {

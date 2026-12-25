@@ -6578,9 +6578,10 @@ that is a recorded fact.
   the index `selectArms` gives. Where several arms may complete at once,
   each task tries them in an order of its own for each select (told apart
   by its place, a hash of `@src()`, and by the channels and tasks of its
-  arms), and the arm taken goes to the end of it: between two times an
-  arm is taken, each other arm is taken before it at most once, whatever
-  else runs (`tasks.Turns`). The order is made when a select of the task
+  arms), and the arm taken goes to the end of it: of the rounds in which
+  an arm is ready, each other arm is taken in at most one before it is,
+  whatever else runs (`tasks.Turns`); rounds in which it isn't ready don't
+  count. The order is made when a select of the task
   first finds two arms ready, from an arm that a scrambled count picks,
   and freed as the task ends. A task keeps one for every select; for one
   select run on ever new channels, the 32 it used last. A plain send or
