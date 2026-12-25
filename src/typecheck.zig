@@ -860,6 +860,9 @@ pub const Checker = struct {
         /// The task that a wait, `>t`, a `<t.cancel()`, or a statement `<t`
         /// being checked ends.
         task_end: Sexp = .nil,
+        /// The arguments of the `task.all` being checked, which waits for
+        /// a task that gives a write view.
+        joined: []const Sexp = &.{},
         /// The value of the object or enum field, or the field default, being
         /// checked: a value holding a Cell may be made there (`cellMadeAway`).
         cell_home: Sexp = .nil,

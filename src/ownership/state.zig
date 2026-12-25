@@ -784,6 +784,9 @@ pub const Checker = struct {
     part_value: Value = .{},
     /// The binding whose value is being walked, for its diagnostics.
     binding: ?struct { name: []const u8, value: Sexp, rejected: bool = false } = null,
+    /// The innermost call being walked that waits for tasks it is given:
+    /// `<t.wait()`, `<t.cancel()`, `task.all` (`origins.keepsWriter`).
+    waits: Sexp = .nil,
     /// Walking the arguments of a call the type checker rejected.
     in_rejected_call: bool = false,
     /// The call being walked reaches its method through an API's witness

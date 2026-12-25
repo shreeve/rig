@@ -110,11 +110,69 @@ fn stillRunning(self: *Checker, ty: TypeId, v: Value) Error!Value {
 /// it writes through, of its self's value `recv` and its arguments' `args`,
 /// it writes until it ends, wherever the task goes (`Loan.running`).
 pub fn running(self: *Checker, node: Sexp, ty: TypeId, v: Value, recv: Value, args: []const Value) Error!Value {
+    if (!keptByCall(self, node) and try givesWriter(self, ty)) {
+        const shown = notes.spanText(self, node);
+        try notes.err(self, notes.startOf(self, node), "`{s}` is a task that gives a write view, so it stays where it is bound: `t = {s}`, then `w = >t`", .{ shown, shown });
+        return .{};
+    }
     const out = try self.arena().dupe(Loan, v.loans);
     const callee = ir.Call.callee(node);
     if (callee.isKind(.member) and !self.sema.isActorCall(node)) try markRunning(self, ty, ir.Member.object(callee), recv, out);
     for (ir.Call.args(node), args) |a, given| try markRunning(self, ty, lowering.argValue(a), given, out);
     return .{ .loans = out };
+}
+
+/// Whether `ty` is a task that gives a write view, `Task[!T]`, or one that
+/// holds a write view, by what an associated type is in this instance too.
+/// Such a task is never stored (docs/CORE.md §5).
+pub fn givesWriter(self: *const Checker, ty: ?TypeId) Error!bool {
+    const t = ty orelse return false;
+    if (!sema.isTask(self.sema, t)) return false;
+    const result = sema.taskResult(self.sema, t) orelse return false;
+    return sema.holdsWriteView(self.sema, result) or try again.writes(self, result);
+}
+
+/// Whether call `node` waits for the tasks it is given: `<t.wait()`, which
+/// `>t` is, `<t.cancel()`, and `task.all`.
+pub fn waitsForTasks(self: *const Checker, node: Sexp) bool {
+    const callee = ir.Call.callee(node);
+    if (!callee.isKind(.member)) return false;
+    if (self.sema.taskJoinOf(node) != null) return true;
+    if (!ir.Member.object(callee).isKind(.move)) return false;
+    const name = types.text(self, ir.Member.name(callee));
+    return std.mem.eql(u8, name, "wait") or std.mem.eql(u8, name, "cancel");
+}
+
+/// Whether the move of `v` at `pos` leaves a task that gives a write view
+/// where it is bound (docs/CORE.md §5): it is waited for or thrown away
+/// there, `>t`, `<t.cancel()`, `_ = <t`, or given to `task.all`, which waits
+/// for it. Reported where it goes anywhere else.
+pub fn keepsWriter(self: *Checker, v: state.Var, pos: u32) Error!bool {
+    if (!try givesWriter(self, v.ty)) return true;
+    if (self.waits.isKind(.call)) {
+        const callee = ir.Call.callee(self.waits);
+        if (movesAt(ir.Member.object(callee), pos)) return true;
+        if (self.sema.taskJoinOf(self.waits) != null) for (ir.Call.args(self.waits)) |a| if (movesAt(a, pos)) return true;
+    }
+    if (self.binding) |b| if (std.mem.eql(u8, b.name, "_") and movesAt(b.value, pos)) return true;
+    try notes.err(self, pos, "`{s}` is a task that gives a write view, so it stays where it is bound: wait for it there, `w = >{s}`, throw it away, `<{s}`, or give it to `task.all`", .{ v.name, v.name, v.name });
+    return false;
+}
+
+/// Whether the task `node` is bound to a name as it is made, or given
+/// straight to `task.all`.
+fn keptByCall(self: *const Checker, node: Sexp) bool {
+    if (self.binding) |b| if (sema.decisionKeyOf(b.value) == sema.decisionKeyOf(node)) return true;
+    if (!self.waits.isKind(.call) or self.sema.taskJoinOf(self.waits) == null) return false;
+    for (ir.Call.args(self.waits)) |a| if (sema.decisionKeyOf(a) == sema.decisionKeyOf(node)) return true;
+    return false;
+}
+
+/// Whether `e` is `<t` of the name at `pos`.
+fn movesAt(e: Sexp, pos: u32) bool {
+    if (!e.isKind(.move)) return false;
+    const name = ir.Move.operand(e);
+    return name == .src and name.src.pos == pos;
 }
 
 /// Mark those of a task's `loans` that its part `part`, whose value is

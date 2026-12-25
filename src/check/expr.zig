@@ -177,6 +177,15 @@ fn byteEscapes(self: *Checker, s: []const u8, pos: u32, i: usize) Error!usize {
     return end;
 }
 
+/// Whether `leaf`, a task of type `ty`, gives a write view and is given to the
+/// `task.all` being checked, `<t`, which waits for it (Core §5).
+fn givenToJoin(self: *const Checker, leaf: Sexp, ty: TypeId) bool {
+    const gives = sema.taskResult(self.ctx, ty) orelse return false;
+    if (!sema.holdsWriteView(self.ctx, gives)) return false;
+    for (self.expect.joined) |a| if (a.isKind(.move) and CompatCheck.sameSite(leaf, ir.Move.operand(a))) return true;
+    return false;
+}
+
 pub fn synthLeaf(self: *Checker, leaf: Sexp) Error!TypeId {
     const s = self.text(leaf);
     if (s.len == 0) return self.t().invalid_id;
@@ -204,7 +213,7 @@ pub fn synthLeaf(self: *Checker, leaf: Sexp) Error!TypeId {
     // A task given a write view is only waited for, canceled, or dropped
     // where it is bound: no other use of its name moves it on, a `return` or a last
     // value among them.
-    if (self.write_tasks.count() != 0 and !CompatCheck.sameSite(leaf, self.expect.task_end) and self.write_tasks.contains(id)) {
+    if (self.write_tasks.count() != 0 and !CompatCheck.sameSite(leaf, self.expect.task_end) and self.write_tasks.contains(id) and !givenToJoin(self, leaf, self.ctx.symbols.items[id].ty)) {
         try self.errAt(leaf, "`{s}` is a task that holds a write view while it runs, so it is only waited for, canceled, or thrown away where it is bound: `>{s}`", .{ s, s });
         return self.t().invalid_id;
     }

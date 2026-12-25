@@ -1,0 +1,727 @@
+# concurrency: tasks that give a write view, names starting `gives`
+# (CORE §5, "Write views are not stored").
+
+test "gives a write view to task.all", seeds: 20, release: true, '''
+  2 5
+  13
+  7 3 13
+'''
+  # `task.all` gives each task's value in order, as `>t` would, the write
+  # view first, last, or by a name.
+  use std.task
+
+  obj Acct
+    n: Int
+
+  fun pick(a: !Acct) -> !Acct
+    a.n += 1
+    !a
+
+  fun num(n: Int) -> Int
+    n
+
+  a = Acct(n: 1)
+  w, k = task.all(pick(!a)&, num(5)&)
+  print(w.n, k)
+  w.n += 10
+  k2, v = task.all(num(3)&, pick(!a)&)
+  print(v.n)
+  v.n = 7
+  t = pick(!a)&
+  x, i, j = task.all(<t, num(3)&, num(4)&)
+  x.n += i - 1 - k2 + j
+  print(7, i, x.n + 2)
+
+test "gives a write view, an optional and a fallible one, to task.all", seeds: 20, release: true, '''
+  9
+  0 9
+  no 9
+'''
+  use std.task
+
+  error Bad
+    no
+
+  obj Acct
+    n: Int
+
+  fun some(a: !Acct, yes: Bool) -> (!Acct)?
+    return none if not yes
+    !a
+
+  fun may(a: !Acct, yes: Bool) -> (!Acct)!
+    return Bad.no if not yes
+    !a
+
+  fun num(n: Int) -> Int
+    n
+
+  sub add(a: !Acct, yes: Bool)!
+    w, k = task.all(may(!a, yes)&, num(4)&)!
+    w.n += k
+
+  a = Acct(n: 1)
+  w, k = task.all(some(!a, true)&, num(4)&)
+  if <w as x
+    x.n += k
+  add(!a, true) catch |e| print(e)
+  print(a.n)
+  v, k2 = task.all(some(!a, false)&, num(0)&)
+  print(k2, 9) if v == none
+  add(!a, false) catch |e| print("no", a.n)
+
+test "gives a write view of an owner beside a task that fails", seeds: 40, release: true, '''
+  failed [1, 2, 3, 9]
+  drop 4
+'''
+  # The task that gives the view has ended before the caller has `a`
+  # again, and the view that is thrown away drops nothing.
+  use std.task
+  use std.time
+
+  # A rest that a cancel cuts short, and nothing else.
+  sub rest(n: Int)
+    time.sleep(ms: n) catch return
+
+  error Bad
+    no
+
+  obj Box
+    xs: List[Int]
+
+    drop(!@)
+      print("drop", @xs.len)
+
+  fun fill(b: !Box) -> !Box
+    for i in 1..4
+      rest(1)
+      !b.xs.push(i)
+    !b
+
+  fun bad(ms: Int) -> Int!
+    time.sleep(ms: ms)!
+    return Bad.no
+
+  sub both(b: !Box)
+    w, k = task.all(fill(!b)&, bad(1)&) catch return
+    !w.xs.push(k)
+
+  a = Box(xs: List())
+  both(!a)
+  !a.xs.push(9)
+  print("failed", a.xs)
+
+test "gives a write view beside a task that fails after it", seeds: 40, release: true, '''
+  failed [1, 9]
+'''
+  use std.task
+  use std.time
+
+  error Bad
+    no
+
+  fun fill(xs: !List[Int]) -> !List[Int]
+    !xs.push(1)
+    !xs
+
+  fun bad(ms: Int) -> Int!
+    time.sleep(ms: ms)!
+    return Bad.no
+
+  sub both(xs: !List[Int])
+    w, k = task.all(fill(!xs)&, bad(20)&) catch return
+    !w.push(k)
+
+  xs = List[Int]()
+  both(!xs)
+  !xs.push(9)
+  print("failed", xs)
+
+test "gives a write view, and the failure is passed on", seeds: 40, release: true, '''
+  Bad.no [1, 2, 3, 9]
+'''
+  # `!` leaves `both` with the error once the writer has ended.
+  use std.task
+  use std.time
+
+  # A rest that a cancel cuts short, and nothing else.
+  sub rest(n: Int)
+    time.sleep(ms: n) catch return
+
+  error Bad
+    no
+
+  fun fill(xs: !List[Int]) -> !List[Int]
+    for i in 1..4
+      rest(1)
+      !xs.push(i)
+    !xs
+
+  fun bad() -> Int!
+    return Bad.no
+
+  sub both(xs: !List[Int])!
+    w, k = task.all(fill(!xs)&, bad()&)!
+    !w.push(k)
+
+  xs = List[Int]()
+  both(!xs) catch |e|
+    !xs.push(9)
+    print(e, xs)
+
+test "gives a write view past a deadline", seeds: 40, release: true, '''
+  late [1, 2, 3, 9]
+'''
+  # The deadline ends the wait, which cancels the tasks and waits for
+  # the writer's end: it can't fail, and runs on.
+  use std.task
+  use std.time
+
+  # A rest that a cancel cuts short, and nothing else.
+  sub rest(n: Int)
+    time.sleep(ms: n) catch return
+
+  fun fill(xs: !List[Int]) -> !List[Int]
+    for i in 1..4
+      rest(30)
+      !xs.push(i)
+    !xs
+
+  fun slow() -> Int!
+    time.sleep(10)!
+    1
+
+  xs = List[Int]()
+  time.within(ms: 5, |!xs|
+    w, k = task.all(fill(!xs)&, slow()&)!
+    !w.push(k)
+  ) catch |_|
+    !xs.push(9)
+    print("late", xs)
+
+test "gives a write view in a task that is canceled", seeds: 40, release: true, '''
+  true [1, 2, 3, 9]
+'''
+  use std.task
+  use std.time
+
+  # A rest that a cancel cuts short, and nothing else.
+  sub rest(n: Int)
+    time.sleep(ms: n) catch return
+
+  fun fill(xs: !List[Int]) -> !List[Int]
+    for i in 1..4
+      rest(3)
+      !xs.push(i)
+    !xs
+
+  fun slow() -> Int!
+    time.sleep(10)!
+    1
+
+  sub both(xs: !List[Int])!
+    w, k = task.all(fill(!xs)&, slow()&)!
+    !w.push(k)
+
+  xs = List[Int]()
+  t = both(!xs)&
+  rest(1)
+  stopped = false
+  <t.cancel() catch |e|
+    stopped = true
+  !xs.push(9)
+  print(stopped, xs)
+
+test "gives a write view, none passed on by `?`", seeds: 20, release: true, '''
+  none [1, 9]
+'''
+  use std.task
+
+  fun fill(xs: !List[Int]) -> (!List[Int])?
+    !xs.push(1)
+    none
+
+  fun num(n: Int) -> Int
+    n
+
+  fun both(xs: !List[Int]) -> Int?
+    w, k = task.all(fill(!xs)&, num(3)&)
+    v = (<w)?
+    !v.push(k)
+    k
+
+  xs = List[Int]()
+  k = both(!xs)
+  !xs.push(9)
+  print(k, xs)
+
+test "gives a write view beside a task that panics", seeds: 20, '''
+  caught [1, 9]
+'''
+  # What the isolate runs owns all it writes.
+  use std.task
+
+  fun fill(xs: !List[Int]) -> !List[Int]
+    !xs.push(1)
+    !xs
+
+  fun crash(ys: ?List[Int], i: Int) -> Int
+    ys[i]
+
+  fun inside() -> Int
+    xs = List[Int]()
+    ys = List[Int]()
+    w, k = task.all(fill(!xs)&, crash(?ys, 3)&)
+    !w.push(k)
+    k
+
+  xs = List[Int]([1])
+  inside_ran = task.isolate(|| inside()) catch 9
+  !xs.push(inside_ran)
+  print("caught", xs)
+
+test "gives a write view, its place read where the wait failed", seeds: 20, release: true, '''
+  Bad.no 2
+  13
+  14
+'''
+  # The task has ended with an error, so no view of `a` is left.
+  use std.task
+
+  error Bad
+    no
+
+  obj Acct
+    n: Int
+
+  fun may(a: !Acct, yes: Bool) -> (!Acct)!
+    a.n += 1
+    return Bad.no if not yes
+    !a
+
+  fun num(n: Int) -> Int
+    n
+
+  # A name's task, and one made in the call.
+  sub named(a: !Acct)
+    u = may(!a, false)&
+    v, k = task.all(<u, num(3)&) catch return
+    v.n += k
+
+  sub made(a: !Acct)
+    x, k = task.all(may(!a, false)&, num(3)&) catch return
+    x.n += k
+
+  a = Acct(n: 1)
+  t = may(!a, false)&
+  w = >t catch |e|
+    print(e, a.n)
+    !a
+  w.n += 0
+  a.n += 10
+  named(!a)
+  print(a.n)
+  made(!a)
+  print(a.n)
+
+test "gives a write view, its place written where the wait was canceled", seeds: 40, release: true, '''
+  task.Error.canceled 11
+'''
+  use std.time
+
+  # A rest that a cancel cuts short, and nothing else.
+  sub rest(n: Int)
+    time.sleep(ms: n) catch return
+
+  obj Acct
+    n: Int
+
+  fun slow(a: !Acct) -> (!Acct)!
+    a.n += 1
+    time.sleep(10)!
+    a.n += 100
+    !a
+
+  a = Acct(n: 0)
+  t = slow(!a)&
+  rest(1)
+  w = <t.cancel() catch |e|
+    a.n = 11
+    print(e, a.n)
+    return
+  w.n += 1
+
+test "gives a write view, its place written where the wait ran into a deadline", seeds: 40, release: true, '''
+  task.Error.timeout 8
+  8
+'''
+  # The wait that is cut short cancels the task and waits for its end.
+  use std.time
+
+  # A rest that a cancel cuts short, and nothing else.
+  sub rest(n: Int)
+    time.sleep(ms: n) catch return
+
+  obj Acct
+    n: Int
+
+  fun slow(a: !Acct) -> (!Acct)!
+    for _ in 0..3
+      rest(20)
+      a.n += 1
+    time.sleep(10)!
+    !a
+
+  sub late(a: !Acct)
+    t = slow(!a)&
+    w = >t catch |e|
+      a.n += 5
+      print(e, a.n)
+      return
+    w.n += 100
+
+  a = Acct(n: 0)
+  time.within(ms: 5, |!a| late(!a)) catch |e| print(e)
+  print(a.n)
+
+fail "gives a write view, its place read after the wait while the view lives", "cannot use `a.n` while a write view of `a` is still in use", errors: 1
+  # Only where the wait failed is there no view.
+  error Bad
+    no
+
+  obj Acct
+    n: Int
+
+  fun may(a: !Acct, yes: Bool) -> (!Acct)!
+    return Bad.no if not yes
+    !a
+
+  a = Acct(n: 1)
+  t = may(!a, true)&
+  w = >t catch return
+  print(a.n)
+  w.n += 1
+
+fail "gives a write view, another task's place read where the wait failed", "cannot use `b.n` while a write view of `b` is still in use", errors: 1
+  # `u` still runs in the handler.
+  error Bad
+    no
+
+  obj Acct
+    n: Int
+
+  fun may(a: !Acct, yes: Bool) -> (!Acct)!
+    return Bad.no if not yes
+    !a
+
+  a = Acct(n: 1)
+  b = Acct(n: 1)
+  u = may(!b, true)&
+  t = may(!a, false)&
+  w = >t catch |_|
+    print(b.n)
+    !a
+  w.n += 1
+  _ = >u catch return
+
+fail "gives a write view, its place read while the view lives", "cannot use `a.n` while a write view of `a` is still in use", errors: 1
+  use std.task
+
+  obj Acct
+    n: Int
+
+  fun pick(a: !Acct) -> !Acct
+    !a
+
+  fun num(n: Int) -> Int
+    n
+
+  a = Acct(n: 1)
+  w, k = task.all(pick(!a)&, num(5)&)
+  print(a.n)
+  w.n += k
+
+fail "gives a write view, another task's place written while the view lives", "cannot assign to `b.n` while a read view of `b` is still in use", errors: 1
+  # What the write view keeps is every view the call's tasks were given.
+  use std.task
+
+  obj Acct
+    n: Int
+
+  fun pick(a: !Acct) -> !Acct
+    !a
+
+  fun look(a: ?Acct) -> Int
+    a.n
+
+  a = Acct(n: 1)
+  b = Acct(n: 2)
+  w, k = task.all(pick(!a)&, look(?b)&)
+  b.n = 3
+  w.n += k
+
+fail "gives two write views to task.all", "`task.all` gives one write view at most, and `pick(!a)&` and `pick(!b)&` each give one: wait for one of them on its own, `t = f(!x)&`, then `w = >t`", errors: 1
+  use std.task
+
+  obj Acct
+    n: Int
+
+  fun pick(a: !Acct) -> !Acct
+    !a
+
+  a = Acct(n: 1)
+  b = Acct(n: 2)
+  v, w = task.all(pick(!a)&, pick(!b)&)
+  v.n += 1
+  w.n += 1
+
+fail "gives a write view beside a read view", "`see(?b)&` gives a view, `?Acct`, beside the write view `pick(!a)&` gives, and what `task.all` gives keeps every view its tasks were given, so both would view `a`: wait for `see(?b)&` on its own, `>t`", errors: 1
+  use std.task
+
+  obj Acct
+    n: Int
+
+  fun pick(a: !Acct) -> !Acct
+    !a
+
+  fun see(a: ?Acct) -> ?Acct
+    ?a
+
+  a = Acct(n: 1)
+  b = Acct(n: 2)
+  w, r = task.all(pick(!a)&, see(?b)&)
+  w.n += r.n
+
+fail "gives a write view, the same place given twice", "cannot use `a` while a write view of it is still in use", errors: 1
+  use std.task
+
+  obj Acct
+    n: Int
+
+  fun pick(a: !Acct) -> !Acct
+    !a
+
+  fun look(a: ?Acct) -> Int
+    a.n
+
+  a = Acct(n: 1)
+  w, k = task.all(pick(!a)&, look(?a)&)
+  w.n += k
+
+fail "gives a value and writes, given to task.all", "this task holds a write view while it runs, so it stays where it is bound: `t = bump(!a)&`, then `>t`", errors: 1
+  use std.task
+
+  obj Acct
+    n: Int
+
+  fun bump(a: !Acct) -> Int
+    a.n += 1
+    a.n
+
+  fun num(n: Int) -> Int
+    n
+
+  a = Acct(n: 1)
+  j, k = task.all(bump(!a)&, num(3)&)
+  print(j, k)
+
+test "gives a write view to a closure called once", seeds: 20, '''
+  2 1
+  2 0
+  3
+'''
+  # It is waited for in the closure, thrown away there, or given to
+  # `task.all` there.
+  use std.task
+  use std.time
+
+  obj Acct
+    n: Int
+
+  fun pick(a: !Acct) -> !Acct
+    a.n += 1
+    !a
+
+  fun num(n: Int) -> Int
+    n
+
+  a = Acct(n: 0)
+  t = pick(!a)&
+  k = time.within(5, |<t|
+    w = >t
+    w.n += 1
+    w.n - 1
+  ) catch 9
+  print(a.n, k)
+  b = Acct(n: 0)
+  u = pick(!b)&
+  j = time.within(5, |<u|
+    <u
+    0
+  ) catch 9
+  print(b.n + 1, j)
+  v = pick(!b)&
+  i = time.within(5, |<v|
+    w, n = task.all(<v, num(1)&)
+    w.n + n
+  ) catch 9
+  print(i)
+
+fail "gives a write view, moved in a closure called once", "`t` is a task that gives a write view, so it stays where it is bound: wait for it there, `w = >t`, throw it away, `<t`, or give it to `task.all`", errors: 1
+  use std.time
+
+  obj Acct
+    n: Int
+
+  fun pick(a: !Acct) -> !Acct
+    !a
+
+  a = Acct(n: 1)
+  t = pick(!a)&
+  k = time.within(5, |<t|
+    u = <t
+    w = >u
+    w.n
+  ) catch 0
+  print(k)
+
+fail "gives a write view, moved in a branch in a closure called once", "`t` is a task that gives a write view, so it stays where it is bound: wait for it there, `w = >t`, throw it away, `<t`, or give it to `task.all`", errors: 2
+  use std.time
+
+  obj Acct
+    n: Int
+
+  fun pick(a: !Acct) -> !Acct
+    !a
+
+  a = Acct(n: 1)
+  t = pick(!a)&
+  k = time.within(5, |<t|
+    u = <t if 1 > 2 else <t
+    w = >u
+    w.n
+  ) catch 0
+  print(k)
+
+fail "gives a write view, held by a closure not called once", "`t` is a task that gives a write view, and only a closure called once, as `time.within` calls its own, may take it: wait for it first, `w = >t`, and capture `!w`", errors: 1
+  obj Acct
+    n: Int
+
+  fun pick(a: !Acct) -> !Acct
+    !a
+
+  a = Acct(n: 1)
+  t = pick(!a)&
+  f = |<t| 1
+  print(f())
+
+test "gives a write view, waited for before a closure", "2"
+  # What the message writes instead.
+  obj Acct
+    n: Int
+
+  fun pick(a: !Acct) -> !Acct
+    a.n += 1
+    !a
+
+  a = Acct(n: 1)
+  t = pick(!a)&
+  w = >t
+  f = |!w| w.n
+  print(f())
+
+test "gives a value and writes, moved in a closure called once", seeds: 20, "2 1"
+  # A task that gives no write view may go on in the closure, and ends
+  # there.
+  use std.time
+
+  obj Acct
+    n: Int
+
+  fun bump(a: !Acct) -> Int
+    a.n += 1
+    a.n
+
+  a = Acct(n: 1)
+  t = bump(!a)&
+  k = time.within(5, |<t|
+    l = [<t]
+    l.len
+  ) catch 0
+  print(a.n, k)
+
+test "gives an item that is a write view, waited for", seeds: 20, "4"
+  api Src
+    type Item
+    fun get(!@) -> Item from @
+
+  obj Acct
+    n: Int
+
+  obj One: Src
+    a: Acct
+
+    fun get(!@) -> !Acct from @
+      @a.n += 1
+      !@a
+
+  sub go[S: Src + Sends, S.Item: Sends](s: !S, f: sub(S.Item))
+    t = !s.get()&
+    f(>t)
+
+  sub twice(a: !Acct)
+    a.n *= 2
+
+  s = One(a: Acct(n: 1))
+  go(!s, twice)
+  print(s.a.n)
+
+fail "gives an item that is a write view, stored in a closure called once", "`go[One]` breaks a rule in the generic body, where `S.Item = !Acct` is a write view, or holds one: `t` is a task that gives a write view, so it stays where it is bound: wait for it there, `w = >t`, throw it away, `<t`, or give it to `task.all`", errors: 1
+  use std.time
+
+  api Src
+    type Item
+    fun get(!@) -> Item from @
+
+  obj Acct
+    n: Int
+
+  obj One: Src
+    a: Acct
+
+    fun get(!@) -> !Acct from @
+      !@a
+
+  fun go[S: Src + Sends, S.Item: Sends](s: !S) -> Int
+    t = !s.get()&
+    time.within(5, |<t|
+      l = [<t]
+      l.len
+    ) catch 0
+
+  s = One(a: Acct(n: 1))
+  print(go(!s))
+
+test "gives an item that is an Int, stored in a closure called once", seeds: 20, "1"
+  # The same body is accepted where the item is no write view.
+  use std.time
+
+  api Src
+    type Item
+    fun get(!@) -> Item from @
+
+  obj One: Src
+    n: Int
+
+    fun get(!@) -> Int
+      @n
+
+  fun go[S: Src + Sends, S.Item: Sends](s: !S) -> Int
+    t = !s.get()&
+    time.within(5, |<t|
+      l = [<t]
+      l.len
+    ) catch 0
+
+  s = One(n: 1)
+  print(go(!s))
