@@ -161,8 +161,8 @@ host.
 ### Who reviews
 
 Trig's sign-off, the judge diffs, and the lists of `wrong` go to an independent reviewer
-who did not write the change (approved by the owner, 2026-12-25; 0.7.11's page said "a
-person").
+who did not write the change (approved by the owner, 2026-12-25; this page said "a
+person" in 0.7.11).
 
 - **The reviewer can be an AI,** and the release notes say so where reviewers are.
 - **Author and reviewer are named rightly.** The review notes of a release name both for each
