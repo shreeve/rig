@@ -137,9 +137,12 @@ pub fn givesWriter(self: *const Checker, ty: ?TypeId) Error!bool {
 pub fn waitsForTasks(self: *const Checker, node: Sexp) bool {
     const callee = ir.Call.callee(node);
     if (!callee.isKind(.member)) return false;
-    const name = types.text(self, ir.Member.name(callee));
     const object = ir.Member.object(callee);
-    if (!object.isKind(.move)) return std.mem.eql(u8, name, "all") and self.sema.taskJoinOf(node) != null;
+    const moved = object.isKind(.move);
+    // Most calls wait for nothing: their method's name isn't read.
+    if (!moved and self.sema.facts.task_joins.count() == 0) return false;
+    const name = types.text(self, ir.Member.name(callee));
+    if (!moved) return std.mem.eql(u8, name, "all") and self.sema.taskJoinOf(node) != null;
     if (!std.mem.eql(u8, name, "wait") and !std.mem.eql(u8, name, "cancel")) return false;
     // A method of the program's own may have either name.
     return sema.isTask(self.sema, types.exprType(self, ir.Move.operand(object)) orelse return false);
