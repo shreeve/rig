@@ -259,14 +259,18 @@ sub main()
   release page). After `w = (m.get(0) ?? return).r`, it refuses a change of `m` while `w` is still to be read, though
   `w` views what `r` viewed and not the Map. The compiler accepts it, and is right. A mend is written and
   not taken in, since it lets the checker accept more ([HANDOFF](../HANDOFF.md#what-waits)). Not scheduled.
+- **SPEC forbids a swap of values that hold a view, and `rig` accepts some** (found 2026-12-25). `rig` refuses it
+  where the written type holds a `?T`, a `!T`, or a slice. It accepts an object with a `?String`, as an example in
+  SPEC does, and most swaps in a generic body, whatever the `T`. We tested it, and found nothing unsafe
+  ([0.7.14's known limits](releases/v0.7.14.md#known-limits)). Which of the two is to change is open. Not scheduled.
 - **The signatures of `Map.add_made` and `HashMap.add_made`** (0.7.10's notes, for
   0.7.11; then for 0.7.12). They do not say that the Map may keep a view that `make`
   gives it. No program shows it: one reaches them only through `ensure_with`, and there the compiler
   refuses every `V` that can hold a view. Not scheduled.
-- **Text viewed after `??` or `catch`, given to a generic call** (the local tag
-  `archive/trial-rewrites`; HANDOFF named it for 0.7.12). It is refused, though the same `??` is
-  right where no `T` is worked out. Not scheduled: it can land only after every program that the
-  tag newly refuses is explained (owner, 2026-12-24). It also lacks the test areas, a
+- **Text viewed after `??` or `catch`, given to a generic call** (kept as
+  `refs/keep/trial-rewrites`; HANDOFF named it for 0.7.12). It is refused, though the same `??` is
+  right where no `T` is worked out. Not scheduled: it can land only after every program that this
+  work newly refuses is explained (owner, 2026-12-24). It also lacks the test areas, a
   count of its cost, and a review.
 
 ```rig pending

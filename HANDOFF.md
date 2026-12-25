@@ -66,26 +66,30 @@ Smaller work, with its programs, is in the [backlog](docs/internals/backlog.md).
 
 ## What waits
 
-`main` is the only branch, here and on GitHub. Work that isn't in it is kept as tags. These five are **local tags,
-not on GitHub**; they are in a git bundle too:
+`main` is the only branch, here and on GitHub. Work that isn't in it is kept under `refs/keep/` in the owner's
+repository, **not on GitHub**, and in a git bundle. `git for-each-ref refs/keep` lists it, and
+`git worktree add -b NAME PATH refs/keep/NAME` starts work from it:
 
-| Tag | What it holds | Why it isn't in `main` | What it would need |
+| Under `refs/keep/` | What it holds | Why it isn't in `main` | What it would need |
 |---|---|---|---|
-| `archive/cheaper` | Ten small speed-ups of the compiler. Together the check takes 0.83% less time on our workload, and 0.57% less on Trig | It is speed work, and no single one is shown to help by itself. A review found the same answers with and without each | Two small corrections that the review asks for, then the gates |
-| `archive/trial-rewrites` | Text viewed after `??` or `catch`, given to a generic call, is accepted | It newly refuses some programs, about 1 in 4,000 in parts of the test grid | Each of those explained, the test areas, the count of its cost, a review |
-| `archive/writing-tasks-all` | `task.all` takes tasks that write and give no write view | It only accepts more, which is a feature | The owner's yes, then a review and the gates |
-| `archive/guard-second` | Another baseline for the check guard, taken on a quiet machine | It tightens the times, but loosens the limit on instructions by 0.7% | Limits set from calibration runs, never looser than today's |
-| `archive/ref-9-map-keys` | The reference checker accepts a slice taken out of a Map's value, once the Map changes, as `rig` does | It lets a check accept more: 72 more of 1,734 test programs, all clean with the sanitizer | The owner's yes |
+| `cheaper`; each step alone: `cheaper-trial-1` to `-10` | Ten small speed-ups of the compiler. Together the check takes 0.83% less time on our workload, and 0.57% less on Trig | It is speed work, and no single one is shown to help by itself. A review found the same answers with and without each | Two small corrections that the review asks for, then the gates |
+| `trial-rewrites` | Text viewed after `??` or `catch`, given to a generic call, is accepted | It newly refuses some programs, about 1 in 4,000 in parts of the test grid | Each of those explained, the test areas, the count of its cost, a review |
+| `writing-tasks-all` | `task.all` takes tasks that write and give no write view | It only accepts more, which is a feature | The owner's yes, then a review and the gates |
+| `guard-second` | Another baseline for the check guard, taken on a quiet machine | It tightens the times, but loosens the limit on instructions by 0.7% | Limits set from calibration runs, never looser than today's |
+| `ref-9-map-keys` | The reference checker accepts a slice taken out of a Map's value, once the Map changes, as `rig` does | It lets a check accept more: 72 more of 1,734 test programs, all clean with the sanitizer | The owner's yes |
+| `swap-views-kept-back` | Generators and tests of swaps of values that hold views | The tests would fix what `rig` accepts, and SPEC says otherwise | An answer to the question on swaps below |
 
-Two more are on GitHub: `archive/debug-trial`, the everyday core with a Debug `rig`, which nobody has timed, and
+Two tags on GitHub also wait: `archive/debug-trial`, the everyday core with a Debug `rig`, which nobody has timed, and
 `archive/fast-gate`, a cached core gate that is not proven. The other `archive/*` tags are closed
 work; [archive-tags.md](docs/history/records/archive-tags.md) says what they hold.
 
 **Open questions for the owner.** None is urgent, and until there is an answer all stays as it is:
 
-- Take in the ten speed-ups of `archive/cheaper`?
+- SPEC forbids a swap of values that hold views, and `rig` accepts some of them
+  ([0.7.14's known limits](docs/releases/v0.7.14.md#known-limits)). Which of the two is to change?
+- Take in the ten speed-ups of `cheaper`?
 - New limits for the time of `rig check`, once the calibration runs are done?
-- Take in `archive/ref-9-map-keys`?
+- Take in `ref-9-map-keys`?
 - The test `oracle.trig` takes 199 to 217 seconds of its 300: split it, or raise the limit?
 - One review of how the reference checker treats views held in other values?
 - Is the compiler to accept the safe programs that it refuses and CORE allows?
@@ -95,8 +99,9 @@ work; [archive-tags.md](docs/history/records/archive-tags.md) says what they hol
 Run this from a fresh worktree of `origin/main`, never the main checkout:
 
 ```sh
-git -c fetch.prune=false -c fetch.pruneTags=false fetch --tags origin   # never plain: pruneTags deletes the local tags above
+git fetch --tags origin
 git ls-remote --heads origin           # main alone
+git for-each-ref refs/keep             # in the owner's repository: what waits, above
 git worktree list                      # the main checkout, plus this one
 gh pr list                             # none
 git describe --tags origin/main        # v0.7.14-N-g...
