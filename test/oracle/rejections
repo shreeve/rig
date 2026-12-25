@@ -7949,3 +7949,11 @@ test/reject/concurrency/gives_a_write_view_beside_a_read_view.rig main
 test/reject/concurrency/gives_a_write_view_beside_a_view_that_could_see_what_it_writes.rig main
 test/reject/concurrency/gives_an_item_that_is_a_write_view,_made_from_an_item_and_put_into_a_List.rig main
 test/reject/concurrency/gives_an_item_that_is_a_write_view,_stored_in_a_closure_called_once.rig main
+test/reject/ownership/loop_element_stores_param_view.rig f
+test/reject/ownership/store_through_loop_element_outlives.rig main
+test/reject/probes/optwrite-relax-p02-for-write.rig main
+test/reject/probes/optwrite-relax-p03-for-write-chain.rig main
+test/reject/probes/rev255-h07_for_write_holder.rig main
+test/reject/probes/rev255-h07d_for_write_direct_store.rig main
+test/reject/probes/review-results-p02_for_write.rig main
+test/reject/probes/review-results-p03_for_write_chain.rig main

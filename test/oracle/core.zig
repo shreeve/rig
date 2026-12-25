@@ -123,6 +123,10 @@ pub const Var = struct {
     /// A binding that sees an owner's payload through a view (`match s`,
     /// `if ?o as x`): it reads and views what it sees, never moves it.
     alias: bool = false,
+    /// The source of a `for` that sees an array of views where it stands
+    /// (`for x in ?a`), typed as the array: it points at the array, as
+    /// well as into what the array's views see (`Func.keeps`).
+    walks: bool = false,
     /// A task (`Task[T]`), whose write loans keep it where it is bound
     /// (T2).
     task: bool = false,

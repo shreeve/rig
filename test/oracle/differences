@@ -54,12 +54,6 @@ vlit.bare.kept main prod-rejects prod-strict `x = keep(.dot)` keeps a view of a 
 test/reject/probes/review-copies-2-q06a-catch-handler-block-local-copyout.rig main prod-rejects prod-strict a handler block ending in `?loc`, copied out after the block
 test/reject/probes/review-copies-2-q06f-catch-handler-block-int-copyout.rig main prod-rejects prod-strict a handler block ending in `?loc` of an Int, copied out after the block
 
-# A `for x in !l` element's write view stores a view of a local of the
-# body into the List, which outlives the iteration; the oracle does not
-# carry the store into the List's loans through the loop's element.
-test/reject/probes/review-results-p02_for_write.rig main prod-rejects ref-gap `!x.put(?d)` of a `for x in !l` element, with `d` local to the body
-test/reject/probes/review-results-p03_for_write_chain.rig main prod-rejects ref-gap `!w.put(?d)` through `w = !x`, a write view of the element
-
 # A `(!T)?` parameter holds the caller's write view: every unwrapping of
 # it (`w?`, `w ?? e`, `if <w as x`, a call's `!` or `catch`, a local or
 # capture holding it) writes into what the caller owns, which outlives the
@@ -113,12 +107,6 @@ test/reject/probes/optwrite-review-d01-generic-put.rig set prod-rejects ref-gap 
 # to, what the caller owns is rejected, though it views only what the
 # caller's write view reaches (Core sentence 7).
 test/reject/probes/optwrite-review-a01-cross-param-ok.rig set prod-rejects prod-strict a view reached through a local holding a parameter's write view counts as the function's own
-
-# A `for x in !l` binding writes into the List's element, which outlives
-# the loop body: a view of a local of the body stored through it ends
-# first. The oracle does not follow the binding's write view to the List.
-test/reject/probes/optwrite-relax-p02-for-write.rig main prod-rejects ref-gap `!x.put(?d)` through a `for x in !l` binding, with `d` local to the body
-test/reject/probes/optwrite-relax-p03-for-write-chain.rig main prod-rejects ref-gap `!w.put(?d)` through `w = !x` of a `for x in !l` binding, with `d` local to the body
 
 # A method whose `from` names a path of self (`from @text`) returns views
 # of that path only (Core s7, "The body is checked against the path").
@@ -187,8 +175,6 @@ test/reject/ownership/once_called_in_a_loop.rig looped prod-rejects ref-gap `f` 
 test/reject/ownership/once_handed_to_a_closure_parameter.rig handed prod-rejects ref-gap `f` is called at most once (`once`), so it is only called, `f()`, or passed to another `once` parameter
 test/reject/ownership/origin_self_path_eight_fields.rig L7.get prod-rejects ref-gap `get` returns a view of `@a.b.c.d.e.f.g.j`, but its signature says it views only `@a.b.c.d.e.f.g.i`
 test/reject/ownership/slice_of_view_result.rig main prod-rejects ref-gap a view reached through `get(!h)` outlives its statement, which holds `get(!h)`, itself a view, only while it runs
-test/reject/probes/rev255-h07_for_write_holder.rig main prod-rejects ref-gap cannot drop `t` while a read view of it is still in use
-test/reject/probes/rev255-h07d_for_write_direct_store.rig main prod-rejects ref-gap cannot store a view of `t` in `x.src`: `x` views `xs`, which outlives it
 test/reject/probes/rev255-v04_write_chain_keeps_17.rig put prod-rejects prod-strict this store is too complex for the ownership checker
 test/reject/probes/rev255-y01_self_view_via_keeps.rig main prod-rejects ref-gap cannot let this call store a view of `o.h2` in `o.h`: a value never holds a view of itself
 test/reject/probes/review-cell-mark-1-p72_view_into_holder_cellvec.rig put prod-rejects ref-gap cannot store a view of `s` in a `Cell`: every handle to it could reach the view
