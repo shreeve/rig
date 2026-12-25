@@ -2,3 +2,26 @@
 # release's, each with its exact difference (emitted.py says how it is written). proj is red for a program that is not here, for an entry
 # that is not exactly so, and for a named one too: that row the owner accepts in their own words, which name the programs
 # (docs/internals/process/release.md, "Other Zig").
+
+base 63fc756951e7f81a3c9d95f48b1ae86f81b348d3
+wrote builder
+read reviewer
+
+program bench/duration/duration.rig
+because its selects tell the runtime where they stand in the program, so that each keeps its own turn of ready arms
+|263c263
+|<                 var __rig_subject_81: rig.Select(&.{ "got", "late" }, &.{ ?i64, void }) = try rig.selectValue(rig.Select(&.{ "got", "late" }, &.{ ?i64, void }), .{ rig.recvArm(ch, {}), rig.afterArm(rig.durationInt(i64, rig.rt((__rig_m2_std_hint.@"opaque"(DurA, d)).wait_ns()), 1, .total)) }); _ = &__rig_subject_81;
+|---
+|>                 var __rig_subject_81: rig.Select(&.{ "got", "late" }, &.{ ?i64, void }) = try rig.selectValue(rig.Select(&.{ "got", "late" }, &.{ ?i64, void }), rig.placeOf(@src()), .{ rig.recvArm(ch, {}), rig.afterArm(rig.durationInt(i64, rig.rt((__rig_m2_std_hint.@"opaque"(DurA, d)).wait_ns()), 1, .total)) }); _ = &__rig_subject_81;
+|303c303
+|<                 var __rig_subject_89: rig.Select(&.{ "got", "late" }, &.{ ?i64, void }) = try rig.selectValue(rig.Select(&.{ "got", "late" }, &.{ ?i64, void }), .{ rig.recvArm(ch, {}), rig.afterArm(rig.durationInt(i64, (__rig_m2_std_hint.@"opaque"(DurB, d)).ns, 1, .total)) }); _ = &__rig_subject_89;
+|---
+|>                 var __rig_subject_89: rig.Select(&.{ "got", "late" }, &.{ ?i64, void }) = try rig.selectValue(rig.Select(&.{ "got", "late" }, &.{ ?i64, void }), rig.placeOf(@src()), .{ rig.recvArm(ch, {}), rig.afterArm(rig.durationInt(i64, (__rig_m2_std_hint.@"opaque"(DurB, d)).ns, 1, .total)) }); _ = &__rig_subject_89;
+|339c339
+|<             switch (rig.namedTag(try rig.selectValue(rig.Select(&.{ "late" }, &.{ void }), .{ rig.afterArm(rig.durationInt(i64, rig.rt((__rig_m2_std_hint.@"opaque"(DurA, d)).wait_ns()), 1, .total)) }))) {
+|---
+|>             switch (rig.namedTag(try rig.selectValue(rig.Select(&.{ "late" }, &.{ void }), rig.placeOf(@src()), .{ rig.afterArm(rig.durationInt(i64, rig.rt((__rig_m2_std_hint.@"opaque"(DurA, d)).wait_ns()), 1, .total)) }))) {
+|359c359
+|<             switch (rig.namedTag(try rig.selectValue(rig.Select(&.{ "late" }, &.{ void }), .{ rig.afterArm(rig.durationInt(i64, (__rig_m2_std_hint.@"opaque"(DurB, d)).ns, 1, .total)) }))) {
+|---
+|>             switch (rig.namedTag(try rig.selectValue(rig.Select(&.{ "late" }, &.{ void }), rig.placeOf(@src()), .{ rig.afterArm(rig.durationInt(i64, (__rig_m2_std_hint.@"opaque"(DurB, d)).ns, 1, .total)) }))) {
