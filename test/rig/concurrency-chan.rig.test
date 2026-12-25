@@ -1715,3 +1715,406 @@ fail "chan poll arms hold their channels", "cannot change `xs` while a write vie
   xs = List[*Chan[Int]]()
   !xs.push(*Chan[Int](1))
   _ = task.poll(put: !xs[0].on_send(grow(!xs)))
+
+test "chan select and poll take ready arms by turns", seeds: 20, '''
+  0 1 1
+  1 1 1
+  2 1 1
+  3 1 1
+  4 1 1
+'''
+  # Two arms ready in every round: neither is passed over twice in a row,
+  # however many other channel operations a round makes.
+  use std.task
+
+  fun without(took: []Int, arm: Int) -> Int
+    now = 0
+    most = 0
+    for w in took
+      now = 0 if w == arm else now + 1
+      most = now if now > most
+    most
+
+  fun most_without(took: []Int, arms: Int) -> Int
+    most = 0
+    for a in 0..arms
+      w = without(took, a)
+      most = w if w > most
+    most
+
+  fun ready(n: Int) -> *Chan[Int]!
+    c = *Chan[Int](4)
+    !c.send(n)!
+    c
+
+  fun two(a: *Chan[Int], b: *Chan[Int]) -> Int!
+    match task.select(a: !a.on_recv(), b: !b.on_recv())!
+      .a(v) =>
+        !a.send(v ?? 0)!
+        0
+      .b(v) =>
+        !b.send(v ?? 0)!
+        1
+
+  fun poll2(a: *Chan[Int], b: *Chan[Int]) -> Int!
+    if task.poll(a: !a.on_recv(), b: !b.on_recv()) as r
+      match r
+        .a(v) =>
+          !a.send(v ?? 0)!
+          return 0
+        .b(v) =>
+          !b.send(v ?? 0)!
+          return 1
+    -1
+
+  a = ready(1)!
+  b = ready(2)!
+  o = *Chan[Int](8)
+  for more in 0..5
+    took = List[Int]()
+    polled = List[Int]()
+    for 0..200
+      !took.push(two(+a, +b)!)
+      for 0..more
+        !o.send(1)!
+      for 0..more
+        _ = !o.recv()!
+      !polled.push(poll2(+a, +b)!)
+      if more > 0
+        !o.send(1)!
+        _ = !o.recv()!
+    print(more, most_without(took, 2), most_without(polled, 2))
+
+test "chan select takes ready arms by turns beside other selects", seeds: 20, '''
+  other channels 1 1
+  same channels 1 1
+  one function, two pairs 1 1
+  one function, twenty pairs 1
+  beside forty selects 1
+  ready every second round 1
+  two sends and a receive 2
+  ends, a receive, a deadline 3 3
+'''
+  # Each select keeps its own turn: beside another in the same loop, on
+  # other channels or on the same; in a function called for two pairs of
+  # channels; with an arm ready in every second round only.
+  use std.task
+  use std.time
+
+  fun without(took: []Int, arm: Int) -> Int
+    now = 0
+    most = 0
+    for w in took
+      now = 0 if w == arm else now + 1
+      most = now if now > most
+    most
+
+  fun most_without(took: []Int, arms: Int) -> Int
+    most = 0
+    for a in 0..arms
+      w = without(took, a)
+      most = w if w > most
+    most
+
+  fun ready(n: Int) -> *Chan[Int]!
+    c = *Chan[Int](4)
+    !c.send(n)!
+    c
+
+  fun two(a: *Chan[Int], b: *Chan[Int]) -> Int!
+    match task.select(a: !a.on_recv(), b: !b.on_recv())!
+      .a(v) =>
+        !a.send(v ?? 0)!
+        0
+      .b(v) =>
+        !b.send(v ?? 0)!
+        1
+
+  fun gives(n: Int) -> Int
+    n
+
+  sub nested()!
+    a = ready(1)!
+    b = ready(2)!
+    c = ready(3)!
+    d = ready(4)!
+    outer = List[Int]()
+    inner = List[Int]()
+    for 0..200
+      match task.select(a: !a.on_recv(), b: !b.on_recv())!
+        .a =>
+          !outer.push(0)
+          !a.send(1)!
+        .b =>
+          !outer.push(1)
+          !b.send(1)!
+      match task.select(c: !c.on_recv(), d: !d.on_recv())!
+        .c =>
+          !inner.push(0)
+          !c.send(1)!
+        .d =>
+          !inner.push(1)
+          !d.send(1)!
+    print("other channels", most_without(outer, 2), most_without(inner, 2))
+    outer = List[Int]()
+    inner = List[Int]()
+    for 0..200
+      match task.select(a: !a.on_recv(), b: !b.on_recv())!
+        .a =>
+          !outer.push(0)
+          !a.send(1)!
+        .b =>
+          !outer.push(1)
+          !b.send(1)!
+      match task.select(a: !a.on_recv(), b: !b.on_recv())!
+        .a =>
+          !inner.push(0)
+          !a.send(1)!
+        .b =>
+          !inner.push(1)
+          !b.send(1)!
+    print("same channels", most_without(outer, 2), most_without(inner, 2))
+
+  sub pairs()!
+    a = ready(1)!
+    b = ready(2)!
+    c = ready(3)!
+    d = ready(4)!
+    one = List[Int]()
+    other = List[Int]()
+    for 0..200
+      !one.push(two(+a, +b)!)
+      !other.push(two(+c, +d)!)
+    print("one function, two pairs", most_without(one, 2), most_without(other, 2))
+    xs = List[*Chan[Int]]()
+    ys = List[*Chan[Int]]()
+    took = List[List[Int]]()
+    for 0..20
+      !xs.push(ready(1)!)
+      !ys.push(ready(2)!)
+      !took.push(List[Int]())
+    for i in 0..400
+      k = i % 20
+      !took[k].push(two(+xs[k], +ys[k])!)
+    most = 0
+    for t in took
+      w = most_without(t, 2)
+      most = w if w > most
+    print("one function, twenty pairs", most)
+
+  sub beside()!
+    # A closed channel is ready at once, always.
+    a = ready(1)!
+    b = ready(2)!
+    c = *Chan[Int](1)
+    d = *Chan[Int](1)
+    !c.close()
+    !d.close()
+    took = List[Int]()
+    for 0..100
+      !took.push(two(+a, +b)!)
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+      _ = task.poll(c: !c.on_recv(), d: !d.on_recv())
+    print("beside forty selects", most_without(took, 2))
+
+  sub some()!
+    c = ready(3)!
+    took = List[Int]()
+    x = *Chan[Int](1)
+    for i in 0..400
+      !x.send(1)! if i % 2 == 0
+      won = match task.select(x: !x.on_recv(), c: !c.on_recv())!
+        .x => 0
+        .c =>
+          !c.send(1)!
+          1
+      if i % 2 == 0
+        !took.push(won)
+      if won == 1 and i % 2 == 0
+        _ = !x.recv()!
+    print("ready every second round", most_without(took, 2))
+
+  sub sends()!
+    a = *Chan[Int](1)
+    b = *Chan[Int](1)
+    c = ready(1)!
+    o = *Chan[Int](1)
+    took = List[Int]()
+    for 0..300
+      match task.select(a: !a.on_send(1), b: !b.on_send(2), c: !c.on_recv())!
+        .a =>
+          !took.push(0)
+          _ = !a.recv()!
+        .b =>
+          !took.push(1)
+          _ = !b.recv()!
+        .c =>
+          !took.push(2)
+          !c.send(1)!
+      !o.send(1)!
+      _ = !o.recv()!
+    print("two sends and a receive", most_without(took, 3))
+
+  sub ends()!
+    a = gives(1)&
+    b = gives(2)&
+    c = ready(1)!
+    time.sleep(ms: 2)!
+    took = List[Int]()
+    for 0..300
+      match task.select(a: ?a.on_end(), b: ?b.on_end(), c: !c.on_recv(), late: time.after(0))!
+        .a => !took.push(0)
+        .b => !took.push(1)
+        .c =>
+          !took.push(2)
+          !c.send(1)!
+        .late => !took.push(3)
+    print("ends, a receive, a deadline", most_without(took, 4), >a + >b)
+
+  nested()!
+  pairs()!
+  beside()!
+  some()!
+  sends()!
+  ends()!
+
+test "chan select in a task of its own starves no arm", seeds: 20, "true true"
+  # A task that runs a select once has no earlier turn to go by: the arm
+  # it tries first is random. So is it for a channel seen for the first
+  # time.
+  use std.task
+
+  fun without(took: []Int, arm: Int) -> Int
+    now = 0
+    most = 0
+    for w in took
+      now = 0 if w == arm else now + 1
+      most = now if now > most
+    most
+
+  fun most_without(took: []Int, arms: Int) -> Int
+    most = 0
+    for a in 0..arms
+      w = without(took, a)
+      most = w if w > most
+    most
+
+  fun ready(n: Int) -> *Chan[Int]!
+    c = *Chan[Int](4)
+    !c.send(n)!
+    c
+
+  fun two(a: *Chan[Int], b: *Chan[Int]) -> Int!
+    match task.select(a: !a.on_recv(), b: !b.on_recv())!
+      .a(v) =>
+        !a.send(v ?? 0)!
+        0
+      .b(v) =>
+        !b.send(v ?? 0)!
+        1
+
+  b = ready(2)!
+  took = List[Int]()
+  for 0..400
+    a = ready(1)!
+    !took.push(two(+a, +b)!)
+  first = most_without(took, 2) < 60
+  a = ready(1)!
+  took = List[Int]()
+  for 0..400
+    t = two(+a, +b)&
+    !took.push(>t!)
+  print(first, most_without(took, 2) < 60)
+
+test "chan select turns on several cores", timeout: 20, "1"
+  # Each task's turns are its own, whatever other tasks select.
+  use std.task
+
+  fun without(took: []Int, arm: Int) -> Int
+    now = 0
+    most = 0
+    for w in took
+      now = 0 if w == arm else now + 1
+      most = now if now > most
+    most
+
+  fun most_without(took: []Int, arms: Int) -> Int
+    most = 0
+    for a in 0..arms
+      w = without(took, a)
+      most = w if w > most
+    most
+
+  fun ready(n: Int) -> *Chan[Int]!
+    c = *Chan[Int](4)
+    !c.send(n)!
+    c
+
+  fun two(a: *Chan[Int], b: *Chan[Int]) -> Int!
+    match task.select(a: !a.on_recv(), b: !b.on_recv())!
+      .a(v) =>
+        !a.send(v ?? 0)!
+        0
+      .b(v) =>
+        !b.send(v ?? 0)!
+        1
+
+  fun turns(out: *Chan[Int]) -> Int!
+    a = ready(1)!
+    b = ready(2)!
+    took = List[Int]()
+    for i in 0..300
+      !took.push(two(+a, +b)!)
+      task.check()! if i % 3 == 0
+    !out.send(most_without(took, 2))!
+    0
+
+  out = *Chan[Int](4)
+  ts = Tasks[Int!]()
+  errdefer <ts
+  for 0..4
+    !ts.add(turns(+out)&)
+  _ = >ts!
+  most = 0
+  for 0..4
+    w = !out.recv()! ?? -1
+    most = w if w > most
+  print(most)
