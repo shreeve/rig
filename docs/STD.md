@@ -1846,7 +1846,7 @@ the server goes on.
 | `Request` | `method`, `path` (the target before any `?`), `query` (after it), `head` (the request line and headers as they came), and `body` |
 | `req.arg(name)` | the value of query parameter `name`, as written, or `none` |
 | `req.header(name)` | the value of header `name`, any case, or `none` |
-| `Response` | `status`, `type` (its content type, an `http.ContentType`), and `body` |
+| `Response` | `status`, `content_type` (its content type, an `http.ContentType`), and `body` |
 | `ContentType` | `.text`, `.html`, `.json`, `.css`, `.js`, `.csv`, `.xml`, `.svg`, `.png`, `.jpeg`, `.gif`, `.webp`, `.pdf`, `.wasm`, `.bytes`, or `.other(text)`, a `Static` written as given (none when empty) |
 | `text(body)`, `json(body)`, `html(body)` | a 200 response of plain text, JSON written already, or HTML |
 | `status(code, body)` | a response of status `code` and plain text `body` |
