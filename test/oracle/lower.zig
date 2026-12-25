@@ -5787,8 +5787,12 @@ const Lowerer = struct {
         });
         if (elem_from) |from| if (result) |r| {
             // A task taken out through a write view of the List is what the
-            // List held, and carries no loan on it (Core §5, `untake`): none
-            // that writes gets into a List, so it only reads (T2).
+            // List held: it carries the List's own loans (Core §5,
+            // `untake`), and only reads by them, as none that writes gets
+            // into a List (T2). The write loan on the List stays with it
+            // too (`heldLoans`), so while the task may run, `l.len` and
+            // `<l` are refused there: more than the Core asks, and before
+            // the loan on what the task reads is come to.
             try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(from), .def = r, .untake = self.f.vars.items[r].holds_task });
         };
         // A slice the call returns views the elements of what its
@@ -6010,9 +6014,9 @@ const Lowerer = struct {
     /// it is reached through from `from` (Core s7): it gets a write loan
     /// of its own on what that view's write loans are on, which the call's
     /// read result leaves out, so the view stays live while `r` does. The
-    /// loan points as the view's does. A task it holds only reads, unless
-    /// the call `makes` it: it comes out of a place, and none that writes
-    /// gets into one (T2).
+    /// loan points as the view's does. A task `r` holds keeps the loan, and
+    /// does not write by it (`core.Loan.stored`), unless the call `makes`
+    /// it: it comes out of a place, and none that writes gets into one (T2).
     fn heldLoans(self: *Lowerer, r: VarId, from: VarId, makes: bool, pos: u32) Error!void {
         var loans: std.ArrayList(core.LoanId) = .empty;
         var held: std.ArrayList(core.LoanId) = .empty;
