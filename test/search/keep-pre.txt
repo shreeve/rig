@@ -1,0 +1,147 @@
+error Bad
+  no
+
+obj Hold[T: Copy]
+  v: T
+  n: Int
+
+  fun get(?@) -> T from @v
+    @v
+
+  fun peek(?@) -> ?T from @v
+    ?@v
+
+  sub set(!@, x: T)
+    @v = x
+
+obj Loud
+  r: []Int
+
+  drop(!@)
+    print("drop", @r[0])
+
+enum Way[T]
+  one(v: T)
+  empty
+
+api Src
+  fun view(?@) -> []Int from @
+
+obj Own: Src
+  xs: List[Int]
+
+  fun view(?@) -> []Int from @
+    ?@xs[0..]
+
+obj Lent: Src
+  v: []Int
+
+  fun view(?@) -> []Int from @
+    @v
+
+obj Steps
+  v: []Int
+  at: Int
+
+  fun next(!@) -> ([]Int)?
+    return none if @at >= @v.len
+    @at += 1
+    @v[@at - 1..]
+
+obj Sum
+  n: Int
+  xs: List[Int]
+
+  fun add(!@, x: []Int) -> Int
+    for i in x
+      @n += i
+    @n
+
+  fun take(!@, x: List[Int]) -> Int
+    @xs = <x
+    @xs.len
+
+  fun count(?@) -> Int
+    @n
+
+fun one[T](x: T) -> Way[T]
+  .one(v: <x)
+
+fun same[T](x: T) -> T
+  x
+
+fun fst[T](x: T, y: T) -> T from x
+  x
+
+fun hold[T: Copy](x: T) -> Hold[T]
+  Hold(v: <x, n: 1)
+
+fun open[T: Copy](h: Hold[T]) -> T
+  h.v
+
+fun off[A: Src](s: ?A) -> []Int from s
+  s.view()
+
+fun offd(s: ?{Src}) -> []Int from s
+  s.view()
+
+fun app[T](f: ?fun([]Int) -> T, x: []Int) -> T
+  f(x)
+
+fun once_[T](f: once ?fun() -> T) -> T
+  f()
+
+sub put[T](d: !List[T], x: T)
+  !d.push(<x)
+
+sub give(f: ?sub([]Int), x: []Int)
+  f(x)
+
+fun sum(x: []Int) -> Int
+  n = 0
+  for i in x
+    n += i
+  n
+
+fun whole(x: ?List[Int]) -> []Int from x
+  ?x[0..]
+
+sub grow(x: !List[Int])
+  n = x.len * 4 + 40
+  for i in 0..n
+    !x.push(i)
+  print("grew")
+
+fun mk[T: Owned](x: T) -> *Chan[T]
+  c = *Chan[T](2)
+  !c.send(<x) catch |_| print("not sent")
+  c
+
+fun feed(c: *Chan[Int], x: []Int) -> Int!
+  for i in x[0..1]
+    !c.send(i)!
+  x.len
+
+NONE = [0]
+
+obj Outer
+  v: Hold[[]Int]
+
+fun any[T](x: T, y: T, k: Int) -> T
+  return x if k == 1
+  y
+
+fun grown(x: !List[Int]) -> Int
+  grow(!x)
+  x.len
+
+fun own_id(x: []Int) -> []Int
+  f: *fun([]Int) -> []Int = *|y| y
+  f(x)
+
+fun call0(f: ?fun() -> []Int) -> []Int
+  f()
+
+sub each1(f: ?sub())
+  f()
+

@@ -7949,3 +7949,24 @@ test/reject/concurrency/gives_a_write_view_beside_a_read_view.rig main
 test/reject/concurrency/gives_a_write_view_beside_a_view_that_could_see_what_it_writes.rig main
 test/reject/concurrency/gives_an_item_that_is_a_write_view,_made_from_an_item_and_put_into_a_List.rig main
 test/reject/concurrency/gives_an_item_that_is_a_write_view,_stored_in_a_closure_called_once.rig main
+test/reject/ownership/loop_element_stores_param_view.rig f
+test/reject/ownership/store_through_loop_element_outlives.rig main
+test/reject/probes/optwrite-relax-p02-for-write.rig main
+test/reject/probes/optwrite-relax-p03-for-write-chain.rig main
+test/reject/probes/rev255-h07_for_write_holder.rig main
+test/reject/probes/rev255-h07d_for_write_direct_store.rig main
+test/reject/probes/review-results-p02_for_write.rig main
+test/reject/probes/review-results-p03_for_write_chain.rig main
+# test/rig/ownership-same-storage.rig.test: an operation whose source and target are the
+# same storage, or overlap. The compiler refuses each too, on the same function.
+test/reject/ownership/same_storage_argument_viewed_until_the_call.rig main
+test/reject/ownership/same_storage_element_stored_while_another_is_viewed.rig go
+test/reject/ownership/same_storage_element_stored_while_its_list_is_viewed.rig go
+test/reject/ownership/same_storage_element_stored_while_viewed.rig go
+test/reject/ownership/same_storage_element_stored_while_viewed_for_writing.rig go
+test/reject/ownership/same_storage_kept_by_a_closure.rig main
+test/reject/ownership/same_storage_kept_by_a_task.rig main
+test/reject/ownership/same_storage_kept_by_an_actor's_task.rig main
+test/reject/ownership/same_storage_view_used_by_a_drop_body.rig main
+test/reject/ownership/same_storage_whole_into_its_own_part.rig main
+test/reject/ownership/same_storage_write_view_of_a_write_view.rig main

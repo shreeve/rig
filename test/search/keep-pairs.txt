@@ -1,0 +1,737 @@
+Fixed pairs: what a type may hold, and what a closure may give or store. NAME, the control, `--- reject`, the program CORE refuses.
+
+=== chan_of_views
+sub main()
+  xs = List([5, 6])
+  c = *Chan[List[Int]](2)
+  !c.send(+xs) catch |_| print("no")
+  grow(!xs)
+  if (!c.recv() catch none) as l
+    print(l[0], xs.len)
+
+--- reject
+type Lend = []Int
+
+sub main()
+  xs = List([5, 6])
+  c = *Chan[Hold[Lend]](2)
+  !c.send(hold(?xs[0..])) catch |_| print("no")
+  grow(!xs)
+  if (!c.recv() catch none) as l
+    print(l.v[0], xs.len)
+
+=== chan_moves
+sub main()
+  xs = List([5, 6])
+  c = *Chan[List[Int]](2)
+  s = ?xs[0..]
+  print(s[0])
+  !c.send(<xs) catch |_| print("no")
+  if (!c.recv() catch none) as l
+    print(l[0])
+
+--- reject
+sub main()
+  xs = List([5, 6])
+  c = *Chan[List[Int]](2)
+  s = ?xs[0..]
+  !c.send(<xs) catch |_| print("no")
+  if (!c.recv() catch none) as l
+    print(l[0])
+  print(s[0])
+
+=== chan_generic_owned
+sub main()
+  xs = List([5, 6])
+  c = mk(+xs)
+  grow(!xs)
+  if (!c.recv() catch none) as l
+    print(l[0])
+
+--- reject
+sub main()
+  xs = List([5, 6])
+  c = mk(?xs[0..])
+  grow(!xs)
+  if (!c.recv() catch none) as l
+    print(l[0])
+
+=== chan_handle_reused
+sub main()
+  xs = List([5, 6])
+  c = *Chan[Int](4)
+  t = feed(+c, ?xs[0..])&
+  c = *Chan[Int](4)
+  print((>t) catch 0)
+  grow(!xs)
+  !c.close()
+
+--- reject
+sub main()
+  xs = List([5, 6])
+  c = *Chan[Int](4)
+  t = feed(+c, ?xs[0..])&
+  c = *Chan[Int](4)
+  grow(!xs)
+  print((>t) catch 0)
+  !c.close()
+
+=== chan_view_of_handle
+fun drain(c: !*Chan[Int]) -> Int
+  !c.close()
+  if (!c.recv() catch none) as i
+    return i
+  0
+
+sub main()
+  c = *Chan[Int](4)
+  t = drain(!c)&
+  print(>t)
+  c = *Chan[Int](1)
+  !c.close()
+
+--- reject
+fun drain(c: !*Chan[Int]) -> Int
+  !c.close()
+  if (!c.recv() catch none) as i
+    return i
+  0
+
+sub main()
+  c = *Chan[Int](4)
+  t = drain(!c)&
+  c = *Chan[Int](1)
+  print(>t)
+  !c.close()
+
+=== actor_holds_none
+sub main()
+  xs = List([5, 6])
+  a = *Actor(Sum(n: 0, xs: +xs))
+  grow(!xs)
+  print(a.count())
+
+--- reject
+obj Keep
+  v: []Int
+
+  fun one(?@) -> Int
+    @v[0]
+
+sub main()
+  xs = List([5, 6])
+  a = *Actor(Keep(v: ?xs[0..]))
+  grow(!xs)
+  print(a.one())
+
+=== actor_generic_owned
+obj Has[T: Owned]
+  v: T
+  n: Int
+
+  fun count(?@) -> Int
+    @n
+
+fun start[T: Owned + Sends](x: T) -> *Actor[Has[T]]
+  *Actor(Has(v: <x, n: 1))
+
+sub main()
+  xs = List([5, 6])
+  a = start(+xs)
+  grow(!xs)
+  print(a.count())
+
+--- reject
+obj Has[T: Owned]
+  v: T
+  n: Int
+
+  fun count(?@) -> Int
+    @n
+
+fun start[T: Owned + Sends](x: T) -> *Actor[Has[T]]
+  *Actor(Has(v: <x, n: 1))
+
+sub main()
+  xs = List([5, 6])
+  a = start(?xs[0..])
+  grow(!xs)
+  print(a.count())
+
+=== actor_keeps
+obj Log
+  xs: List[Int]
+
+  sub note(!@, x: []Int)
+    for i in x
+      !@xs.push(i)
+
+  fun size(?@) -> Int
+    @xs.len
+
+sub main()
+  xs = List([5, 6])
+  a = *Actor(Log(xs: List()))
+  !a.note(?xs[0..])
+  grow(!xs)
+  print(a.size())
+
+--- reject
+obj Log
+  xs: List[Int]
+
+  fun all(?@) -> []Int from @
+    ?@xs[0..]
+
+  fun size(?@) -> Int
+    @xs.len
+
+sub main()
+  a = *Actor(Log(xs: List([5, 6])))
+  s = a.all()
+  print(a.size(), s[0])
+
+=== actor_handle_free
+sub main()
+  xs = List([5, 6])
+  a = *Actor(Sum(n: 0, xs: List()))
+  t = (!a).add(?xs[0..])&
+  a = *Actor(Sum(n: 5, xs: List()))
+  print(>t)
+  grow(!xs)
+  print(a.count())
+
+--- reject
+sub main()
+  xs = List([5, 6])
+  a = *Actor(Sum(n: 0, xs: List()))
+  t = (!a).add(?xs[0..])&
+  a = *Actor(Sum(n: 5, xs: List()))
+  grow(!xs)
+  print(>t)
+  print(a.count())
+
+=== actor_write_view
+sub main()
+  xs = List([5, 6])
+  a = *Actor(Sum(n: 0, xs: List()))
+  print((!a).take(+xs))
+  grow(!xs)
+  print(a.count())
+
+--- reject
+obj Edit
+  n: Int
+
+  fun edit(!@, x: !List[Int]) -> Int
+    grow(!x)
+    @n
+
+sub main()
+  xs = List([5, 6])
+  a = *Actor(Edit(n: 0))
+  t = (!a).edit(!xs)&
+  print(xs[0])
+  print(>t)
+
+=== cl_owned_captures
+sub main()
+  xs = List([5, 6])
+  f: *fun() -> Int = *|+xs| xs[0]
+  grow(!xs)
+  print(f())
+
+--- reject
+sub main()
+  xs = List([5, 6])
+  s = ?xs[0..]
+  f: *fun() -> Int = *|+s| s[0]
+  grow(!xs)
+  print(f())
+
+=== cl_owned_result
+sub main()
+  xs = List([5, 6])
+  f: *fun([]Int) -> []Int = *|y| y
+  r = f(?xs[0..])
+  print(r[0])
+  grow(!xs)
+
+--- reject
+sub main()
+  xs = List([5, 6])
+  f: *fun([]Int) -> []Int = *|y| y
+  r = f(?xs[0..])
+  grow(!xs)
+  print(r[0])
+
+=== cl_owned_env
+sub main()
+  xs = List([5, 6])
+  f: *fun([]Int) -> []Int = *|+xs, y|
+    print(xs[0])
+    y
+  r = f(?xs[0..])
+  print(r[0])
+
+--- reject
+sub main()
+  xs = List([5, 6])
+  f: *fun([]Int) -> []Int = *|+xs, y|
+    print(y[0])
+    ?xs[0..]
+  r = f(?xs[0..])
+  f = *|y| y
+  print(r[0])
+  print(f(r)[0])
+
+=== cl_owned_stores
+sub main()
+  xs = List([5, 6])
+  f: *sub(!List[[]Int], []Int) = *|d, y| !d.push(y)
+  d: List[[]Int] = List()
+  f(!d, ?xs[0..])
+  print(d[0][0])
+  grow(!xs)
+
+--- reject
+sub main()
+  xs = List([5, 6])
+  f: *sub(!List[[]Int], []Int) = *|d, y| !d.push(y)
+  d: List[[]Int] = List()
+  f(!d, ?xs[0..])
+  grow(!xs)
+  print(d[0][0])
+
+=== cl_param_store
+sub main()
+  xs = List([5, 6])
+  d: List[[]Int] = List()
+  s = ?xs[0..]
+  each1(|!d, +s| !d.push(s))
+  print(d[0][0])
+  grow(!xs)
+
+--- reject
+sub main()
+  xs = List([5, 6])
+  d: List[[]Int] = List()
+  give(|!d, x| !d.push(x), ?xs[0..])
+  print(d[0][0])
+  grow(!xs)
+
+=== cl_own_local
+sub main()
+  xs = List([5, 6])
+  f = |?xs|
+    q = +xs
+    print(q.len)
+    ?xs[0..]
+  print(f()[0])
+  grow(!xs)
+
+--- reject
+sub main()
+  xs = List([5, 6])
+  f = |?xs|
+    q = +xs
+    print(xs.len)
+    ?q[0..]
+  print(f()[0])
+  grow(!xs)
+
+=== cl_calls_beside
+sub main()
+  xs = List([5, 6])
+  give(|!xs, x| !xs.push(x.len), ?NONE[0..])
+  print(xs.len)
+
+--- reject
+sub main()
+  xs = List([5, 6])
+  give(|!xs, x| !xs.push(x.len), ?xs[0..])
+  print(xs.len)
+
+=== cl_escapes
+fun back(f: ?fun() -> []Int) -> ?fun() -> []Int
+  f
+
+sub main()
+  xs = List([5, 6])
+  f = |?xs| ?xs[0..]
+  g = back(?f)
+  print(g()[0])
+  grow(!xs)
+
+--- reject
+fun back(f: ?fun() -> []Int) -> ?fun() -> []Int
+  f
+
+sub main()
+  xs = List([5, 6])
+  f = |?xs| ?xs[0..]
+  g = back(?f)
+  grow(!xs)
+  print(g()[0])
+
+=== gen_callback_store
+fun fill[T: Copy](d: !Hold[T], f: ?sub(!Hold[T], T), x: T) -> Int
+  f(!d, x)
+  d.n
+
+sub main()
+  xs = List([5, 6])
+  ys = List([7, 8])
+  h = hold(?ys[0..])
+  print(fill(!h, |d, x| !d.set(x), ?xs[0..]))
+  print(h.v[0])
+  grow(!xs)
+
+--- reject
+fun fill[T: Copy](d: !Hold[T], f: ?sub(!Hold[T], T), x: T) -> Int
+  f(!d, x)
+  d.n
+
+sub main()
+  xs = List([5, 6])
+  ys = List([7, 8])
+  h = hold(?ys[0..])
+  print(fill(!h, |d, x| !d.set(x), ?xs[0..]))
+  grow(!xs)
+  print(h.v[0])
+
+=== gen_body_store
+sub take[T: Copy](a: ?Hold[T], b: !Hold[T]) keeps a
+  b.v = a.v
+
+sub main()
+  xs = List([5, 6])
+  ys = List([7, 8])
+  a = hold(?xs[0..])
+  b = hold(?ys[0..])
+  take(?a, !b)
+  print(b.v[0])
+  grow(!xs)
+  print(ys.len)
+
+--- reject
+sub take[T: Copy](a: ?Hold[T], b: !Hold[T]) keeps a
+  b.v = a.v
+
+sub main()
+  xs = List([5, 6])
+  ys = List([7, 8])
+  a = hold(?xs[0..])
+  b = hold(?ys[0..])
+  take(?a, !b)
+  grow(!xs)
+  print(b.v[0])
+  print(ys.len)
+
+=== gen_local_escapes
+fun mine[T: Clone](x: ?T) -> ?T from x
+  y = +x
+  print(1)
+  return x if 1 > 0
+  x
+
+sub main()
+  xs = List([5, 6])
+  print(mine(?xs).len)
+
+--- reject
+fun mine[T: Clone](x: ?T) -> ?T from x
+  y = +x
+  print(1)
+  return ?y if 1 > 0
+  x
+
+sub main()
+  xs = List([5, 6])
+  print(mine(?xs).len)
+
+=== api_drop_reads
+sub main()
+  xs = List([5, 6])
+  b: ^{Src} = ^Lent(v: ?xs[0..])
+  print(offd(?b)[0])
+  <b
+  grow(!xs)
+
+--- reject
+sub main()
+  xs = List([5, 6])
+  b: ^{Src} = ^Lent(v: ?xs[0..])
+  grow(!xs)
+  print(offd(?b)[0])
+  <b
+
+=== select_arm_place
+use std.task
+
+sub main()!
+  a = *Chan[Int](1)
+  b = *Chan[Int](1)
+  !b.send(3)!
+  match task.select(x: !a.on_recv(), y: !b.on_recv())!
+    .x(v) => print(v ?? 0)
+    .y(v) => print(v ?? 1)
+  a = *Chan[Int](1)
+  !a.close()
+
+--- reject
+use std.task
+
+fun point(c: !*Chan[Int]) -> *Chan[Int]
+  c = *Chan[Int](1)
+  +c
+
+sub main()!
+  a = *Chan[Int](1)
+  b = *Chan[Int](1)
+  !b.send(3)!
+  match task.select(x: !a.on_recv(), y: !point(!a).on_recv())!
+    .x(v) => print(v ?? 0)
+    .y(v) => print(v ?? 1)
+  !a.close()
+
+=== select_task_arm
+use std.task
+use std.time
+
+sub main()!
+  xs = List([5, 6])
+  t = whole(?xs)&
+  match task.select(done: ?t.on_end(), late: time.after(ms: 500))!
+    .done => print("done")
+    .late => print("late")
+  print((>t)[0])
+  grow(!xs)
+
+--- reject
+use std.task
+use std.time
+
+sub main()!
+  xs = List([5, 6])
+  t = whole(?xs)&
+  match task.select(done: ?t.on_end(), late: time.after(ms: 500))!
+    .done => print("done")
+    .late => print("late")
+  grow(!xs)
+  print((>t)[0])
+
+=== select_send_moves
+use std.task
+use std.time
+
+sub main()!
+  xs = List([5, 6])
+  a = *Chan[List[Int]](1)
+  s = ?xs[0..]
+  print(s[0])
+  match task.select(put: !a.on_send(<xs), late: time.after(ms: 500))!
+    .put => print("put")
+    .late => print("late")
+
+--- reject
+use std.task
+use std.time
+
+sub main()!
+  xs = List([5, 6])
+  a = *Chan[List[Int]](1)
+  s = ?xs[0..]
+  match task.select(put: !a.on_send(<xs), late: time.after(ms: 500))!
+    .put => print("put")
+    .late => print("late")
+  print(s[0])
+
+=== once_takes
+sub main()
+  xs = List([5, 6])
+  h = hold(?xs[0..])
+  s = once_(|<h| h.v)
+  print(s[0])
+  grow(!xs)
+
+--- reject
+sub main()
+  xs = List([5, 6])
+  h = hold(?xs[0..])
+  s = once_(|<h| h.v)
+  grow(!xs)
+  print(s[0])
+
+=== defer_reads
+sub main()
+  xs = List([5, 6])
+  if xs.len > 1
+    s = ?xs[0..]
+    defer print(s[0])
+    print(s.len)
+  grow(!xs)
+
+--- reject
+sub main()
+  xs = List([5, 6])
+  if xs.len > 1
+    s = ?xs[0..]
+    defer print(s[0])
+    print(s.len)
+    grow(!xs)
+
+=== task_set
+type Lend = []Int
+
+sub main()
+  xs = List([5, 6])
+  ys = List([7, 8])
+  ts = Tasks[Lend]()
+  !ts.add(whole(?xs)&)
+  !ts.add(whole(?ys)&)
+  l = >ts
+  print(l[0][0], l[1][0])
+  grow(!xs)
+  print(ys.len)
+
+--- reject
+type Lend = []Int
+
+sub main()
+  xs = List([5, 6])
+  ys = List([7, 8])
+  ts = Tasks[Lend]()
+  !ts.add(whole(?xs)&)
+  !ts.add(whole(?ys)&)
+  l = >ts
+  grow(!xs)
+  print(l[0][0], l[1][0])
+  print(ys.len)
+
+=== task_set_waiting
+sub main()
+  xs = List([5, 6])
+  ts = Tasks[Int]()
+  !ts.add(sum(?xs[0..])&)
+  print((>ts).len)
+  grow(!xs)
+
+--- reject
+sub main()
+  xs = List([5, 6])
+  ts = Tasks[Int]()
+  !ts.add(sum(?xs[0..])&)
+  grow(!xs)
+  print((>ts).len)
+
+=== task_all
+use std.task
+
+sub main()
+  xs = List([5, 6])
+  ys = List([7, 8])
+  a, b = task.all(whole(?xs)&, whole(?ys)&)
+  print(a[0])
+  print(b[0])
+  grow(!xs)
+
+--- reject
+use std.task
+
+sub main()
+  xs = List([5, 6])
+  ys = List([7, 8])
+  a, b = task.all(whole(?xs)&, whole(?ys)&)
+  print(a[0])
+  grow(!ys)
+  print(b[0])
+
+=== api_item
+api From
+  type Item
+
+  fun take(!@) -> Item from @
+
+obj Views: From
+  v: []Int
+
+  fun take(!@) -> []Int
+    @v
+
+fun one_of[S: From](s: !S) -> S.Item from s
+  !s.take()
+
+sub main()
+  xs = List([5, 6])
+  w = Views(v: ?xs[0..])
+  r = one_of(!w)
+  print(r[0])
+  grow(!xs)
+
+--- reject
+api From
+  type Item
+
+  fun take(!@) -> Item from @
+
+obj Views: From
+  v: []Int
+
+  fun take(!@) -> []Int
+    @v
+
+fun one_of[S: From](s: !S) -> S.Item from s
+  !s.take()
+
+sub main()
+  xs = List([5, 6])
+  w = Views(v: ?xs[0..])
+  r = one_of(!w)
+  grow(!xs)
+  print(r[0])
+
+=== iter_item
+fun last[I: Iter, I.Item: Copy](it: I, d: I.Item) -> I.Item
+  r = d
+  for x in <it
+    r = x
+  r
+
+sub main()
+  xs = List([5, 6])
+  ys = List([7, 8])
+  r = last(Steps(v: ?xs[0..], at: 0), ?ys[0..])
+  print(r.len)
+  grow(!xs)
+  grow(!ys)
+
+--- reject
+fun last[I: Iter, I.Item: Copy](it: I, d: I.Item) -> I.Item
+  r = d
+  for x in <it
+    r = x
+  r
+
+sub main()
+  xs = List([5, 6])
+  ys = List([7, 8])
+  r = last(Steps(v: ?xs[0..], at: 0), ?ys[0..])
+  grow(!ys)
+  print(r.len)
+  grow(!xs)
+
+=== actor_supervised
+sub main()
+  xs = List([5, 6])
+  a = *Actor.supervised(*|+xs| Sum(n: 0, xs: +xs))
+  grow(!xs)
+  print(a.count())
+
+--- reject
+sub main()
+  xs = List([5, 6])
+  s = ?xs[0..]
+  a = *Actor.supervised(*|+s| Sum(n: s.len, xs: List()))
+  grow(!xs)
+  print(a.count())

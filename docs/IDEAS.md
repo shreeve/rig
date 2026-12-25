@@ -146,9 +146,9 @@ The concurrency plan the owner approved from that review is on the ROADMAP, unde
 
 ## Compiler, runtime, and tooling
 
-- **One harness for three implementations of loc:** the Rust `loc`, Rig's `loco` (in the loc repository), and a port in the owner's Neo, run on identical inputs with identical output (as loco's light gate compares 122 runs), then compared on time, memory, allocations, binary size, compile time, and how the source reads.
+- **One harness for several implementations of loc:** the Rust `loc`, Rig's `loco` (in the loc repository), and ports in other languages, run on identical inputs with identical output (as loco's light gate compares 122 runs), then compared on time, memory, allocations, binary size, compile time, and how the source reads.
   - Source: the owner, 2026-12-16 ("no additional scope now").
-  - Needs: the Neo port; meanwhile loco's gate stays green on every Rig change and loco migrates with each release's script, as Trig does.
+  - Needs: a third port to compare; meanwhile loco's gate stays green on every Rig change and loco migrates with each release's script, as Trig does.
 
 - **One copy of the datetime makers' check.** The constant-argument rule's check of `Date.new`, `Time.new`, and `DateTime.new` lives twice, in std and in `sema.makerFault`. Once compile-time evaluation can run a std maker that returns an object or fails, the compiler's copy can go.
   - Until then the two copies are held equal by `test/cli/maker_agree.sh` (`cli.maker_agree`), which judges each maker's values at and past every edge as a constant call and as std's run-time call and fails on any difference; the compiler's copy also writes the part-by-part messages that std's single `datetime.Error.range` cannot.

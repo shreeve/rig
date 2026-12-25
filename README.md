@@ -73,7 +73,10 @@ journey](docs/learn/01-sigils.md) teaches them.
 
 ## Status
 
-Rig is young, and its language still changes. The latest release is
+Rig entered maintenance mode on December 25, 2026. Memory-safety issues will continue to receive
+fixes and security advisories. No new features are currently planned.
+
+The latest release is
 `v0.7.14` ([its summary](docs/releases/v0.7.14.md)); the
 [safety advisories](docs/advisories/) name the releases to leave. `^T`, `List`,
 `String`, and `obj` are the spellings since 0.3 of `Box`, `Vec`, `Text`,
@@ -90,7 +93,7 @@ Built and tested: the language, its ownership checker, generics, APIs
 and API objects, compile-time functions, closures, modules, C
 functions through `extern`, the concurrency model, and the
 [standard library](docs/STD.md). The scheduler runs on macOS and Linux,
-on arm64 and x86-64. Not built yet: TLS and an HTTP client, declared
+on arm64 and x86-64. Not built: TLS and an HTTP client, declared
 error sets in std's I/O signatures, raw pointers, API objects of an API
 with an associated type, storing or returning a stack closure, and
 `drop` bodies on enums and generic objects;
@@ -98,7 +101,7 @@ with an associated type, storing or returning a stack closure, and
 the compiler rejects, with what to write instead. Rig has no macros,
 which are not planned.
 [HANDOFF.md](HANDOFF.md) says where the work stands, and
-[docs/ROADMAP.md](docs/ROADMAP.md) lists the plans.
+[docs/ROADMAP.md](docs/ROADMAP.md) keeps the ideas that were not built.
 
 ## Install
 

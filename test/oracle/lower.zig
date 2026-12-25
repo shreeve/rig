@@ -93,6 +93,10 @@ const Place = struct {
     /// still reads the write view's place, up to that view where `cut`
     /// marks it.
     under_write: bool = false,
+    /// Where the path first passes through a view the root's own storage
+    /// holds (`k.r` of `k.r[0]`): the prefix of the path up to that view,
+    /// which is read out of there to reach the rest.
+    held_at: ?usize = null,
     /// The path passes through a counted handle: what it reaches is the
     /// box's, which a loan on the handle keeps alive (Core s8: handles
     /// only read).
@@ -1215,6 +1219,9 @@ const Lowerer = struct {
 
     /// Core §5: a type that is written stores no write view, nor is it a
     /// task's that gives one.
+    /// The compiler refuses such a type as a type error, written out or by an
+    /// instance's types, and a module with one is not judged, so no program
+    /// reaches this: it stands for a compiler that would let one through.
     fn writtenType(self: *Lowerer, ty: TypeId, pos: u32) Error!void {
         if (try self.givesWrite(ty)) return self.found(.W1, pos, "the type of a task that gives a write view, `{s}`, is never written (Core §5)", .{try sema.formatTypeIn(self.ctx, self.a, ty)});
     }
@@ -2580,6 +2587,7 @@ const Lowerer = struct {
         hv.holds_pointers = vv.holds_pointers;
         hv.holds_writes = vv.holds_writes;
         hv.drop_reads = vv.drop_reads;
+        hv.walks = vv.walks;
         try self.regions.items[self.regions.items.len - 2].vars.append(self.a, h);
         try self.store(h, v, pos);
         return h;
@@ -3194,7 +3202,7 @@ const Lowerer = struct {
                         break :blk view;
                     }
                     const p = try self.place(source) orelse return abstain("a `for` over a view of an unusual value");
-                    break :blk try self.viewPlace(p, if (mode == .read) .read else .write, source, try self.typeOf(source));
+                    break :blk try self.viewWalked(p, if (mode == .read) .read else .write, source, try self.typeOf(source));
                 },
                 .move => if (source == .src) blk: {
                     const x = self.varOf(source) orelse return abstain("a `for` moving something not a local");
@@ -3221,7 +3229,7 @@ const Lowerer = struct {
                     // A bare place is read where it stands (Core s1, planned).
                     if (!self.planned) return abstain("a `for` over a bare place (Core s1, planned)");
                     for_use = (try self.kinds.of(p.ty)).kind == .owning;
-                    break :blk try self.viewPlace(p, .read, source, p.ty);
+                    break :blk try self.viewWalked(p, .read, source, p.ty);
                 } else try self.eval(source, .take, null),
                 else => return abstain("an unusual `for`"),
             };
@@ -4323,12 +4331,13 @@ const Lowerer = struct {
             },
             else => {},
         }
+        const held_at = if (base.via == .own and via == .read) base.path.len else base.held_at;
         // A slice of a field declared as a read view, reached through one
         // (`v0.hv[1..]`), views what the field's view views (Core sentence
         // 4): it is a copy of that view too, not a view of the holder.
         const field_of_view = (k == .member and self.ctx.types.get(base.ty) == .read_view) or
             (slice and (base.field_of_view or try copiedThroughView(self, base, obj)) and self.declaresReadView(base.ty));
-        return .{ .root = base.root, .path = path, .ty = try self.typeOf(e), .via = via, .slice = slice, .slice_of = if (slice) base.ty else 0, .carry = carry, .under_write = under_write, .handle = handle, .handle_at = handle_at, .cut = cut, .holder = holder, .holder_ty = holder_ty, .field_of_view = field_of_view };
+        return .{ .root = base.root, .path = path, .ty = try self.typeOf(e), .via = via, .slice = slice, .slice_of = if (slice) base.ty else 0, .carry = carry, .under_write = under_write, .held_at = held_at, .handle = handle, .handle_at = handle_at, .cut = cut, .holder = holder, .holder_ty = holder_ty, .field_of_view = field_of_view };
     }
 
     /// Whether a field moves out of a value of type `ty` alone (Core §5):
@@ -4521,7 +4530,9 @@ const Lowerer = struct {
     /// write view's place, when the path passed through one.
     fn readAccess(p: Place) ?core.Access {
         if (p.under_write) return .{ .root = p.root, .path = if (p.cut) |n| p.path[0..n] else &.{}, .deref = true, .kind = .read };
-        if (p.via == .read) return null;
+        // What a stored view sees is no place of the root, but the view is:
+        // it is read there, whole.
+        if (p.via == .read) return if (p.held_at) |n| .{ .root = p.root, .path = p.path[0..@min(n, p.cut orelse n)], .kind = .read } else null;
         return .{ .root = p.root, .path = p.loanPath(), .deref = p.via == .write, .kind = .read };
     }
 
@@ -4904,14 +4915,27 @@ const Lowerer = struct {
     /// `?p` or `!p` (Core s4, §4): a new loan on the place, carrying what
     /// the root views; through a read view, a copy of that view.
     fn viewPlace(self: *Lowerer, at: Place, mode: core.Mode, e: Sexp, ty: TypeId) Error!VarId {
-        return self.viewPlaceAs(at, mode, e, ty, mode == .write and self.putsReadLoan(at.ty, ty));
+        return self.viewPlaceAs(at, mode, e, ty, mode == .write and self.putsReadLoan(at.ty, ty), false);
+    }
+
+    /// The view of place `p` a `for` walks it by, typed as the place. An
+    /// array whose elements hold views copies as a view does, but the loop
+    /// sees its elements where they stand, as it sees those of a List or
+    /// of an array of plain data (SPEC "Names a header binds"): the view
+    /// has a loan on the place, or carries the one it is reached by.
+    fn viewWalked(self: *Lowerer, p: Place, mode: core.Mode, e: Sexp, ty: TypeId) Error!VarId {
+        const walks = !p.slice and self.ctx.types.get(p.ty) == .array and (try self.kinds.of(p.ty)).kind == .read_view;
+        const t = try self.viewPlaceAs(p, mode, e, ty, mode == .write and self.putsReadLoan(p.ty, ty), walks);
+        if (walks) self.f.vars.items[t].walks = true;
+        return t;
     }
 
     /// `viewPlace`, told whether a write view puts only a read loan
     /// (`putsReadLoan`): a write view of a value that changes by a marked
     /// call puts a read loan on its place, through a handle on the
-    /// handle's slot (Core §4).
-    fn viewPlaceAs(self: *Lowerer, at: Place, mode: core.Mode, e: Sexp, ty: TypeId, shared: bool) Error!VarId {
+    /// handle's slot (Core §4). `walks`: a place that copies as a view does
+    /// is seen where it stands (`viewWalked`).
+    fn viewPlaceAs(self: *Lowerer, at: Place, mode: core.Mode, e: Sexp, ty: TypeId, shared: bool, walks: bool) Error!VarId {
         const p = if (shared) handleSlot(at) orelse at else at;
         const pos = self.posOf(e);
         const kind: kinds.Kind = if (mode == .read) .read_view else .write_view;
@@ -4957,7 +4981,7 @@ const Lowerer = struct {
         // a view as an owned place's does: `?` copies it, carrying its
         // loans, not a loan on the holder (Core s7).
         const held_view = p.via == .write and mode == .read and p.path.len > 0 and self.ctx.types.get(p.ty) == .read_view and !p.slice and !pointer;
-        if (p.via == .read or (p.via == .own and pk == .read_view and !p.slice and !pointer) or held_view) {
+        if (p.via == .read or (p.via == .own and pk == .read_view and !p.slice and !pointer and !walks) or held_view) {
             if (mode != .read) return abstain("a write view through a read view");
             const t = try self.viewTemp(ty, kind, pos);
             // `?r.hv` of a field declared as a read view is the copy
@@ -5721,7 +5745,7 @@ const Lowerer = struct {
             if (val.isKind(.write)) {
                 const p = try self.writePlace(ir.Write.operand(val));
                 const vt = try self.typeOf(val);
-                try reads.append(self.a, try self.viewPlaceAs(p, .write, val, vt, self.argPutsReadLoan(p.ty, vt, sig, param_at)));
+                try reads.append(self.a, try self.viewPlaceAs(p, .write, val, vt, self.argPutsReadLoan(p.ty, vt, sig, param_at), false));
                 // The call may store a view in what it was given a write
                 // view of (s6).
                 if (try self.storesViews(p)) try gains.append(self.a, p.root);
@@ -6518,8 +6542,10 @@ const Lowerer = struct {
             // A read view typed as what it views (a `for` source, a
             // header's subject) points at that value, not only into what
             // the value's views see: it keeps the loan on the value's
-            // place (Core s5), as a `?T` of a `T` does.
-            const pointee = v.kind == .read_view and kind.kind != .read_view;
+            // place (Core s5), as a `?T` of a `T` does. So does a write
+            // view typed as what it views (the source of `for q in !l`),
+            // which any write view of this type is: a `!T` holds writes.
+            const pointee = v.kind == .write_view or (v.kind == .read_view and (v.walks or kind.kind != .read_view));
             for (self.f.loans.items, 0..) |l, li| {
                 // A loan through a write view is on memory the view may
                 // write: the var carries it as any view of it does, so
@@ -7641,7 +7667,7 @@ fn untypedArgs(self: *Lowerer, no_store: *std.ArrayList(VarId), recv: []const Va
 fn bareLoopView(self: *Lowerer, p: Place, source: Sexp) Error!?VarId {
     if (!self.planned or self.isViewTyped(source)) return null;
     if (!(try self.kinds.of(p.ty)).kind.copies()) return null;
-    return try self.viewPlace(p, .read, source, p.ty);
+    return try self.viewWalked(p, .read, source, p.ty);
 }
 
 /// Whether a `for` reads what it walks where it stands, so a copy of

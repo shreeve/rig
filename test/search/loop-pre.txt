@@ -1,0 +1,118 @@
+obj Kp
+  r: []Int
+
+  sub kp(!@, x: ?List[Int]) keeps x
+    @r = ?x[0..]
+
+obj Tw[A: Copy, B: Copy]
+  a: A
+  b: B
+
+  sub seta(!@, a: A)
+    @a = a
+
+  sub setb(!@, b: B)
+    @b = b
+
+obj Ls[A: Copy, B: Copy]
+  aa: List[A]
+  bb: List[B]
+
+  sub filla(!@, a: A)
+    for q in !@aa
+      q = a
+
+  sub fillb(!@, b: B)
+    for q in !@bb
+      q = b
+
+  fun firsta(?@) -> A from @aa
+    @aa[0]
+
+obj Sh
+  l: *List[Kp]
+  m: List[Kp]
+  n: List[Kp]
+
+sub more(x: !List[Int])
+  for i in 0..200
+    !x.push(i)
+  print("grew")
+
+fun mk(x: ?List[Int]) -> Kp from x
+  Kp(r: ?x[0..])
+
+fun two(x: ?List[Int]) -> List[Kp] from x
+  l: List[Kp] = List()
+  !l.push(mk(x))
+  !l.push(mk(x))
+  l
+
+sub put(k: !Kp, x: ?List[Int]) keeps x
+  k.r = ?x[0..]
+
+sub all(l: !List[Kp], x: ?List[Int]) keeps x
+  for q in !l
+    q.r = ?x[0..]
+
+sub longer(l: !List[Kp], x: ?List[Int]) keeps x
+  for _ in 0..200
+    !l.push(mk(x))
+  print("grew")
+
+fun walk(l: ?List[Kp]) -> Int
+  n = 0
+  for q in ?l
+    n += q.r[0]
+  n
+
+fun pick[A: Copy, B: Copy](aa: []A, bb: []B) -> A
+  r = aa[0]
+  for a in aa
+    for b in bb
+      r = a
+      print(1) if bb.len > 9
+  r
+
+fun flip[A: Copy, B: Copy](t: Tw[A, B]) -> Tw[B, A]
+  Tw(a: t.b, b: t.a)
+
+sub fill[A: Copy, B: Copy](l: !List[Tw[A, B]], a: A, b: B)
+  for q in !l
+    q.a = a
+    q.b = b
+
+sub fill2[A: Copy, B: Copy](aa: !List[A], bb: !List[B], a: A, b: B)
+  for p in !aa
+    p = a
+    for q in !bb
+      q = b
+
+fun conv[A: Copy, B: Copy](xs: []A, f: ?fun(A) -> B, d: B) -> B
+  r = d
+  for x in xs
+    r = f(x)
+  r
+
+fun one(k: ?Kp) -> Int
+  k.r[0]
+
+fun walkh(h: *List[Kp]) -> Int
+  n = 0
+  for q in ?h
+    n += q.r[0]
+  n
+
+sub long(s: !String)
+  for _ in 0..60
+    !s.append(" and more of it")
+  print("grew")
+
+sub push3(c: *Cell[List[Int]])
+  for i in 0..3
+    !c.push(i)
+
+fun pick2[A, B: Copy](a: A, b: B) -> A
+  _ = b
+  a
+

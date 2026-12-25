@@ -611,6 +611,11 @@ ownership rule adds its family to the generators before its code is
 written. The review's hand programs are the cases of
 `test/rig/ownership-names.rig.test`, each as main gives it.
 
+`test/search/` holds more generators, for by hand: the suite runs none of
+them. Each program says what CORE wants of it, and the judges run what the
+compiler accepts. [Its README](../../test/search/README.md) has the commands,
+and what each must report on a compiler with a fault in it.
+
 ## The reference ownership checker
 
 `test/oracle/` is a second ownership checker, written from

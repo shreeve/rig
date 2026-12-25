@@ -1,8 +1,10 @@
 # Roadmap
 
-Where Rig is going, one line each. Nothing here is scheduled; the order
-follows what real programs need, and each item lands only when it can
-be checked as thoroughly as what exists. The forms the compiler
+Rig entered maintenance mode on December 25, 2026. Maintenance includes memory-safety fixes, security advisories
+and continued support for Trig. New language features, standard library development and releases 0.8, 0.9 and 1.0
+are currently unscheduled. The designs and proposals below are preserved for future reference.
+
+Where an entry still names a version to come, it says what was planned before that day. The forms the compiler
 rejects today as not supported yet are listed, with their diagnostics,
 in [SPEC §19](../SPEC.md#19-reserved-and-unsupported-forms). Where the
 work stands is in [HANDOFF](../HANDOFF.md), and the decided engineering
@@ -12,8 +14,9 @@ decided are kept in [IDEAS](IDEAS.md) until he approves or rejects them.
 
 ## The way to 1.0
 
-The owner's plan (approved 2026-12-09) is one release for each kind of
-change, so that a program migrates once for each:
+The owner's plan (approved 2026-12-09) was one release for each kind of
+change, so that a program migrates once for each. The releases up to 0.7.14 are out;
+0.8, 0.9, and 1.0 are unscheduled:
 
 - **0.6, names: done** (2026-12-10). std's names have their 1.0
   spelling, and std's prelude declares methods of built-in types
@@ -130,22 +133,25 @@ change, so that a program migrates once for each:
   outside the suite ([backlog](internals/backlog.md)). A task that gives a write view has
   [a rule of its own](../SPEC.md#tasks-that-give-a-write-view), and `task.all` takes one.
   That `task.all` also takes tasks that write and give no write view only accepts more
-  programs, and can come at any time after 1.0.
+  programs. It is written and not taken in ([HANDOFF](../HANDOFF.md#what-waits)).
 - **0.7.14, a small safety release** (owner, 2026-12-25). One memory-safety hole closed: after a line that
   moves a name to itself, `t = <t`, a program could read what `t` viewed once it was gone
   ([advisory](advisories/2026-12-25-name-moved-to-itself.md)). It adds nothing to the language
   ([release notes](releases/v0.7.14.md)).
-- **0.8, std only.** Purely additive language items wait until
-  after 1.0. std's remaining names and shapes, driven by programs
+- **0.8, std only: unscheduled** (owner, 2026-12-25). Purely additive language items were to wait until
+  after 1.0. It was to bring std's remaining names and shapes, driven by programs
   that AI models and the ports write; Unicode 18, and zero-width
   characters escaped when text is printed nested.
-- **0.9, freeze.** No change to the language or std but fixes. Before
+- **0.9, freeze: unscheduled** (owner, 2026-12-25). No change to the language or std but fixes. Before
   it: the final review of code, algorithms, and docs; the docs as one
   book; a formatter; `--json` errors and the language server's basics;
   building with only Zig, `rig test` without Swarm, and a contributor's
   guide; a design round on how far views reach; and the Lean model
   extended to headers, temporaries, and slices.
-- **1.0.** The freeze, tagged. **A program that compiles on 1.0 compiles
+- **1.0 — Unscheduled.** The following describes the original goals for Rig 1.0. These remain design goals
+  without a release commitment.
+
+  1.0 is the freeze, tagged. **A program that compiles on 1.0 compiles
   on every 1.x and means the same.** This covers the language and what
   the documentation says of the standard library. Speed, the wording of
   messages, and how the compiler works inside may change.
@@ -178,21 +184,18 @@ change, so that a program migrates once for each:
 
   Everything else is additions and speed.
 
-Each release's decisions pass a board of three experts of different
-backgrounds before the owner decides: each reviews alone, then answers
-the other two, and the lead brings him one numbered list with defaults,
-agreement, and dissent; the board advises and he decides. Each release
-also reruns the set of small programs AI models wrote (`v1/brief-programs.md`
+How such a release was decided, up to 0.7.13: its decisions passed a board of three experts of different
+backgrounds before the owner decided. Each reviewed alone, then answered
+the other two, and the lead brought him one numbered list with defaults,
+agreement, and dissent; the board advised and he decided. Each release
+also reran the set of small programs AI models wrote (`v1/brief-programs.md`
 in the session notes, [setup.md](internals/process/setup.md) section 6), measuring how
 many build and run on the first try (16 of 30 at 0.5.1; the target is
 about 90%), with programs that stress ownership added from 0.7.
 
-Additive and speed work waits for 1.0 unless the plan pulls it in
-([HANDOFF](../HANDOFF.md), "Next", has the current order): the slow
+Additive and speed work was to wait for 1.0, and is unscheduled too: the slow
 rows ([slow-rows](internals/slow-rows.md)), the HashMap layout, an LLVM
-backend, arenas, small stacks, packages, allocators, and kernels. After
-that, the owner's em and emdb are ported to Rig. Work on Rip waits until Rig and
-Trig are done (owner, 2026-11-07).
+backend, arenas, small stacks, packages, allocators, and kernels.
 
 ## Moved to later, and tracked
 
@@ -201,10 +204,12 @@ owes a release, where one check has no second beside it; and a limit that needs 
 design of its own. An entry leaves this list only when it is done,
 or when the owner drops it. Until then the known limits of each release name it.
 A `pending` program is held by the doc suite: it fails there on the day it works.
+Since 2026-12-25 no entry has a version. "Unscheduled" means that nobody works on it; it can still be
+taken up, and one that turns out to be a memory-safety hole is mended at once.
 
 - **A value of `T` read through a view, beside a call that changes it** (0.7.10's notes,
   for 0.7.11; then for 0.7.12). It is refused, though safe. Copy the value first,
-  `v = +z`. Goes to: before 0.9's freeze.
+  `v = +z`. Unscheduled.
 
 ```rig pending
 fun two[T: Copy + Owned](a: T, b: T) -> T
@@ -230,8 +235,8 @@ sub main()
 
 - **Why `rig check` became slower in 0.7.10** (0.7.10's notes, for 0.7.11; then for 0.7.12).
   Checking Trig takes 0.39% more instructions than with 0.7.9, and about 0.5% more time;
-  the limit is 0.15% ([slow rows](internals/slow-rows.md), rows 11 to 13). Goes to:
-  before 0.9's freeze.
+  the limit is 0.15% ([slow rows](internals/slow-rows.md), rows 11 to 13).
+  Unscheduled.
 - **`rig check` has become slower since 0.4.0** (an open regression; the owner, 2026-12-25:
   continue to investigate it; 0.7.12's notes name it). On the workload of
   [the check guard](../bench/check/README.md), the compiler of 0.7.12 takes 4.8% more time than
@@ -246,21 +251,36 @@ sub main()
   has every number and how to measure again. The guard's new baseline, of 2026-12-24, does not
   close this: it only holds what is there now, and loosely. It was taken while another process used a
   whole CPU, and is about 8% above what a quiet dude takes; there the baseline before it is green too,
-  12 runs of 12. The restart also moved the instructions of one compiler file by 0.74%, cause not known. The search has started. Goes to: not decided, and no
-  version is promised. It leaves this list only when `rig check`, by turns, takes no more time and no
+  12 runs of 12. The restart also moved the instructions of one compiler file by 0.74%, cause not known.
+  On 2026-12-25 three more runs on dude, each with 0.4.0's compiler beside df493f84b, a commit of the work on 0.7.13, found that one 3.63%, 3.62%, and 3.51%
+  slower ([the record](history/records/2026-12/check-guard-dude/README.md#three-runs-of-2026-12-25)).
+  The loss stays recorded and open. The owner called it worth recovering; the work is
+  unscheduled. `refs/keep/cheaper` would win back a part ([HANDOFF](../HANDOFF.md#what-waits)). The comparison with 0.4.0 is kept: the release notes give it. No gate makes it yet. It leaves this list only when `rig check`, by turns, takes no more time and no
   more instructions than 0.4.0's, or by the owner's word.
-- **The reference checker loses the view that a loop holds, where the elements hold views** (found
-  2026-12-25; 0.7.14's notes). In `for q in !l` it misses a store through `q` and a change of `l` itself, and
-  in `for q in ?a` over an array a change of `a`. So there the compiler has no second check beside it. Goes
-  to: 0.8.0.
+- **The reference checker misses a change that a `break` follows** (older than 0.7.14, found 2026-12-25). In
+  `for q in ?l`, where `q` is a copy of the element, it accepts a change of `l` followed by a `break`, also with a
+  read of `q` between them. It accepts a change of what the elements view too, when nothing reads `q` after it. The
+  compiler refuses both, and we know of none that does harm. Unscheduled.
+- **The reference checker refuses a slice taken out of a Map's value, once the Map changes** (new in 0.7.14; its
+  release page). After `w = (m.get(0) ?? return).r`, it refuses a change of `m` while `w` is still to be read, though
+  `w` views what `r` viewed and not the Map. The compiler accepts it, and is right. A mend is written and
+  not taken in, since it lets the checker accept more ([HANDOFF](../HANDOFF.md#what-waits)). Unscheduled.
+- **The reference checker refuses a view of an element kept from a walk through a shared handle** (older than 0.7.14,
+  found 2026-12-25). After `for q in h` or `for q in ?h`, with `w = ?q`, where `h` is a `*List[T]`, `*[N]T`, or
+  `*Frozen[List[T]]` and `T` copies, it takes `w` for a view of `q`. The compiler accepts it, and is right.
+  Unscheduled.
+- **SPEC forbids a swap of values that hold a view, and `rig` accepts some** (found 2026-12-25). `rig` refuses it
+  where the written type holds a `?T`, a `!T`, or a slice. It accepts an object with a `?String`, as an example in
+  SPEC does, and most swaps in a generic body, whatever the `T`. We tested it, and found nothing unsafe
+  ([0.7.14's known limits](releases/v0.7.14.md#known-limits)). Which of the two is to change is open. Unscheduled.
 - **The signatures of `Map.add_made` and `HashMap.add_made`** (0.7.10's notes, for
   0.7.11; then for 0.7.12). They do not say that the Map may keep a view that `make`
   gives it. No program shows it: one reaches them only through `ensure_with`, and there the compiler
-  refuses every `V` that can hold a view. Goes to: 0.8, with std's other signatures.
-- **Text viewed after `??` or `catch`, given to a generic call** (the branch
-  `trial-rewrites`; HANDOFF named it for 0.7.12). It is refused, though the same `??` is
-  right where no `T` is worked out. Goes to: the first release after every program that the
-  branch newly refuses is explained (owner, 2026-12-24). It also lacks the test areas, a
+  refuses every `V` that can hold a view. Unscheduled.
+- **Text viewed after `??` or `catch`, given to a generic call** (kept as
+  `refs/keep/trial-rewrites`; HANDOFF named it for 0.7.12). It is refused, though the same `??` is
+  right where no `T` is worked out. Unscheduled: it can land only after every program that this
+  work newly refuses is explained (owner, 2026-12-24). It also lacks the test areas, a
   count of its cost, and a review.
 
 ```rig pending
@@ -288,7 +308,7 @@ dee
   the reference gives no answer at all. What is missing: the reference reads an instance as an ordinary function,
   written out at its types, and here that form does not pass the type check, so it
   abstains. [The record](history/records/2026-12/reference-items/README.md) has the
-  programs and how to count again. Goes to: after 0.7.12, before 0.9's freeze. It leaves
+  programs and how to count again. Unscheduled. It leaves
   this list only when the reference refuses all that it can judge, today 1,444 of the
   1,780, or by the owner's word.
 - **The reference checker, on a call's bound other than `Copy` and `Owned`** (verification
@@ -320,6 +340,8 @@ dee
 
 ## Language
 
+*Kept, unscheduled.*
+
 - **Iterator chains** ([design/iterators.md](design/iterators.md), approved 2026-10-27): `xs.map(f).filter(g).sum()`, `take`, `skip`, `enumerate`, `zip`, and the consumers `sum`, `count`, `reduce`, `collect`, `any`, `all`, `find`, `min`, `max`, each chain fused into the `for` loop it means; read chains first; built after the Swisstable Map and Set lands.
 - **More compile-time values on generic types**: `Bool` and enum value parameters (`obj Ring[T, n: Int]` takes integers only).
 - **Quieter follow-on errors**: one mistake about a temporary can still give two diagnostics.
@@ -343,6 +365,8 @@ dee
 
 ## Speed
 
+*Kept, unscheduled.*
+
 - **The built-in tables, the fastest anywhere** (the owner, 2026-10-17
   and 10-27): `Map`, `Set`, `HashMap`, and `HashSet` within 5% of the
   fastest table in any language on every operation, on the Mac and pup
@@ -361,13 +385,15 @@ dee
   Its `std.fmt.float` is the fp that Rig carries in `src/fp/` ([records/2026-12/fp-floats](history/records/2026-12/fp-floats/README.md)):
   `rig.fp` becomes `std.fmt.float`, `src/fp/` goes, and `fp.shortest` moves upstream or
   into the runtime.
-- **An LLVM backend** (planned for December 2026; the owner, 2026-11-04): a lowered IR first, private to Rig, with a text form a Nexus grammar parses back for round-trip tests and yield points as explicit operations; then LLVM behind a flag, beside the Zig backend.
+- **An LLVM backend** (the owner, 2026-11-04, for December 2026; not started, unscheduled): a lowered IR first, private to Rig, with a text form a Nexus grammar parses back for round-trip tests and yield points as explicit operations; then LLVM behind a flag, beside the Zig backend.
 - **Checker-proved check elimination** through handles into stores (`@store.lists[Int(list.start) + k]`), which no local fact bounds; locals, Lists, field paths, `for` ranges, and flags are built ([internals/INTERNALS](internals/INTERNALS.md), "Proven checks").
 - **Bounds proofs from a guard's false edge** (`return 0 if i >= s.len` before `s[i]`) and constant indexes after a length test (`xs[0]` inside `if xs.len >= 2`): measured on Trig at about 0.1% (121 constant indexes after a test, beside 437 proven; `RIG_NO_PROOFS=1` costs ts-pattern 0.5% and zod3 0.7%), so they wait for a program they pay for.
 
 ## Concurrency
 
-The model of [CONCURRENCY](design/concurrency.md) is built ([SPEC §18](../SPEC.md#18-tasks)): tasks (`f(x)&`, `>t`) owned by their scope, cancellation and deadlines, sets of tasks, `par`, channels, `select` and `task.poll`, actors with their idle path, deadlock detection, failure and supervision, `task.isolate`, seeded deterministic tests, and `std.net` and `std.http` on a poller per worker. What comes next is the concurrency panel's ([concurrency/panel](history/records/2026-10/concurrency-panel/README.md)), in the owner's order (2026-11-07): preemption by signal on by default; tasks as small as the best runtimes'; a mixed-workload benchmark; then files and I/O:
+*What is not built is kept, unscheduled.*
+
+The model of [CONCURRENCY](design/concurrency.md) is built ([SPEC §18](../SPEC.md#18-tasks)): tasks (`f(x)&`, `>t`) owned by their scope, cancellation and deadlines, sets of tasks, `par`, channels, `select` and `task.poll`, actors with their idle path, deadlock detection, failure and supervision, `task.isolate`, seeded deterministic tests, and `std.net` and `std.http` on a poller per worker. What was to come next is the concurrency panel's ([concurrency/panel](history/records/2026-10/concurrency-panel/README.md)), in the owner's order (2026-11-07): preemption by signal on by default; tasks as small as the best runtimes'; a mixed-workload benchmark; then files and I/O:
 
 - **Files and I/O**: a file layer with one `read`/`write` shape for files, sockets, and HTTP bodies; DNS; then TLS and an HTTP client.
 - **Checking the runtime**: the next slices of the model's proofs ([design/concurrency](design/concurrency.md), "Proof obligations"), and model checking (TLA+, GenMC) before more hand proofs.
@@ -391,6 +417,8 @@ The model of [CONCURRENCY](design/concurrency.md) is built ([SPEC §18](../SPEC.
 
 ## Kernels and freestanding code
 
+*Kept, unscheduled.*
+
 A kernel is the stress test for Rig's ownership model, reached in steps:
 
 - **A freestanding target**: programs with no operating system under them, on Zig's freestanding support, with a runtime that makes no OS calls, a panic hook, and a boot entry point.
@@ -400,6 +428,8 @@ A kernel is the stress test for Rig's ownership model, reached in steps:
 - **Concurrency for kernels**: what may cross CPUs and interrupts, with atomics and locks, built on the thread-safe handles above; this is what a kernel beyond one CPU needs.
 
 ## Libraries
+
+*What is not built is kept, unscheduled.*
 
 - **The rest of the standard library** ([STD.md](STD.md) lists what exists): collections, strings, I/O, and allocators, written in Rig over small Zig files. Next for the Zig-backed declarations: Zig-backed types (`obj File owns`, with the kinds `copy`, `owns`, and `view`), and generic ones with declared requirement bounds, which a body-less declaration needs since the checker cannot infer them.
   Settled so far: containers of owning values give views of elements as `?v[i]` and `!v[i]`; a generic method call on a `T` is checked at each use; a `[]U8` goes to C as a pointer plus a separate length, and a NUL-terminated copy is made explicitly.
@@ -413,6 +443,8 @@ A kernel is the stress test for Rig's ownership model, reached in steps:
 - **A reactive library** in userland, grown from `examples/memo_canary.rig`.
 
 ## Tooling
+
+*Kept, unscheduled.*
 
 - **Assertions** for `test` blocks, and running one test by name.
 - **A panic's report without Zig's frames**: a debug panic prints Zig stack frames with the machine's own paths, so no doc can show a panicking program's exact stderr; a switch (or a default for `rig test`) that prints only Rig's own lines.

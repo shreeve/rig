@@ -1,0 +1,263 @@
+obj Is
+  f: Loud? = none
+  g: Loud? = none
+
+obj St
+  u: Loud?
+  l: List[Loud]
+  s: String
+
+  sub back(!@, x: Loud?)
+    @u = <x
+
+  fun out(!@) -> Loud?
+    <@u
+
+  sub own(!@)
+    if !@l.pop() as x
+      !@l.push(<x)
+    @u = <@u
+
+  sub hear(!@, t: ?String)
+    @s = String(@s, t)
+
+  fun text(?@) -> String
+    +@s
+
+  sub show(?@)
+    if @u as q
+      print("S", q.name)
+    else
+      print("S none")
+
+fun st() -> *Actor[St]
+  l: List[Loud] = List()
+  !l.push(mk(2))
+  *Actor(St(u: mk(1), l: <l, s: tx(1)))
+
+fun swapd[T](xs: !List[T], c: T) -> T
+  swap(!xs[0], <c)
+
+fun first[T](a: T, b: T) -> T from a, b
+  x = <a
+  y = <b
+  x = <x
+  t = <x
+  x = <y
+  y = <t
+  <y
+
+fun walk[T](xs: List[T]) -> List[T]
+  ys: List[T] = List()
+  for x in <xs
+    !ys.push(<x)
+  xs2 = <ys
+  xs2 = <xs2
+  xs2
+
+fun deep[T](x: T, n: Int) -> T
+  return <x if n == 0
+  y = <x
+  y = deep(<y, n - 1)
+  <y
+
+=== act_back_in accept 1 # !a.back(!a.out()): two steps of the actor, the handle is not limited
+a = st()
+!a.back(!a.out())
+a.show()
+=== act_back_name accept 1
+a = st()
+x = !a.out()
+!a.back(<x)
+a.show()
+=== act_back_task accept 1 # the value goes round by a task
+a = st()
+t = (!a).out()&
+!a.back(>t)
+a.show()
+=== act_back_tasks accept 1 # both calls are tasks, waited for in turn
+a = st()
+t = (!a).out()&
+u = (!a).back(>t)&
+>u
+a.show()
+=== act_own accept 1 # the state's own parts out and in
+a = st()
+!a.own()
+!a.own()
+a.show()
+=== act_handle_self accept 1 # a = +a, a = <a
+a = st()
+a = +a
+a = <a
+b = +a
+a = <b
+a.show()
+=== act_handle_replaced accept 1 1 # a is pointed at a new actor while a task runs on the old one
+a = st()
+t = (!a).out()&
+a = st()
+x = >t
+if x as q
+  print("S", q.name)
+a.show()
+=== act_text_self accept 11 # the actor's own text, cloned, given back to it as a view
+a = st()
+s = a.text()
+!a.hear(s)
+print("S", a.text())
+=== act_text_in accept 11 # the same in one statement: the inner call's text lives to the end of it
+a = st()
+!a.hear(a.text())
+print("S", a.text())
+=== act_view_task reject # s changes while a call that views it waits
+a = st()
+s = tx(2)
+t = (!a).hear(?s)&
+s = tx(3)
+>t
+=== act_view_moved reject # s is moved into itself while a call that views it waits
+a = st()
+s = tx(2)
+t = (!a).hear(?s)&
+s = <s
+>t
+=== act_moved_twice reject # x is given to the actor twice
+a = st()
+x = !a.out()
+!a.back(<x)
+!a.back(<x)
+=== tab_push_own reject # !t.push(<t[0]): the take writes t while the call views it
+t: Table[Loud?, 4] = Table()
+_ = !t.push(mk(1))
+_ = !t.push(<t[0])
+=== tab_push_name accept none 1 # the same by a name
+t: Table[Loud?, 4] = Table()
+_ = !t.push(mk(1))
+x = <t[0]
+_ = !t.push(<x)
+if t[0] as q
+  print("S", q.name)
+else
+  print("S none")
+if t[1] as q
+  print("S", q.name)
+=== tab_push_clone accept 1 1 # the clone is made where it stands
+t: Table[String, 4] = Table()
+_ = !t.push(tx(1))
+_ = !t.push(+t[0])
+print("S", t[0])
+print("S", t[1])
+=== tab_push_held reject # a view of a slot across a push
+t: Table[String, 4] = Table()
+_ = !t.push(tx(1))
+r = ?t[0]
+_ = !t.push(tx(2))
+print(r)
+=== tab_index_push accept 5 5 # t[!t.push(6)] = t[0]: the value, then the index, then the place
+t: Table[Int, 8] = Table()
+_ = !t.push(5)
+t[!t.push(6)] = t[0]
+print("S", t[0])
+print("S", t[1])
+=== tab_add_push accept 6 # t[0] += the number of a new slot
+t: Table[Int, 8] = Table()
+_ = !t.push(5)
+t[0] += Int(!t.push(7))
+print("S", t[0])
+=== tab_whole accept 1 # t moved into itself, and through a generic
+t: Table[Loud?, 4] = Table()
+_ = !t.push(mk(1))
+t = <t
+t = gpass(<t)
+if t[0] as q
+  print("S", q.name)
+=== tab_whole_held reject # a view of a slot across t = <t
+t: Table[Loud?, 4] = Table()
+_ = !t.push(mk(1))
+r = ?t[0]
+t = <t
+print(peek(r))
+=== tab_whole_new accept none # t replaced by a new table while its own part is kept by a name
+t: Table[Loud?, 4] = Table()
+_ = !t.push(mk(1))
+x = <t[0]
+t = Table()
+_ = !t.push(none)
+if t[0] as q
+  print("S", q.name)
+else
+  print("S none")
+_ = <x
+=== tab_clone reject # a table has no clone
+t: Table[Int, 8] = Table()
+_ = !t.push(5)
+t = +t
+print(t[0])
+=== tab_slot_new accept 2 1 # a slot's object made of its own parts, turned
+t: Table[Is, 4] = Table()
+s = !t.push(Is(f: mk(1), g: mk(2)))
+t[s] = Is(f: <t[s].g, g: <t[s].f)
+if t[s].f as q
+  print("S", q.name)
+if t[s].g as q
+  print("S", q.name)
+=== tab_slot_move reject # a slot is not optional
+t: Table[Is, 4] = Table()
+s = !t.push(Is(f: mk(1), g: none))
+t[s] = <t[s]
+=== tab_swap reject # two slots of one table are not two places
+t: Table[Is, 4] = Table()
+s = !t.push(Is(f: mk(1), g: none))
+r = !t.push(Is())
+swap(!t[s], !t[r])
+=== tab_loop accept 1 2 # each slot given back to itself in the loop over the slots
+t: Table[String, 4] = Table()
+_ = !t.push(tx(1))
+_ = !t.push(tx(2))
+for x in !t
+  x = swap(!x, tx(3))
+print("S", t[0])
+print("S", t[1])
+=== tab_loop_push reject # a push while the loop walks the slots
+t: Table[Int, 8] = Table()
+_ = !t.push(5)
+for x in t
+  _ = !t.push(x)
+=== gen_elem_out accept 1 3 # an element exchanged through a generic, and put back
+xs: List[Loud] = List()
+!xs.push(mk(1))
+x = swapd(!xs, mk(3))
+print("S", x.name)
+print("S", xs[0].name)
+=== gen_first accept 1 # moves round inside
+print("S", first(mk(1), mk(2)).name)
+=== gen_first_views reject # the result may view either; src changes before its use
+src = List([0, 1, 2])
+r = first(?src[1..], ?src[2..])
+more(!src)
+print(r[0])
+=== gen_walk accept 1 2 # xs = walk(<xs)
+xs: List[Loud] = List()
+!xs.push(mk(1))
+!xs.push(mk(2))
+xs = walk(<xs)
+print("S", xs[0].name)
+print("S", xs[1].name)
+=== gen_walk_views reject # the new list views src as the old one did
+src = List([0, 1, 2])
+xs: List[[]Int] = List()
+!xs.push(?src[1..])
+xs = walk(<xs)
+more(!src)
+print(xs[0][0])
+=== gen_deep accept 1 # x = deep(<x, 3)
+x = mk(1)
+x = deep(<x, 3)
+print("S", x.name)
+=== gen_deep_views reject
+src = List([0, 1, 2])
+r = ?src[1..]
+r = deep(r, 3)
+more(!src)
+print(r[0])

@@ -295,7 +295,7 @@ expect_has "$out" "written.rig wm prod=accept $why" "a write match of a view fie
 expect_has "$out" "written.rig wm_fault prod=reject ref=reject C4" "one, and a fault after it"
 expect_has "$out" "written.rig it prod=accept $why" "a \`for\` over a write view of views"
 expect_has "$out" "written.rig it_fault prod=reject ref=reject C4" "one, and a fault after it"
-expect_has "$out" "written.rig it_push prod=reject $why" "a push to the List it walks"
+expect_has "$out" "written.rig it_push prod=reject ref=reject C4" "a push to the List it walks"
 expect_has "$out" "written.rig in_closure prod=reject ref=reject C1" "one in a closure, and a fault after it"
 
 # A test of the tag alone, of a value whose view is gone, is refused (C5).

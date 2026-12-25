@@ -436,6 +436,12 @@ enum Way
   one(n: Int)
   empty
 
+fun slot(x: !Int) -> !Int from x
+  <x
+
+sub two(a: !Int, b: !Int)
+  a = a + b
+
 # oracle: name_of_round accept
 sub name_of_round()
   y = 0
@@ -447,6 +453,20 @@ sub name_of_round()
     match !t
       .one(s) => w = <s
       .empty => pass
+  w = w + 1
+  print(y, v.len)
+
+# The view of the round before is used while the one of this round is made:
+# they are of two places, so neither ends the other.
+# oracle: both_rounds accept
+sub both_rounds()
+  y = 0
+  w = !y
+  v = List([1, 2, 3])
+  for t in !v
+    p = slot(!t)
+    two(!w, !p)
+    w = <p
   w = w + 1
   print(y, v.len)
 
@@ -472,5 +492,6 @@ wrong=$(grep '^FAIL' <<<"$out")
 [[ -z $wrong ]] || fail "verdicts that differ: $wrong"
 expect_has "$out" "not judged: 0 functions of modules with type errors" "rounds.rig"
 expect_has "$out" "STRICTER rounds.rig name_of_round prod=reject ref=accept" "rounds.rig"
-expect_has "$out" "; 1 differences" "rounds.rig"
+expect_has "$out" "STRICTER rounds.rig both_rounds prod=reject ref=accept" "rounds.rig"
+expect_has "$out" "; 2 differences" "rounds.rig"
 exit 0

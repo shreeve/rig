@@ -1,0 +1,447 @@
+# ownership: tests whose names start `same storage`: a store, a move, or an
+# argument reaches the storage another part of the same program still views.
+# Each refused program has a twin that differs in one line.
+
+fail "same storage element stored while viewed", "13:13: cannot change `xs` while a read view of it is still in use", errors: 1
+  # The place that is stored to is viewed (CORE 2.5).
+
+  fun peek[T](x: ?T) -> Int
+    7
+
+  fun go[T](a: T, b: T, c: T) -> List[T]
+    xs: List[T] = List()
+    !xs.push(<a)
+    !xs.push(<b)
+    ys = List([4, 5])
+    print(ys[0])
+    u = ?xs[0]
+    _ = swap(!xs[0], <c)
+    print(peek(u))
+    xs
+
+  sub main()
+    l = go(1, 2, 3)
+    print(l[0], l[1])
+
+test "same storage element stored while viewed, twin", '''
+  4
+  7
+  3 2
+'''
+  # The place that is stored to is viewed (CORE 2.5).
+
+  fun peek[T](x: ?T) -> Int
+    7
+
+  fun go[T](a: T, b: T, c: T) -> List[T]
+    xs: List[T] = List()
+    !xs.push(<a)
+    !xs.push(<b)
+    ys = List([4, 5])
+    print(ys[0])
+    u = ?ys[0]
+    _ = swap(!xs[0], <c)
+    print(peek(u))
+    xs
+
+  sub main()
+    l = go(1, 2, 3)
+    print(l[0], l[1])
+
+fail "same storage element stored while viewed for writing", "13:13: cannot change `xs` while a write view of it is still in use", errors: 1
+  # The same, for a write view.
+
+  fun peek[T](x: ?T) -> Int
+    7
+
+  fun go[T](a: T, b: T, c: T) -> List[T]
+    xs: List[T] = List()
+    !xs.push(<a)
+    !xs.push(<b)
+    ys = List([4, 5])
+    print(ys[0])
+    u = !xs[0]
+    _ = swap(!xs[0], <c)
+    print(peek(u))
+    xs
+
+  sub main()
+    l = go(1, 2, 3)
+    print(l[0], l[1])
+
+test "same storage element stored while viewed for writing, twin", '''
+  4
+  7
+  3 2
+'''
+  # The same, for a write view.
+
+  fun peek[T](x: ?T) -> Int
+    7
+
+  fun go[T](a: T, b: T, c: T) -> List[T]
+    xs: List[T] = List()
+    !xs.push(<a)
+    !xs.push(<b)
+    ys = List([4, 5])
+    print(ys[0])
+    u = !ys[0]
+    _ = swap(!xs[0], <c)
+    print(peek(u))
+    xs
+
+  sub main()
+    l = go(1, 2, 3)
+    print(l[0], l[1])
+
+fail "same storage element stored while its list is viewed", "13:13: cannot change `xs` while a read view of it is still in use", errors: 1
+  # A view of what holds the place.
+
+  fun peek[T](x: ?T) -> Int
+    7
+
+  fun go[T](a: T, b: T, c: T) -> List[T]
+    xs: List[T] = List()
+    !xs.push(<a)
+    !xs.push(<b)
+    ys = List([4, 5])
+    print(ys[0])
+    u = ?xs
+    _ = swap(!xs[0], <c)
+    print(peek(u))
+    xs
+
+  sub main()
+    l = go(1, 2, 3)
+    print(l[0], l[1])
+
+test "same storage element stored while its list is viewed, twin", '''
+  4
+  7
+  3 2
+'''
+  # A view of what holds the place.
+
+  fun peek[T](x: ?T) -> Int
+    7
+
+  fun go[T](a: T, b: T, c: T) -> List[T]
+    xs: List[T] = List()
+    !xs.push(<a)
+    !xs.push(<b)
+    ys = List([4, 5])
+    print(ys[0])
+    u = ?ys
+    _ = swap(!xs[0], <c)
+    print(peek(u))
+    xs
+
+  sub main()
+    l = go(1, 2, 3)
+    print(l[0], l[1])
+
+fail "same storage element stored while another is viewed", "13:13: cannot change `xs` while a read view of it is still in use", errors: 1
+  # Elements of one list are one place (CORE 5).
+
+  fun peek[T](x: ?T) -> Int
+    7
+
+  fun go[T](a: T, b: T, c: T) -> List[T]
+    xs: List[T] = List()
+    !xs.push(<a)
+    !xs.push(<b)
+    ys = List([4, 5])
+    print(ys[0])
+    u = ?xs[1]
+    _ = swap(!xs[0], <c)
+    print(peek(u))
+    xs
+
+  sub main()
+    l = go(1, 2, 3)
+    print(l[0], l[1])
+
+test "same storage element stored while another is viewed, twin", '''
+  4
+  7
+  3 2
+'''
+  # Elements of one list are one place (CORE 5).
+
+  fun peek[T](x: ?T) -> Int
+    7
+
+  fun go[T](a: T, b: T, c: T) -> List[T]
+    xs: List[T] = List()
+    !xs.push(<a)
+    !xs.push(<b)
+    ys = List([4, 5])
+    print(ys[0])
+    u = ?ys[1]
+    _ = swap(!xs[0], <c)
+    print(peek(u))
+    xs
+
+  sub main()
+    l = go(1, 2, 3)
+    print(l[0], l[1])
+
+fail "same storage view used by a drop body", "20:9: cannot change `xs` while a read view of it is still in use", errors: 1
+  # An object with a `drop` body uses its views at the end of its scope (CORE
+  # 2.6).
+
+  sub more(x: !List[Int])
+    for i in 0..500
+      !x.push(i)
+
+  obj Guard
+    r: ?List[Int]
+
+    drop(!@)
+      print("drop", @r[0])
+
+  sub main()
+    xs = List([1, 0])
+    ys = List([2, 0])
+    g = Guard(r: ?xs)
+    g = <g
+    print(g.r[0])
+    more(!xs)
+    print(ys[0])
+
+test "same storage view used by a drop body, twin", '''
+  1
+  2
+  drop 1
+'''
+  # An object with a `drop` body uses its views at the end of its scope (CORE
+  # 2.6).
+
+  sub more(x: !List[Int])
+    for i in 0..500
+      !x.push(i)
+
+  obj Guard
+    r: ?List[Int]
+
+    drop(!@)
+      print("drop", @r[0])
+
+  sub main()
+    xs = List([1, 0])
+    ys = List([2, 0])
+    g = Guard(r: ?xs)
+    g = <g
+    print(g.r[0])
+    more(!ys)
+    print(ys[0])
+
+fail "same storage write view of a write view", "7:3: cannot reassign `w` while a write view of it is still in use", errors: 1
+  # A write view of what `w` leads to is a view of `w` too, so `w` can't be
+  # pointed again while it is (CORE 2.7).
+
+  sub main()
+    xs = List([5, 6])
+    w = !xs
+    w = !w
+    !w.push(1)
+    print(xs.len)
+
+test "same storage write view of a write view, twin", "3"
+  # A write view of what `w` leads to is a view of `w` too, so `w` can't be
+  # pointed again while it is (CORE 2.7).
+
+  sub main()
+    xs = List([5, 6])
+    w = !xs
+    u = !w
+    !u.push(1)
+    print(xs.len)
+
+fail "same storage argument viewed until the call", "14:22: cannot move `o` while an earlier argument's read of `o.id` is still in use", errors: 1
+  # An earlier argument keeps its view until the call starts (CORE 6).
+
+  obj Kd
+    id: String
+
+  fun taken(o: Kd) -> Int
+    _ = <o
+    1
+
+  sub main()
+    o = Kd(id: String("a"))
+    p = Kd(id: String("b"))
+    print(p.id)
+    print(o.id, taken(<o))
+
+test "same storage argument viewed until the call, twin", '''
+  b
+  a 1
+'''
+  # An earlier argument keeps its view until the call starts (CORE 6).
+
+  obj Kd
+    id: String
+
+  fun taken(o: Kd) -> Int
+    _ = <o
+    1
+
+  sub main()
+    o = Kd(id: String("a"))
+    p = Kd(id: String("b"))
+    print(p.id)
+    print(o.id, taken(<p))
+
+fail "same storage whole into its own part", "11:17: cannot move `o` while a write view of `o.kids` is still in use", errors: 1
+  # The list is changed while what holds it is moved into it.
+
+  obj Kd
+    id: Int
+    kids: List[Kd]
+
+  sub main()
+    o = Kd(id: 1, kids: List())
+    p = Kd(id: 2, kids: List())
+    print(p.id)
+    !o.kids.push(<o)
+    print(o.kids.len)
+
+test "same storage whole into its own part, twin", '''
+  2
+  1
+'''
+  # The list is changed while what holds it is moved into it.
+
+  obj Kd
+    id: Int
+    kids: List[Kd]
+
+  sub main()
+    o = Kd(id: 1, kids: List())
+    p = Kd(id: 2, kids: List())
+    print(p.id)
+    !o.kids.push(<p)
+    print(o.kids.len)
+
+fail "same storage kept by a closure", "16:9: cannot change `xs` while a read view of it is still in use", errors: 1
+  # A closure stores what one capture views in what another leads to.
+
+  sub run(f: ?sub())
+    f()
+
+  sub more(x: !List[Int])
+    for i in 0..500
+      !x.push(i)
+
+  sub main()
+    xs = List([5, 6])
+    ys = List([7, 8])
+    d: List[[]Int] = List()
+    s = ?xs[0..]
+    run(|!d, +s| !d.push(s))
+    more(!xs)
+    print(d[0][0], ys.len)
+
+test "same storage kept by a closure, twin", "5 502"
+  # A closure stores what one capture views in what another leads to.
+
+  sub run(f: ?sub())
+    f()
+
+  sub more(x: !List[Int])
+    for i in 0..500
+      !x.push(i)
+
+  sub main()
+    xs = List([5, 6])
+    ys = List([7, 8])
+    d: List[[]Int] = List()
+    s = ?xs[0..]
+    run(|!d, +s| !d.push(s))
+    more(!ys)
+    print(d[0][0], ys.len)
+
+fail "same storage kept by a task", "15:9: cannot change `xs` while a read view of it is still in use", errors: 1
+  # A task keeps what it was given until its result is taken, and the result
+  # views it (CORE 2.7).
+
+  sub more(x: !List[Int])
+    for i in 0..500
+      !x.push(i)
+
+  fun same(x: []Int) -> []Int
+    x
+
+  sub main()
+    xs = List([5, 6])
+    ys = List([7, 8])
+    t = same(?xs[0..])&
+    more(!xs)
+    r = >t
+    print(r[0], ys.len)
+
+test "same storage kept by a task, twin", "5 502"
+  # A task keeps what it was given until its result is taken, and the result
+  # views it (CORE 2.7).
+
+  sub more(x: !List[Int])
+    for i in 0..500
+      !x.push(i)
+
+  fun same(x: []Int) -> []Int
+    x
+
+  sub main()
+    xs = List([5, 6])
+    ys = List([7, 8])
+    t = same(?xs[0..])&
+    more(!ys)
+    r = >t
+    print(r[0], ys.len)
+
+fail "same storage kept by an actor's task", "20:9: cannot change `xs` while a read view of it is still in use", errors: 1
+  # The same, for a task an actor runs.
+
+  sub more(x: !List[Int])
+    for i in 0..500
+      !x.push(i)
+
+  obj Sum
+    n: Int
+
+    fun add(!@, x: []Int) -> Int
+      for i in x
+        @n += i
+      @n
+
+  sub main()
+    xs = List([5, 6])
+    ys = List([7, 8])
+    a = *Actor(Sum(n: 0))
+    t = (!a).add(?xs[0..])&
+    more(!xs)
+    print(>t, ys.len)
+
+test "same storage kept by an actor's task, twin", "11 502"
+  # The same, for a task an actor runs.
+
+  sub more(x: !List[Int])
+    for i in 0..500
+      !x.push(i)
+
+  obj Sum
+    n: Int
+
+    fun add(!@, x: []Int) -> Int
+      for i in x
+        @n += i
+      @n
+
+  sub main()
+    xs = List([5, 6])
+    ys = List([7, 8])
+    a = *Actor(Sum(n: 0))
+    t = (!a).add(?xs[0..])&
+    more(!ys)
+    print(>t, ys.len)
