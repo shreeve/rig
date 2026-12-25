@@ -19,8 +19,10 @@ is checked again. A fix is wrong when what it rewrote, the error's own
 place, or the error's line where it rewrote none of it, draws an error
 the program did not draw there, or the line still draws the error it
 fixes (and when that new error offers a fix of its own, the report says
-whether the two compile together). A fix that only uncovers a second,
-real conflict elsewhere is not wrong: it is `exposed`.
+whether the two compile together). So is one whose new header leaves
+out a bound that the program's header has and the message does not take
+away, where the program then has any error. A fix that only uncovers a
+second, real conflict elsewhere is not wrong: it is `exposed`.
 
 Offered code that is no fix of the program (a template with `...`, a
 lone sigil, or a placeholder it does not have: `?T`, `!c.set(v)`), a
@@ -668,6 +670,29 @@ def column_map(old, new):
 BOUND = re.compile(r': (?:(?:`` .+? ``|`\w+(?:: [^`=]+)? = [^`]+`), )+then (?:`` .+? ``|`[^`]+`)$')
 
 
+HEADER = re.compile(r'\s*(?:pub )?(?:fun|sub|obj|enum|api|add)\b')
+BOUNDS = re.compile(r'(?<=[\[ ])([A-Z][\w.]*): ([A-Z][^,\]:]*)(?=[,\]])')
+
+
+def dropped(src, lines, msg):
+    """The first bound a header of the program gives a parameter that the
+    header a fix writes in its place gives it no more, as (the header's
+    line, `P: B`), or None. A message that takes the bound away names it:
+    `` bounds `P` by `B` ``, `` repeats `P: B` ``. A parameter the new
+    header does not have has another name there."""
+    def bounds(rows):
+        return [(r, p, b) for r, text in rows if HEADER.match(text) for p, of in BOUNDS.findall(text) for b in of.split(' + ')]
+    old, new = [], []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, src, lines, autojunk=False).get_opcodes():
+        if op != 'equal':
+            old += enumerate(src[i1:i2], i1 + 1)
+            new += enumerate(lines[j1:j2], j1 + 1)
+    kept = {(p, b) for _, p, b in bounds(new)}
+    said = {(p, b) for p, of in re.findall(r'bounds `([\w.]+)` by `([^`]+)`', msg) + re.findall(r'repeats `([\w.]+): ([^`]+)`', msg) for b in of.split(' + ')}
+    has = {n for _, text in new if HEADER.match(text) for n in re.findall(r'\b[A-Z]\w*', text)}
+    return next(((r, f'{p}: {b}') for r, p, b in bounds(old) if (p, b) not in kept | said and p.split('.')[0] in has), None)
+
+
 def judge(src, lines, edit, at, col, msg, before, after, named=(), takes=(), views=()):
     """('wrong', the error) for a fix that draws an error where it wrote,
     at the error's own place, or on the error's line where it rewrote none
@@ -675,7 +700,9 @@ def judge(src, lines, edit, at, col, msg, before, after, named=(), takes=(), vie
     drops after its move a name the fix moves (`takes`: `<b`, then `b`
     used again), or whose own view a later use of the name it views
     conflicts with (`views`: `?w[..]`, then `w[0] = 5`), or that leaves
-    the error it fixes; ('exposed', one) for an error only elsewhere;
+    the error it fixes, or that draws an error elsewhere and leaves a bound
+    out of the header it writes (`dropped`); ('exposed', one) for an error
+    only elsewhere;
     else ('ok', ''). An error's binding fix, which quotes its line, is
     left out when errors are compared."""
     msg = BOUND.sub('', msg)
@@ -720,6 +747,9 @@ def judge(src, lines, edit, at, col, msg, before, after, named=(), takes=(), vie
     if mine:
         return 'wrong', '%d:%d: %s' % mine[0]
     if fresh:
+        lost = dropped(src, lines, msg)
+        if lost:
+            return 'wrong', '%d:1: the header it writes leaves out the bound `%s`, and draws %d:%d: %s' % (*lost, *fresh[0])
         return 'exposed', '%d:%d: %s' % fresh[0]
     return 'ok', ''
 

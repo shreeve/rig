@@ -76,6 +76,13 @@ DROP = """
 
 """
 CLOSURE = ("Fu#", "Fu#(f: *|| 4)", "obj Fu#\n  f: *fun() -> Int\n\n")
+FAILS = """error E#
+  bad
+
+fun fails#() -> Int!
+  return E#.bad
+
+"""
 # A rule: the bound its body needs of `P`; the body, where `X` is a place
 # that holds a `P`; what the error says; and a type that breaks the rule
 # and one that keeps it, each a type, a value of it, and declarations.
@@ -93,6 +100,7 @@ RULES = {
     "task_shares": ("", ["t = look(?X)&", "print(>t)"], "an owned closure, whose captures", CLOSURE, INT),
     "task_sends": ("", ["l: List[P] = List()", "t = eat(<l)&", "print(>t)"], "an owned closure, whose captures", CLOSURE, INT),
     "no_task": ("", ["l: List[P] = List()", "e: ^{Any#} = ^Hides#(l: <l)", "print(e.any#())"], "task", ("Task[Int]", "three()&", HIDES), ("Int", "3", HIDES)),
+    "lost": ("", ["l: List[P] = List()", "if !l.pop() as y", "  if l.len > 3", "    <y"], "so its error would be lost", ("Task[Int!]", "fails#()&", FAILS), ("Task[Int]", "three()&", "")),
     "table": ("", ["t: Table[P, 4] = Table()", "print(t.len)"], "Table", ("K#", 'K#(v: "ab")', "obj K#\n  v: ?String\n\n"), INT),
     "view": ("Keep#", ["ys: List[P] = List()", "new x = X.dup#()", "y = x.dup#()", "!ys.push(<y)", "_ = <x"], "breaks a rule in the generic body|instantiates",
              ("K#", 'K#(own: String("a", 2))', KEEP.replace("VIEWED", "?@own") + DROP), ("K#", 'K#(own: String("a", 2))', KEEP.replace("VIEWED", '"ok"') + "\n")),
@@ -176,8 +184,14 @@ HOSTS |= {
     "bounded_takes_item": (GIVEN + "sub O#[E: Clone, M: Src#].deep#(?@, x: ?M.Item)\n  _ = x\n  BODY(x)\n\nobj B#[M: Src#]: R#ON\n  o: O#[Int, M]\n\n  sub run#(?@)\n    @o.deep#(?@o.c.give#())\n\n", "B#[Q#]", ["h: B#[Q#] = B#(o: O#(e: 1, c: Q#(q: V)))"]),
 }
 
-def fits(rule, host):
+# The routes that erase the cell's type, which no type that names a task may
+# be: `rig check` refuses it there by another rule.
+ERASES = ("read_view", "write_view", "box", "shared", "super", "erased_default", "erased_in_generic", "list_of_boxes")
+
+def fits(rule, host, route):
     """Whether the language has such a cell."""
+    if rule == "lost":
+        return host not in ("added_table", "default") and route not in ERASES  # a table holds no task, and no addition is to `Task[Int!]` alone
     if rule in VALUES:
         # A value is no `Self`, element, or item, and a table has a slot.
         return host in ("own", "enum", "private", "static", "closure", "function", "eq", "print", "next") or host.startswith("bounded") and not host.endswith(("_own", "_item")) or host == "added_table" and rule in ("lane_count", "matched_len")
@@ -218,7 +232,7 @@ def cell(n, rule, host, route, breaks):
     text, held, make = HOSTS[host]
     if host.startswith("added") and host not in ("added_list", "added_table", "added_item"):
         # A type of the same module takes an addition only for a bound.
-        bound = bound or ("Sends" if rule == "no_task" else "Clone")
+        bound = bound or ("Sends" if rule in ("no_task", "lost") else "Clone")
     param = "U" if host.startswith("method") or host == "bounded_own" else "M.Item" if host.endswith("item") else "Self" if host == "default" else "P"
 
     def expand(m):
@@ -284,7 +298,7 @@ def programs():
         # so those cells have a program of their own. `rig check` stops
         # at 100 errors, and a cell may have two.
         for part, hosts in (("", [h for h in HOSTS if h != "default"]), ("_default", ["default"])):
-            some = [(rule, h, r) for h in hosts if fits(rule, h) for r in ROUTES]
+            some = [(rule, h, r) for h in hosts for r in ROUTES if fits(rule, h, r)]
             out += [(f"{rule}{part}{i // 48 + 1}", rule, some[i:i + 48]) for i in range(0, len(some), 48)]
     return out
 
@@ -347,7 +361,7 @@ def main():
             reached = out.count("reached")
             if code:
                 bad.append(f"{name}: `rig run` exits {code}:\n{(err or out)[-3000:]}")
-            elif reached < len(cells):
+            elif reached != len(cells):
                 bad.append(f"{name}: the rules' bodies ran {reached} times for {len(cells)} cells")
             count += len(cells)
     else:

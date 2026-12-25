@@ -131,3 +131,37 @@ RIG
 python3 "$ROOT/test/hints.py" "$RIG" viewed.rig --case "c: viewed" --allow /dev/null >viewed.txt 2>&1
 expect_rc $? 1 "a view the fix makes, written after"
 expect_has "$(cat viewed.txt)" "while a read view of \`w\` is still in use" "the write under the fix's view"
+
+# A header the fix writes keeps the bounds of the program's: one that leaves
+# out `B: Copy`, which the method's body needs, is wrong. The error it draws
+# stands at the type's header, elsewhere, so it is no longer `exposed`.
+cat >swapped.rig <<'RIG'
+obj Two[A, B]
+  a: A
+  b: B
+
+fun Two[B: Copy, A].fst(?@) -> B
+  @b
+
+sub main()
+  print(1)
+RIG
+python3 "$ROOT/test/hints.py" "$RIG" swapped.rig --case "c: swapped" --allow /dev/null --list >kept.txt 2>&1 ||
+    fail $? "a header that keeps its bound: $(cat kept.txt)"
+expect_has "$(cat kept.txt)" "applied 1 ok 1" "the header that keeps its bound"
+cat >leaves <<SH
+#!/bin/bash
+set -o pipefail
+"$RIG" "\$@" | sed 's/fun Two\[A, B: Copy\]\./fun Two[A, B]./g'
+SH
+chmod +x leaves
+python3 "$ROOT/test/hints.py" ./leaves swapped.rig --case "c: swapped" --allow /dev/null >left.txt 2>&1
+expect_rc $? 1 "a header that leaves out a bound"
+expect_has "$(cat left.txt)" "leaves out the bound \`B: Copy\`" "the bound left out, named"
+
+# The same error where the program never wrote the bound is a second one of
+# its own, which the right header only uncovers: exposed.
+sed -i.bak 's/^fun Two\[B: Copy, A\]/fun Two/' swapped.rig
+python3 "$ROOT/test/hints.py" "$RIG" swapped.rig --case "c: swapped" --allow /dev/null --list >exposed.txt 2>&1 ||
+    fail $? "a bound the program never wrote: $(cat exposed.txt)"
+expect_has "$(cat exposed.txt)" "exposed 1" "the program's own second error"

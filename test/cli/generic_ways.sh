@@ -5,7 +5,8 @@
 # rule at the cell's type, asks of it what it does not give (a `Table`'s
 # element, a `*Frozen` value, a task's argument), or is safe at it. 398
 # cells of each: `rig check` must refuse every one but the safe, which
-# must build and run sanitizer-clean (test/cli/_generic_ways.py).
+# must build, run sanitizer-clean, and run each cell's own body as often as
+# its ways reach it (test/cli/_generic_ways.py).
 # timeout: 300
 source "$ROOT/test/cli/_lib.sh"
 
