@@ -32,15 +32,15 @@ the `rig` to check with).
 
 - A `defer` or `errdefer` refused for moving a name is one error. Where the name was moved by the end of the scope too, a second one said that it "was moved" there.
 
-## v0.7.12 (unreleased)
+## v0.7.12 (2026-12-25)
 
 The summary is in [docs/releases/v0.7.12.md](docs/releases/v0.7.12.md). [docs/MIGRATING-0.7.md](docs/MIGRATING-0.7.md#from-0711-to-0712) has a
 program and the rewrite for each thing under "Breaking".
 
 > **Safety release.** 0.7.12 closes three memory-safety holes. A task that was given a `(!X)?`, or an associated type that is a write
-> view, could write to a value while other code still read it ([advisory](docs/advisories/2026-12-24-task-that-writes.md)). Generic code
-> could read a value beside an item of it that is a write view, `type Item` as `!X` ([advisory](docs/advisories/2026-12-24-item-that-is-a-write-view.md)). And an `errdefer` that
-> assigns to a name was counted on ways out that succeed, so a `defer` could read or write freed memory ([advisory](docs/advisories/2026-12-24-which-ways-out-fail.md)).
+> view, could write to a value while other code still read it ([advisory](docs/advisories/2026-12-25-task-that-writes.md)). Generic code
+> could read a value beside an item of it that is a write view, `type Item` as `!X` ([advisory](docs/advisories/2026-12-25-item-that-is-a-write-view.md)). And an `errdefer` that
+> assigns to a name was counted on ways out that succeed, so a `defer` could read or write freed memory ([advisory](docs/advisories/2026-12-25-which-ways-out-fail.md)).
 > The same advisory has a failure that was reported as success, a wrong result that harms no memory by itself.
 > The first two are in every release from 0.3.0, the third in every release from 0.1.0.
 

@@ -39,11 +39,11 @@ previous agents' private notes: what was decided is in this repository.
   release commits, `v0.7.4` is 9624b1b38, `v0.7.3` is 7a571aa52.
 - **0.7.12 holds** ([CHANGELOG](CHANGELOG.md)): three memory-safety holes closed: a task that
   writes through a `(!X)?` or an associated type
-  ([advisory](docs/advisories/2026-12-24-task-that-writes.md)), an associated type
+  ([advisory](docs/advisories/2026-12-25-task-that-writes.md)), an associated type
   that is a write view in a generic body
-  ([advisory](docs/advisories/2026-12-24-item-that-is-a-write-view.md)), and
+  ([advisory](docs/advisories/2026-12-25-item-that-is-a-write-view.md)), and
   an `errdefer` counted on ways out that succeed
-  ([advisory](docs/advisories/2026-12-24-which-ways-out-fail.md), which also has a
+  ([advisory](docs/advisories/2026-12-25-which-ways-out-fail.md), which also has a
   failure reported as success); a method may bound its type's parameters; a task
   that can fail, held by a name, is settled on every path, though an error passed on with `!`
   still drops it (until 0.7.13), and so does a value that holds the task (a List, a Map, an
@@ -148,16 +148,15 @@ before every item below, with an advisory.
    holds across moves, nested scopes, and several ways out; the declaration adds no work at run time and changes no order of cleanup. Then a rule for
    a task whose result is a write view, which the SPEC's `Task[!T]` forbids and the compiler takes. Kept as permanent tests: the study's findings on
    tasks that wait for each other (`test/cli/drop_waits.sh`), one of which passed every seed and hung in 25 of 26 native runs.
-2. **What moved to later, and is tracked:** [the ROADMAP's list](docs/ROADMAP.md#moved-to-later-and-tracked), four entries.
+2. **What moved to later, and is tracked:** [the ROADMAP's list](docs/ROADMAP.md#moved-to-later-and-tracked).
 3. **Deferred code:** a `defer` that changes what a view of a value with a
    name still holds is rejected, also where that is safe.
 4. **The reference checker's generic abstentions**
    ([v0.7.6's known limits](docs/releases/v0.7.6.md#known-limits)).
 5. **The allocator's settings and the dead variables** (ROADMAP debt
    items 3 and 6), which need not hold the tag.
-6. **Smaller:** the `check` bench guard's baseline, taken on the old Mac;
-   Trig's checker driver as one unit or 32, and a test of the Trig that
-   ships (one unit, PGO, and BOLT), which no gate builds.
+6. **Smaller:** Trig's checker driver as one unit or 32, and a test of the
+   Trig that ships (one unit, PGO, and BOLT), which no gate builds.
 7. **Check cost:** 0.7.8 checks Trig with 0.32% more instructions, which the
    owner accepted, 0.7.9 with 0.57% more again, 0.7.10 with
    0.39% more and about 0.5% more time, whose cause is open, and 0.7.11 with

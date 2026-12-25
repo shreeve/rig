@@ -64,9 +64,9 @@ under how much it ran. The release has passed only when the verdict is
 list, from its own host. One red row can be accepted, by the owner alone and in
 their own words: `proj`, for named programs ([Other Zig](#other-zig)). The line before
 the verdict names the inputs: the branch, the base, the pin PR and its head, and Trig's commit. The line after it
-says what a person still does before the tag: Trig's sign-off, and reading
-the judge diffs. The two lists of `wrong` are read by a reviewer who did not write the
-change. A gate that did not run, or died with its host, keeps
+says what an independent reviewer who did not write the change still does before the
+tag: Trig's sign-off, reading the judge diffs, and reading the two lists of `wrong`
+([Who reviews](#who-reviews)). A gate that did not run, or died with its host, keeps
 the verdict at `NOT A RELEASE PASS`, with its name. The logs are in `~/gate-logs/release/SHA10/` on each
 host.
 
@@ -104,7 +104,8 @@ host.
   run's tasks) given to `start` hold it lower, as when `/tmp`, which is
   memory there, fills: a live views shard takes about 0.3 GB of it.
 - **Projection gates:** the verdict checks their mechanical bars; the
-  judge diffs in `~/cpuq/worktrees/rg-proj-SHA10/out/` still need a reader.
+  judge diffs in `~/cpuq/worktrees/rg-proj-SHA10/out/` are read by an
+  independent reviewer who did not write the change ([Who reviews](#who-reviews)).
   Any difference from the last release in the verdict or the emitted Zig
   of a program under `examples/` or `bench/` turns `proj` red, an intended
   one too: that very difference then needs the owner's approval
@@ -119,8 +120,8 @@ host.
   `~/cpuq/worktrees/rg-ruleoff-SHA10/wrong`. A wrong program that the last
   release refused and this one accepts is never red, nor one that it
   accepted and this one refuses. The log lists both, by the error, with
-  one whole program for each and every id, and a reviewer who did not write the
-  change reads them line by line: a hole
+  one whole program for each and every id, and an independent reviewer who did
+  not write the change ([Who reviews](#who-reviews)) reads them line by line: a hole
   in a rule shows there first, and so does a right program refused.
 - **`rule-off`** (`tools/release/proj/ruleoff.sh`) holds the last
   release's rig against this one, both self-check builds
@@ -156,6 +157,21 @@ host.
   is new. No line can list a program that the last release accepts and
   this one refuses, nor a row now accepted that had an `OWN` error, alone
   or beside others.
+
+### Who reviews
+
+Trig's sign-off, the judge diffs, and the lists of `wrong` go to an independent reviewer
+who did not write the change (approved by the owner, 2026-12-25; this page said "a
+person" in 0.7.11).
+
+- **The reviewer can be an AI,** and the release notes say so where reviewers are.
+- **Author and reviewer are named rightly.** The review notes of a release name both for each
+  change. They are two, and nobody's own change counts as reviewed by themselves.
+- **What the reviewer expects comes first.** Wherever practical, reviewers write down what
+  the change should do before they look at it, and then compare.
+
+No reviewer stands in for the owner. Other Zig of a named program ([Other Zig](#other-zig))
+and publishing need the owner's own yes, each by itself.
 
 ### Other Zig
 

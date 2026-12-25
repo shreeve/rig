@@ -11,9 +11,9 @@
 **What the program does with the task afterwards is no reason to stay.** It does harm where the task is returned, put into a field or an enum, or given to a function that gives it back, also where all
 of that is in one function. If you are in doubt, upgrade.
 
-**Published:** 2026-12-24. **Affects:** every release from 0.3.0 through 0.7.11.
+**Published:** 2026-12-25. **Affects:** every release from 0.3.0 through 0.7.11.
 0.1.0 through 0.2.9 had no tasks.
-**0.7.12 also fixes [a hole in generic functions](2026-12-24-item-that-is-a-write-view.md)** and [one in what an `errdefer` counts for](2026-12-24-which-ways-out-fail.md). Neither needs a task.
+**0.7.12 also fixes [a hole in generic functions](2026-12-25-item-that-is-a-write-view.md)** and [one in what an `errdefer` counts for](2026-12-25-which-ways-out-fail.md). Neither needs a task.
 **Fixed in:** 0.7.12. **Severity:** memory safety. The compiler accepts a program, with no `raw`,
 that reads memory which a task has freed, or reads a value while a task changes it.
 

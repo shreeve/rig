@@ -112,7 +112,7 @@ expect_has "$out" "RELEASE GATES PASS $SHA" "all green"
 expect_eq "$(tr '\n' ' ' <burst/order)" "alpha beta " "a green gate runs once"
 
 expect_has "$out" "on: branch main; base v0.0.1 v0.0.1; pin PR none ; Trig 89abcdef" "the verdict names its inputs"
-expect_has "$out" "still for a person, before the tag: Trig's sign-off" "what a pass leaves to a person"
+expect_has "$out" "still for an independent reviewer who did not write the change, before the tag: Trig's sign-off" "what a pass leaves to a reviewer"
 
 # ---- The table decides: no row, two rows, another host's row, an unknown gate, or another table is never a pass.
 D=$B/$S10/bin/driver; cp "$D" driver.keep

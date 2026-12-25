@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """projsum.py OUT MODE: one line per projection gate against its mechanical bar (gates.md), then a verdict line.
-The judge diffs (OUT/corpus.log, OUT/traps/*.report) still need a reader: "no class worse than the base"."""
+The judge diffs (OUT/corpus.log, OUT/traps/*.report) still need an independent reviewer: "no class worse than the base"."""
 import sys, os, re, json, glob
 O, mode = sys.argv[1], sys.argv[2]
 def rd(p):

@@ -533,8 +533,8 @@ def join(out, new, base, floor):
     faults = [f for f in findings if f["does"] not in ("accepts", "refuses")]
     worse = [f for f in faults if RANK.index(f["does"]) > RANK.index(f["was"])]
     accepted, refused = ([f for f in findings if f["does"] == d] for d in ("accepts", "refuses"))
-    listed("newly accepted, for a person to read", accepted, lambda f: "%s: %s" % (f["was"], f["was_why"]))
-    listed("newly refused, for a person to read", refused, lambda f: f["why"])
+    listed("newly accepted, for an independent reviewer to read", accepted, lambda f: "%s: %s" % (f["was"], f["was_why"]))
+    listed("newly refused, for an independent reviewer to read", refused, lambda f: f["why"])
     listed("faults that the base has too", [f for f in faults if f not in worse], lambda f: "%s: %s" % (f["does"], f["why"]))
     listed("FAULTS", worse, lambda f: "%s: %s" % (f["does"], f["why"]))
     if worse:

@@ -70,17 +70,17 @@ run r 1 "wrong-programs RED: 8 programs with a fault" "a crash, with no base" si
 run r 0 "faults that the base has too: 8 programs of 1 kinds" "a crash that both have" signals panics
 run r 0 "faults that the base has too: 8 programs of 1 kinds" "a lesser fault than the base's" internal signals
 run r 0 "accepts 8" "both accept" accepts accepts
-run r 0 "newly accepted, for a person to read: 0 programs" "both accept" accepts accepts
-run r 0 "newly accepted, for a person to read: 8 programs of 1 kinds" "newly accepted" accepts refuses
+run r 0 "newly accepted, for an independent reviewer to read: 0 programs" "both accept" accepts accepts
+run r 0 "newly accepted, for an independent reviewer to read: 8 programs of 1 kinds" "newly accepted" accepts refuses
 expect_has "$out" "8 refuses: no \`_\` here" "newly accepted, by the base's error"
 expect_has "$out" "    sub main()" "newly accepted, a whole program"
-run r 0 "newly accepted, for a person to read: 8 programs" "newly accepted, where the base crashed" accepts signals
-run r 0 "newly refused, for a person to read: 0 programs" "newly accepted, where the base crashed" accepts signals
-run r 0 "newly refused, for a person to read: 8 programs of 1 kinds" "newly refused" refuses accepts
+run r 0 "newly accepted, for an independent reviewer to read: 8 programs" "newly accepted, where the base crashed" accepts signals
+run r 0 "newly refused, for an independent reviewer to read: 0 programs" "newly accepted, where the base crashed" accepts signals
+run r 0 "newly refused, for an independent reviewer to read: 8 programs of 1 kinds" "newly refused" refuses accepts
 expect_has "$out" "8 no \`_\` here" "newly refused, by the new error"
 expect_has "$out" "wrong-programs GREEN" "newly refused"
 expect_eq "$(grep -c "^    id: " <<<"$out")" 8 "newly refused, every id"
-run r 0 "newly refused, for a person to read: 0 programs" "refused, where the base crashed" refuses signals
+run r 0 "newly refused, for an independent reviewer to read: 0 programs" "refused, where the base crashed" refuses signals
 run r 1 "wrong-programs RED: 8 programs checked, fewer than 9" "too few" refuses refuses --floor 9
 
 # No end: once more, alone. One program is enough, as each costs its second twice.
