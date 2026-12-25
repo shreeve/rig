@@ -764,3 +764,55 @@ test "gives an item that is an Int, stored in a closure called once", seeds: 20,
 
   s = One(n: 1)
   print(go(!s))
+
+fail "gives an item that is a write view, made from an item and put into a List", "`go[One]` breaks a rule in the generic body, where `S.Item = !Acct` is a write view, or holds one: `o.same(<v)&` is a task that gives a write view, so it stays where it is bound: `t = o.same(<v)&`, then `w = >t`", errors: 1
+  api Src
+    type Item
+    fun get(!@) -> Item from @
+    fun same(?@, x: Item) -> Item from x
+
+  obj Acct
+    n: Int
+
+  obj One: Src
+    a: Acct
+
+    fun get(!@) -> !Acct from @
+      !@a
+
+    fun same(?@, x: !Acct) -> !Acct from x
+      !x
+
+  fun go[S: Src + Sends, S.Item: Sends](s: !S, o: ?S) -> Int
+    v = !s.get()
+    l = [o.same(<v)&]
+    l.len
+
+  s = One(a: Acct(n: 1))
+  o = One(a: Acct(n: 2))
+  print(go(!s, ?o))
+
+test "gives an item that is an Int, made from an item and put into a List", seeds: 20, "1"
+  # The same body is accepted where the item is no write view.
+  api Src
+    type Item
+    fun get(!@) -> Item from @
+    fun same(?@, x: Item) -> Item from x
+
+  obj One: Src
+    n: Int
+
+    fun get(!@) -> Int
+      @n
+
+    fun same(?@, x: Int) -> Int
+      x
+
+  fun go[S: Src + Sends, S.Item: Sends](s: !S, o: ?S) -> Int
+    v = !s.get()
+    l = [o.same(<v)&]
+    l.len
+
+  s = One(n: 1)
+  o = One(n: 2)
+  print(go(!s, ?o))
