@@ -1215,6 +1215,9 @@ const Lowerer = struct {
 
     /// Core §5: a type that is written stores no write view, nor is it a
     /// task's that gives one.
+    /// The compiler refuses such a type as a type error, written out or by an
+    /// instance's types, and a module with one is not judged, so no program
+    /// reaches this: it stands for a compiler that would let one through.
     fn writtenType(self: *Lowerer, ty: TypeId, pos: u32) Error!void {
         if (try self.givesWrite(ty)) return self.found(.W1, pos, "the type of a task that gives a write view, `{s}`, is never written (Core §5)", .{try sema.formatTypeIn(self.ctx, self.a, ty)});
     }
