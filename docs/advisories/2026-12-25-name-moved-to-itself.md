@@ -51,8 +51,8 @@ move, and `p` reads their old place. In our runs this printed `0 6`.
 
 - `t = <t`, also in brackets, `t = (<t)`, or with its type written, `t: ?String = <t`;
 - the line twice in a row;
-- the line in a branch of an `if`, in an arm of a `match`, or in a loop, unless a path that goes round it reaches a later use of the old `t`. So it does harm where every branch has the line,
-  where each other branch gives `t` another value, and where `t` is used only inside, after the line:
+- the line in a branch of an `if`, in an arm of a `match`, or in a loop, if every path from the change to a later use of `t` passes the line first. So it does harm where the change and the line are in the same
+  branch, where every branch has the line or gives `t` another value, and where `t` is used only inside, after the line:
 
 ```
 sub main()
@@ -81,7 +81,7 @@ earlier round of a loop.
 The compiler always counted the old value as used in these:
 
 - a line with the move inside a call or a larger value: `t = f(<t)`, `t = <t if c else u`, `t = <t ?? u`, or a `match` that gives the value;
-- the line in a branch or a loop, where a path that goes round it reaches a later use of `t`: `t = <t if c`, and then `print(t)`;
+- the line in a branch or a loop, where a path from the change to a later use of `t` goes round the line: a change, then `t = <t if c`, then `print(t)`;
 - a move by way of a second name, `u = <t` and `t = <u`;
 - `t = t`, `t = ?t`, `w = !w`;
 - a field or an element: `b.r = <b.r`;
@@ -138,7 +138,7 @@ it reads a plain value is right for a field or an element. For a name it is wron
 
 We checked the mend against programs written for it:
 
-- Of 924 generated programs that must be refused, 0.7.13 accepts 73, and the mended compiler none. Of the 273 beside them that are right, both accept the same 181.
+- Of 924 generated programs that must be refused, 0.7.13 accepts 73, and the mended compiler none. Of the 273 programs beside them that may be accepted, 0.7.13 accepts 181, and the mended compiler accepts every one of these.
 - In 3,000 random programs, 0.7.13 accepts 243 that the reference refuses, and 88 of them went wrong in our runs. The mended compiler accepts one of the 243. That one is right, and the reference is too strict there.
 - 32,609 other programs get the same answers, the same messages, and the same Zig from 0.7.13 and from the mended compiler. Of 155,041 older test programs of ours, 0.7.13 accepts 89,381, and the mended compiler accepts the same.
 
