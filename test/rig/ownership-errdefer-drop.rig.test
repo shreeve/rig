@@ -3720,3 +3720,79 @@ test "errdefer drop, optional field taken in a `errdefer`", '''
     print(f(0) catch -1)
     print(f(1) catch -1)
 
+test "errdefer drop, a type that may fail is no `!`", "4 [5, 4, 0]\n1 3\nList[Task[Int!]] 0 0\n4"
+  fun half(x: Int) -> Int!
+    x / 2
+
+  fun zero[T](n: Int) -> Int
+    n
+
+  obj Bag
+    k: Int
+
+    fun size[T](?@, n: Int) -> Int
+      @k + n
+
+  sub all(t: Task[Int!], a: List[Task[Int!]], b: []Int)
+    _ = <a
+    print(>t catch 0, b)
+
+  # A type given to a later part is no way out.
+  sub made_before(b: ?Bag)
+    t = half(8)&
+    all(<t, List[Task[Int!]](), [zero[List[Task[Int!]]](5), b.size[Tasks[Int!]](1), List[Tasks[Int!]]().len])
+
+  fun two(t: Task[Int!]) -> (Task[Int!], Int)
+    return <t, zero[Task[Int!]](3)
+
+  # Nor is one read while a name holds the task.
+  fun held() -> Int
+    t = half(8)&
+    n = 0
+    if $plain(Task[Int!])
+      n = 1
+    print($name(List[Task[Int!]]), n, List[Tasks[Int!]]().len)
+    >t catch 0
+
+  sub main()
+    b = Bag(k: 3)
+    made_before(?b)
+    u, n = two(half(2)&)
+    print(>u catch 0, n)
+    print(held())
+
+fail "errdefer drop, such a type and a real `!`", "20:18: the task `half(4)&` can fail, and it is made before `make[Task[Int!]](half(x)!)` leaves", "24:18: the task `half(4)&` can fail, and it is made before `bag(x)!.size[Task[Int!]](1)` leaves", "29:31: the task `t` can fail, and an error passed on by this `!` drops it", errors: 3
+  obj Bag
+    k: Int
+
+    fun size[T](?@, n: Int) -> Int
+      @k + n
+
+  fun half(x: Int) -> Int!
+    x / 2
+
+  fun make[T](n: Int) -> Int
+    n
+
+  fun bag(k: Int) -> Bag!
+    Bag(k: half(k)!)
+
+  sub both(t: Task[Int!], n: Int)
+    print(>t catch 0, n)
+
+  fun given(x: Int) -> Int!
+    both(half(4)&, make[Task[Int!]](half(x)!))
+    x
+
+  fun object(x: Int) -> Int!
+    both(half(4)&, bag(x)!.size[Task[Int!]](1))
+    x
+
+  fun held(x: Int) -> Int!
+    t = half(4)&
+    n = make[Task[Int!]](half(x)!)
+    print(>t catch 0, n)
+    n
+
+  sub main()
+    print(given(1) catch 0, object(1) catch 0, held(1) catch 0)
