@@ -249,26 +249,20 @@ sub main()
   12 runs of 12. The restart also moved the instructions of one compiler file by 0.74%, cause not known. The search has started. Goes to: not decided, and no
   version is promised. It leaves this list only when `rig check`, by turns, takes no more time and no
   more instructions than 0.4.0's, or by the owner's word.
-- **The reference checker loses the view that a loop holds, where the elements hold views** (found
-  2026-12-25; 0.7.14's notes). In `for q in !l` it misses a store through `q` and a change of `l` itself, and
-  in `for q in ?a` over an array a change of `a`. So there the compiler has no second check beside it. Goes
-  to: 0.8.0.
-- **The reference checker loses a read of the place that holds a view** (found 2026-12-25, after 0.7.14's
-  release commit; its release page). In `k.r[0]`, `m[0].r[0]`, `k.r.len`, and `k.r[0..1]`, where `r` is a slice
-  or a `?List[Int]`, and in `k.s.len`, where `s` is a `?String`, it counts the read of what the view sees, and
-  not the read of the view out of `k` or `m`, which a task or a write view may be changing. So there the
-  compiler has no second check beside it. Goes to: 0.8.0.
+- **The reference checker misses a change right before a `break`** (older than 0.7.14, found 2026-12-25). In
+  `for q in ?l`, after a change of `l` or of what the loop's view sees, and also after a read of `q` that follows
+  it, a `break` makes it count the loop's view as ended. The compiler refuses such programs, and we know of none that does harm. Goes to: 0.8.0.
 - **The reference checker refuses a slice taken out of a Map's value, once the Map changes** (new in 0.7.14; its
-  release page). After `w = (m.get(0) ?? return).r` and a change of `m`, it refuses `w[0]`, though `w` views what
-  `r` viewed and not the Map. The compiler accepts it, and is right. Goes to: 0.8.0.
+  release page). After `w = (m.get(0) ?? return).r`, it refuses a change of `m` while `w` is still to be read, though
+  `w` views what `r` viewed and not the Map. The compiler accepts it, and is right. Goes to: 0.8.0.
 - **The signatures of `Map.add_made` and `HashMap.add_made`** (0.7.10's notes, for
   0.7.11; then for 0.7.12). They do not say that the Map may keep a view that `make`
   gives it. No program shows it: one reaches them only through `ensure_with`, and there the compiler
   refuses every `V` that can hold a view. Goes to: 0.8, with std's other signatures.
-- **Text viewed after `??` or `catch`, given to a generic call** (the branch
-  `trial-rewrites`; HANDOFF named it for 0.7.12). It is refused, though the same `??` is
+- **Text viewed after `??` or `catch`, given to a generic call** (the local tag
+  `archive/trial-rewrites`; HANDOFF named it for 0.7.12). It is refused, though the same `??` is
   right where no `T` is worked out. Goes to: the first release after every program that the
-  branch newly refuses is explained (owner, 2026-12-24). It also lacks the test areas, a
+  tag newly refuses is explained (owner, 2026-12-24). It also lacks the test areas, a
   count of its cost, and a review.
 
 ```rig pending

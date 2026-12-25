@@ -137,13 +137,13 @@ previous agents' private notes: what was decided is in this repository.
 
 ## Open branches
 
-`trial-rewrites` is not on GitHub yet; the other two are kept there as tags, `archive/NAME`. The release cleanup
+The first is a tag that is not on GitHub yet; the other two are tags there. The release cleanup
 ([release.md](docs/internals/process/release.md) section 6) deletes the
 merged ones. What is left:
 
 | Branch | PR | State |
 |---|---|---|
-| `trial-rewrites` | none | Text viewed after `??` or `catch` beside a String made there. Later than 0.7.12, until every program that it newly refuses is explained (owner, 2026-12-24): [ROADMAP](docs/ROADMAP.md#moved-to-later-and-tracked). |
+| `archive/trial-rewrites` | none | Text viewed after `??` or `catch` beside a String made there. Later than 0.7.12, until every program that it newly refuses is explained (owner, 2026-12-24): [ROADMAP](docs/ROADMAP.md#moved-to-later-and-tracked). |
 | `archive/debug-trial` | none | The everyday core with a Debug `rig`; parked until it is timed and the owner decides. |
 | `archive/fast-gate` | none | A cached core gate. Not proven yet; adopting it is the owner's call. |
 
