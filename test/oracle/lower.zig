@@ -5578,7 +5578,10 @@ const Lowerer = struct {
             .task_writes = ir.Call.task(e) != .nil,
         });
         if (elem_from) |from| if (result) |r| {
-            try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(from), .def = r });
+            // A task taken out through a write view of the List is what the
+            // List held, and carries no loan on it (Core §5, `untake`): none
+            // that writes gets into a List, so it only reads (T2).
+            try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(from), .def = r, .untake = self.f.vars.items[r].holds_task });
         };
         // A slice the call returns views the elements of what its
         // arguments view, so a view reached through it carries their
@@ -5599,7 +5602,7 @@ const Lowerer = struct {
                     if (std.mem.findScalar(VarId, whole.no_result, v) == null) try self.ownLoans(result.?, v, pos);
                 };
             } else if (result) |r| if (self.f.vars.items[r].holds_views) for ([_][]const VarId{ reads.items, moves.items }) |g| for (g) |v| {
-                if (std.mem.findScalar(VarId, whole.no_result, v) == null) try self.heldLoans(r, v, pos);
+                if (std.mem.findScalar(VarId, whole.no_result, v) == null) try self.heldLoans(r, v, ir.Call.task(e) != .nil, pos);
             };
         }
         // A `from` that names paths of self (Core s7): the result carries
@@ -5799,14 +5802,17 @@ const Lowerer = struct {
     /// it is reached through from `from` (Core s7): it gets a write loan
     /// of its own on what that view's write loans are on, which the call's
     /// read result leaves out, so the view stays live while `r` does. The
-    /// loan points as the view's does.
-    fn heldLoans(self: *Lowerer, r: VarId, from: VarId, pos: u32) Error!void {
+    /// loan points as the view's does. A task it holds only reads, unless
+    /// the call `makes` it: it comes out of a place, and none that writes
+    /// gets into one (T2).
+    fn heldLoans(self: *Lowerer, r: VarId, from: VarId, makes: bool, pos: u32) Error!void {
         var loans: std.ArrayList(core.LoanId) = .empty;
         var held: std.ArrayList(core.LoanId) = .empty;
         try self.viewLoans(from, &loans, &held);
         for (held.items) |l| if (self.f.loans.items[l].mode != .read) {
             var own = self.f.loans.items[l];
             own.pos = pos;
+            if (!makes and self.f.vars.items[r].holds_task) own.stored = true;
             try self.f.loans.append(self.a, own);
             const id: core.LoanId = @intCast(self.f.loans.items.len - 1);
             try self.emit(.{ .pos = pos, .what = .view, .reads = try self.one(r), .def = r, .loan = id });
