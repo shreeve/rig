@@ -277,6 +277,12 @@ pub const Op = struct {
     /// it carries that view's loans, not the loans that point at their
     /// holder (Core s7). The flow leaves out pointer loans.
     carry: bool = false,
+    /// A call, or a slice made through a view: a slice in what it gives or
+    /// stores may view the elements of a place a pointer loan it hands on
+    /// is on, where the callee sliced that place (`Vo(r: ?xs[0..])` of an
+    /// `xs: ?List[Int]`). What takes such a loan takes the loan on the
+    /// elements too (`Func.elems`), which `carry` keeps.
+    slices: bool = false,
     /// A deep clone through a view (Core s2): what it makes is a new
     /// owner of what the view sees, carrying what that holds, not the
     /// loan that reaches it. The flow replaces each pointer loan on a
@@ -396,6 +402,21 @@ pub const Func = struct {
     keep: []const bool = &.{},
     /// The loans `keep` covers per var.
     keep_loans: usize = 0,
+
+    /// Per loan: for a pointer loan, the same loan as a slice of its place
+    /// carries it (`Op.slices`), which is no pointer; else null. Empty
+    /// where no op may slice.
+    elems: []const ?LoanId = &.{},
+    /// Per var and loan, as `keep`: whether a slice in the var's value may
+    /// view elements that the place the loan is on owns.
+    slice_keep: []const bool = &.{},
+
+    /// The loan on the elements that `v` takes with loan `l` (`Op.slices`).
+    pub fn elemsOf(f: *const Func, v: VarId, l: usize) ?LoanId {
+        if (l >= f.elems.len) return null;
+        const e = f.elems[l] orelse return null;
+        return if (f.slice_keep[v * f.keep_loans + l]) e else null;
+    }
 
     pub fn keeps(f: *const Func, v: VarId, l: usize) bool {
         if (f.keep.len == 0 or l >= f.keep_loans) return true;

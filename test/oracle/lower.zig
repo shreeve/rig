@@ -1012,7 +1012,30 @@ const Lowerer = struct {
         const b = try self.block();
         var put = op;
         put.later = self.defer_later;
+        put.slices = op.slices or self.givenAsSlice(op);
         try b.ops.append(self.a, put);
+    }
+
+    /// Whether `op` puts a view of a List or an array where the type of
+    /// what takes it is not one: it goes there as a slice of the elements
+    /// (`v: []Int = p`, `v.r = p`, `[p, p]` of a `p: ?List[Int]`).
+    fn givenAsSlice(self: *Lowerer, op: core.Op) bool {
+        switch (op.what) {
+            .copy, .move, .assign, .make => {},
+            else => return false,
+        }
+        const to = self.f.vars.items[op.def orelse op.weak orelse return false].ty;
+        for ([_][]const VarId{ op.reads, op.moves }) |g| for (g) |v| {
+            const from = self.f.vars.items[v].ty;
+            if (from != to and self.isRef(from) and self.isElements(from)) return true;
+        };
+        return false;
+    }
+
+    /// Whether `ty` is a List or an array, or a view of one, whose
+    /// elements a slice views.
+    fn isElements(self: *Lowerer, ty: TypeId) bool {
+        return self.isList(ty) or self.ctx.types.get(sema.unwrapViews(self.ctx, ty)) == .array;
     }
 
     fn goto(self: *Lowerer, target: BlockId) Error!void {
@@ -2896,7 +2919,10 @@ const Lowerer = struct {
                     // `storedCopy`) still carries what that holds, not the
                     // subject. A rest that binds no name (`[v0, ..]`) is
                     // no slice.
-                    if (rest and !unnamed(leaf, self.src)) if (self.varOf(leaf)) |r| try self.ownLoans(r, h.v, h.pos);
+                    if (rest and !unnamed(leaf, self.src)) if (self.varOf(leaf)) |r| {
+                        try self.emit(.{ .pos = h.pos, .what = .copy, .slices = true, .reads = try self.one(h.v), .weak = r });
+                        try self.ownLoans(r, h.v, h.pos);
+                    };
                 },
                 .enum_lit, .symbol, .member, .range_pattern, .neg => {},
                 else => return abstain("an unusual pattern"),
@@ -4663,7 +4689,7 @@ const Lowerer = struct {
         // to write, as a call's write arguments may (SPEC §11 "Captures";
         // what one call received it never stores there, as checked in
         // its body): those places hold the captures' loans from here on.
-        try self.emit(.{ .pos = pos, .what = .call, .reads = try self.one(t), .through = try self.one(t), .caller_only = try closureCallerOnly(self, parts.items) });
+        try self.emit(.{ .pos = pos, .what = .call, .slices = true, .reads = try self.one(t), .through = try self.one(t), .caller_only = try closureCallerOnly(self, parts.items) });
         return t;
     }
 
@@ -4943,21 +4969,31 @@ const Lowerer = struct {
             // step into an element keeps (`ownLoans`, as for a slice a
             // call returns). `vw`'s own loan stays a pointer. A slice
             // reaches this branch only through a read view.
-            try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(p.root), .def = t, .access = readAccess(p), .carry = p.carry, .unpoint = stored });
-            if (p.slice and (self.isList(p.slice_of) or self.ctx.types.get(sema.unwrapViews(self.ctx, p.slice_of)) == .array)) try self.ownLoans(t, p.root, pos);
+            const slices = p.slice and self.isElements(p.slice_of);
+            try self.emit(.{ .pos = pos, .what = .copy, .slices = slices, .reads = try self.one(p.root), .def = t, .access = readAccess(p), .carry = p.carry, .unpoint = stored });
+            if (slices) try self.ownLoans(t, p.root, pos);
             return t;
         }
         const deref = p.via == .write or (!p.slice and self.isWriteRef(p.ty));
         const loan_mode: core.Mode = if (shared) .read else mode;
         const loan = try self.viewLoan(p, loan_mode, deref, pos);
         // A slice or a `?String` views the place's bytes, and copies of it
-        // carry the loan; a `?T` or `!T` points at the place.
-        self.f.loans.items[loan].pointer = switch (self.ctx.types.get(ty)) {
+        // carry the loan, in an optional too (`v: ([]Int)? = ?xs`); a `?T`
+        // or `!T` points at the place.
+        const given = switch (self.ctx.types.get(ty)) {
+            .optional => |inner| inner,
+            else => ty,
+        };
+        self.f.loans.items[loan].pointer = switch (self.ctx.types.get(given)) {
             .slice, .string_view => false,
             else => !p.slice,
         };
         const t = try self.viewTemp(ty, kind, pos);
-        try self.emit(.{ .pos = pos, .what = .view, .reads = try self.one(p.root), .def = t, .loan = loan, .access = .{
+        // A slice of a List or an array through a write view
+        // (`?hw[1..]`) views what `hw` views the elements of: it gets a
+        // loan of its own on that, as through a read view (`ownLoans`).
+        const slices = p.slice and p.via == .write and mode == .read and self.isElements(p.slice_of);
+        try self.emit(.{ .pos = pos, .what = .view, .slices = slices, .reads = try self.one(p.root), .def = t, .loan = loan, .access = .{
             .root = p.root,
             .path = p.loanPath(),
             .deref = deref,
@@ -4967,10 +5003,7 @@ const Lowerer = struct {
                 .reserved => .reserve,
             },
         } });
-        // A slice of a List or an array through a write view
-        // (`?hw[1..]`) views what `hw` views the elements of: it gets a
-        // loan of its own on that, as through a read view (`ownLoans`).
-        if (p.slice and p.via == .write and mode == .read and (self.isList(p.slice_of) or self.ctx.types.get(sema.unwrapViews(self.ctx, p.slice_of)) == .array)) try self.ownLoans(t, p.root, pos);
+        if (slices) try self.ownLoans(t, p.root, pos);
         return t;
     }
 
@@ -5861,6 +5894,7 @@ const Lowerer = struct {
         try self.emit(.{
             .pos = pos,
             .what = .call,
+            .slices = true,
             .reads = reads.items,
             .moves = moves.items,
             .uses = uses.items,
@@ -6083,7 +6117,11 @@ const Lowerer = struct {
     /// own on each place a pointer loan of theirs is on, no pointer at
     /// its holder, so what it reaches keeps it. The views' own loans
     /// stay pointers, for every other use of them (Core s7: a stored
-    /// view copied out through the same view is that view).
+    /// view copied out through the same view is that view). Read off the
+    /// ops lowered so far, it knows which of them a named write view
+    /// holds; what else `from` may hold as the program runs (given on a
+    /// later pass of a loop, in an `if`, or by a call), the flow adds, to
+    /// every value a slice may be in (`core.Op.slices`).
     fn ownLoans(self: *Lowerer, r: VarId, from: VarId, pos: u32) Error!void {
         var loans: std.ArrayList(core.LoanId) = .empty;
         var held: std.ArrayList(core.LoanId) = .empty;
@@ -6142,13 +6180,13 @@ const Lowerer = struct {
     /// that path of the receiver's place `at`; a receiver that is no
     /// place, `viewed`, is viewed whole for such a path.
     fn pathsResult(self: *Lowerer, paths: []const FromPath, r: VarId, held: VarId, at: ?Place, viewed: ?VarId, deref: bool, pos: u32) Error!void {
-        try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(held), .weak = r });
+        try self.emit(.{ .pos = pos, .what = .copy, .slices = true, .reads = try self.one(held), .weak = r });
         const rv = self.f.vars.items[r];
         const mode: core.Mode = if (rv.kind == .write_view or rv.holds_writes) .write else .read;
         for (paths) |fp| {
             if (fp.through_view) continue;
             const p = at orelse {
-                if (viewed) |l| try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(l), .weak = r });
+                if (viewed) |l| try self.emit(.{ .pos = pos, .what = .copy, .slices = true, .reads = try self.one(l), .weak = r });
                 continue;
             };
             const path = try self.a.alloc(Step, p.path.len + fp.fields.len);
@@ -6165,7 +6203,7 @@ const Lowerer = struct {
             pp.path = path;
             pp.ty = t;
             const loan = try self.viewLoan(pp, mode, deref, pos);
-            try self.emit(.{ .pos = pos, .what = .view, .loan = loan, .weak = r });
+            try self.emit(.{ .pos = pos, .what = .view, .slices = true, .loan = loan, .weak = r });
         }
     }
 
@@ -6408,6 +6446,23 @@ const Lowerer = struct {
     /// point into (Core s7).
     fn finish(self: *Lowerer) Error!void {
         const nv = self.f.vars.items.len;
+        // The loan on its place's elements that each pointer loan stands
+        // for where a slice may view them (`core.Op.slices`).
+        const slices = for (self.f.blocks.items) |b| {
+            if (for (b.ops.items) |op| {
+                if (op.slices) break true;
+            } else false) break true;
+        } else false;
+        const before = self.f.loans.items.len;
+        const elems = try self.a.alloc(?core.LoanId, if (slices) 2 * before else 0);
+        @memset(elems, null);
+        if (slices) for (0..before) |li| {
+            var own = self.f.loans.items[li];
+            if (!own.pointer or own.external) continue;
+            own.pointer = false;
+            try self.f.loans.append(self.a, own);
+            elems[li] = @intCast(self.f.loans.items.len - 1);
+        };
         const nl = self.f.loans.items.len;
         if (nl == 0) return;
         const keep = try self.a.alloc(bool, nv * nl);
@@ -6481,6 +6536,22 @@ const Lowerer = struct {
         }
         self.f.keep = keep;
         self.f.keep_loans = nl;
+        if (!slices) return;
+        const slice_keep = try self.a.alloc(bool, nv * nl);
+        @memset(slice_keep, false);
+        var slice_memo: @TypeOf(memo) = .empty;
+        for (self.f.vars.items, 0..) |v, vi| {
+            if (!v.holds_views) continue;
+            for (elems[0..before], self.f.loans.items[0..before], 0..) |e, l, li| {
+                if (e == null) continue;
+                if (l.ty == sema.type_invalid) continue;
+                const gop = try slice_memo.getOrPut(self.a, .{ l.ty, v.ty });
+                if (!gop.found_existing) gop.value_ptr.* = try reach.ownsSliced(self.ctx, l.ty, v.ty);
+                slice_keep[vi * nl + li] = gop.value_ptr.*;
+            }
+        }
+        self.f.elems = elems[0..nl];
+        self.f.slice_keep = slice_keep;
     }
 
     /// Whether `v` holds an array of `T`s, `T` bounded `Copy`, itself: not

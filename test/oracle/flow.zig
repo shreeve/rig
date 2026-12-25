@@ -275,8 +275,9 @@ const Checker = struct {
     /// Add the flowing loans a var can carry: none if its type holds no
     /// view, and only those it keeps (`core.Func.keeps`): a `?String` read
     /// out through a `?String` carries the `?String`'s loans, not the loan
-    /// on the place it was read from.
-    fn take(self: *Checker, v: VarId, st: State, flow: Bits) void {
+    /// on the place it was read from. With `slices` (`core.Op.slices`), a
+    /// pointer loan brings the one on its place's elements.
+    fn take(self: *Checker, v: VarId, st: State, flow: Bits, slices: bool) void {
         const vr = self.f.vars.items[v];
         if (!vr.holds_views) return;
         // A loan the var does not keep stands for the loans its place's
@@ -291,6 +292,7 @@ const Checker = struct {
             for (self.f.loans.items, 0..) |l, li| {
                 if (!work.has(li) or seen.has(li)) continue;
                 seen.set(li);
+                if (slices) if (self.f.elemsOf(v, li)) |e| st.holds[v].set(e);
                 if (l.external or self.f.keeps(v, li)) {
                     st.holds[v].set(li);
                 } else if (l.root != v and work.merge(st.holds[l.root])) pending = true;
@@ -300,8 +302,8 @@ const Checker = struct {
 
     /// A var a call or store may have left a view in takes the flowing
     /// loans, but never a loan on itself.
-    fn gain(self: *Checker, g: VarId, st: State, flow: Bits) void {
-        self.gainOnly(g, st, flow);
+    fn gain(self: *Checker, g: VarId, st: State, flow: Bits, slices: bool) void {
+        self.gainOnly(g, st, flow, slices);
         self.toCaller(g, st, flow, false);
     }
 
@@ -311,7 +313,7 @@ const Checker = struct {
     /// (Core s7).
     fn toCaller(self: *Checker, v: VarId, st: State, flow: Bits, by_take: bool) void {
         const p = self.view_of[v] orelse return;
-        if (by_take) self.take(p, st, flow) else self.gainOnly(p, st, flow);
+        if (by_take) self.take(p, st, flow, false) else self.gainOnly(p, st, flow, false);
     }
 
     /// Whether what a call stores in `v`'s place may write what it views
@@ -322,7 +324,7 @@ const Checker = struct {
         return vr.holds_writes or vr.holds_task;
     }
 
-    fn gainOnly(self: *Checker, g: VarId, st: State, flow: Bits) void {
+    fn gainOnly(self: *Checker, g: VarId, st: State, flow: Bits, slices: bool) void {
         const vr = self.f.vars.items[g];
         if (!vr.holds_views) return;
         const in_place = vr.holds_task and !vr.holds_writes;
@@ -330,6 +332,7 @@ const Checker = struct {
             if (!flow.has(li) or (!l.external and l.root == g)) continue;
             if (!vr.holds_pointers and !(l.external or self.f.keeps(g, li))) continue;
             st.holds[g].set(if (in_place) self.in_place[li] orelse li else li);
+            if (slices) if (self.f.elemsOf(g, li)) |e| st.holds[g].set(if (in_place) self.in_place[e] orelse e else e);
         }
     }
 
@@ -501,7 +504,7 @@ const Checker = struct {
             const own_recv = op.recv_root != null and op.recv_root.? == g;
             const sf = if (own_recv) stored_full_wo else stored_full;
             const sr = if (own_recv) stored_wo else stored;
-            self.gain(g, st, if (self.keepsWrites(g)) sf else sr);
+            self.gain(g, st, if (self.keepsWrites(g)) sf else sr, op.slices);
         }
         // What a write view stores into, or lets a call store into, is
         // what its write loans are on.
@@ -511,7 +514,7 @@ const Checker = struct {
             const sr = if (own_recv) stored_wo else stored;
             for (self.f.loans.items, 0..) |l, li| {
                 if (!st.holds[t].has(li) or l.external or l.mode == .read or !l.stores_views) continue;
-                self.gain(l.root, st, if (self.keepsWrites(l.root)) sf else sr);
+                self.gain(l.root, st, if (self.keepsWrites(l.root)) sf else sr, op.slices);
             }
         }
         for (op.moves) |v| {
@@ -521,16 +524,16 @@ const Checker = struct {
         }
         if (op.def) |d| {
             st.holds[d].clear();
-            self.take(d, st, flow);
+            self.take(d, st, flow, op.slices);
             st.empty.unset(d);
         }
         for (op.parts, self.part_flows[0..op.parts.len]) |p, pf| {
             st.holds[p.v].clear();
-            self.take(p.v, st, pf);
+            self.take(p.v, st, pf, op.slices);
             st.empty.unset(p.v);
         }
         if (op.weak) |w| {
-            self.take(w, st, flow);
+            self.take(w, st, flow, op.slices);
             self.toCaller(w, st, flow, true);
         }
         if (op.loan) |l| st.same.set(l);
@@ -1046,6 +1049,27 @@ pub fn check(a: std.mem.Allocator, f: *core.Func) !?core.Finding {
             if (of[li] >= f.keep_loans) continue;
             keep[v * nl + li] = f.keep[v * f.keep_loans + of[li]];
         };
+        // The loan on the elements of each, made from it as it was made
+        // from the loan it derives from (`core.Func.elems`).
+        if (f.elems.len > 0) {
+            const elems = try a.alloc(?LoanId, nl);
+            @memset(elems, null);
+            for (f.elems, 0..) |el, li| if (el) |e| {
+                elems[li] = e;
+                if (twins[li]) |t| elems[t] = twins[e];
+                if (in_place[li]) |s| elems[s] = in_place[e];
+            };
+            for (wholes, 0..) |w, li| if (w) |x| if (elems[li]) |e| {
+                elems[x] = wholes[e];
+            };
+            const slice_keep = try a.alloc(bool, nv * nl);
+            @memset(slice_keep, false);
+            for (0..nv) |v| for (0..nl) |li| {
+                if (elems[li] != null) slice_keep[v * nl + li] = f.slice_keep[v * f.keep_loans + of[li]];
+            };
+            f.elems = elems;
+            f.slice_keep = slice_keep;
+        }
         f.keep = keep;
         f.keep_loans = nl;
     }
