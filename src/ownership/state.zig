@@ -743,6 +743,9 @@ pub const Checker = struct {
     /// True while a closure's captures are walked where it is made.
     capturing: bool = false,
     reachable: bool = true,
+    /// Walking what a builtin such as `$size` is given, which never runs
+    /// (`exits.givenTypes`): an `Int?` there gives up no task.
+    unrun: bool = false,
     /// Non-zero while computing a loop fixpoint: diagnostics suppressed.
     quiet: u32 = 0,
     /// The lowered body being walked, whose LIR gives each expression's

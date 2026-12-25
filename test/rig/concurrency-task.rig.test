@@ -6790,3 +6790,122 @@ fail "task that can fail for a type parameter", "23:7: argument 1 would make `T`
     # A `String` never copies: both items of `b` would free one text.
     b = two(g(1)&)
     print(b)
+
+test "task fallible beside a type that may be none or fail", "4 0 [6, 3, 16, 0]\n2\n3\n4\n1 0\nInt? 24 0 6\n4\n5"
+  fun half(x: Int) -> Int!
+    x / 2
+
+  fun make[T](x: T) -> Int
+    _ = ?x
+    6
+
+  obj Bag
+    k: Int
+
+    fun size[T](?@, n: Int) -> Int
+      _ = n
+      @k
+
+  sub all(t: Task[Int!], a: List[Int?], b: Tasks[Int!], c: []Int)
+    _ = <b
+    print(>t catch 0, a.len, c)
+
+  # A type given to a later part is no way out.
+  sub made_before(b: ?Bag)
+    t = half(8)&
+    all(<t, List[Int?](), Tasks[Int!](), [make[Int?](none), b.size[Int?](2), $size(Int?), List[Map[Int, List[Int?]]]().len])
+    xs = [half(4)&, half(make[Int?](none))&, half($align(Int?))&]
+    for u in <xs
+      print(>u catch 0)
+
+  fun two(t: Task[Int!]) -> (Task[Int!], List[Int?])
+    return <t, List[Int?]()
+
+  # Nor is one read while a name holds the task.
+  sub held()
+    t = half(8)&
+    n = $size(Int?) + $align(List[Int?])
+    print($name(Int?), n, List[Int?]().len, make[Int?](3))
+    print(>t catch 0)
+
+  fun known[T](x: T) -> Int
+    t = half(8)&
+    n = 0
+    if $plain(T?)
+      n = 1
+    _ = ?x
+    (>t catch 0) + n
+
+  sub main()
+    b = Bag(k: 3)
+    made_before(?b)
+    u, l = two(half(2)&)
+    print(>u catch 0, l.len)
+    held()
+    print(known(3))
+
+fail "task fallible beside such a type, and a real way out", "22:18: the task `half(4)&` can fail, and it is made before `make[Int?](x?)` leaves", "26:18: the task `half(4)&` can fail, and it is made before `List[Int?]([x?]).len` leaves", "30:18: the task `half(4)&` can fail, and it is made before `b.size[Int?](x?)` leaves", "34:18: the task `half(4)&` can fail, and it is made before `maybe(b.k)?.size[Int?](1)` leaves", "39:18: the task `half(4)&` can fail, and it is made before `xs[x?]` leaves", "43:18: the task `half(4)&` can fail, and it is made before `$size(Int?) + x?` leaves", "47:18: the task `half(4)&` can fail, and it is made before `make[Int?](x ?? return none)` leaves", "52:18: the task `t` can fail, and this `?` drops it", "58:7: the task `t` can fail, and this `?` drops it", errors: 9
+  obj Bag
+    k: Int
+
+    fun size[T](?@, n: Int) -> Int
+      @k + n
+
+  fun half(x: Int) -> Int!
+    x / 2
+
+  fun make[T](x: T) -> Int
+    _ = ?x
+    1
+
+  fun maybe(k: Int) -> Bag?
+    return none if k > 9
+    Bag(k: k)
+
+  sub both(t: Task[Int!], n: Int)
+    print(>t catch 0, n)
+
+  fun given(b: ?Bag, x: Int?) -> Int?
+    both(half(4)&, make[Int?](x?))
+    b.k
+
+  fun listed(b: ?Bag, x: Int?) -> Int?
+    both(half(4)&, List[Int?]([x?]).len)
+    b.k
+
+  fun method(b: ?Bag, x: Int?) -> Int?
+    both(half(4)&, b.size[Int?](x?))
+    b.k
+
+  fun object(b: ?Bag, x: Int?) -> Int?
+    both(half(4)&, maybe(b.k)?.size[Int?](1))
+    b.k
+
+  fun index(b: ?Bag, x: Int?) -> Int?
+    xs = [1, 2]
+    both(half(4)&, xs[x?])
+    b.k
+
+  fun sum(b: ?Bag, x: Int?) -> Int?
+    both(half(4)&, $size(Int?) + x?)
+    b.k
+
+  fun jump(b: ?Bag, x: Int?) -> Int?
+    both(half(4)&, make[Int?](x ?? return none))
+    b.k
+
+  fun held(x: Int?) -> Int?
+    t = half(4)&
+    n = make[Int?](x?)
+    print(>t catch 0, n)
+    n
+
+  fun held_object(b: ?Bag) -> Int?
+    t = half(4)&
+    n = maybe(b.k)?.size[Int?](1)
+    print(>t catch 0, n)
+    n
+
+  sub main()
+    b = Bag(k: 1)
+    print(given(?b, 1) ?? 0, listed(?b, 1) ?? 0, method(?b, 1) ?? 0, object(?b, 1) ?? 0, index(?b, 1) ?? 0, sum(?b, 1) ?? 0, jump(?b, 1) ?? 0, held(1) ?? 0, held_object(?b) ?? 0)

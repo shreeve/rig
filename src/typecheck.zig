@@ -4371,6 +4371,12 @@ pub const Checker = struct {
                 else => null,
             };
         }
+
+        /// Whether `b` is answered as the program compiles: what it is
+        /// given, a type or a constant, never runs. A cast's operand does.
+        pub fn compiles(b: Builtin) bool {
+            return b.isSafe() or b.query() != null;
+        }
     };
 
     // =========================================================================
