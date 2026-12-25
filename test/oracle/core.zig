@@ -66,7 +66,10 @@ pub const Rule = enum {
     /// SPEC §18, "Loans": a task given a write view keeps its write loan
     /// while it runs, and no value holds a write view (§5), so it is bound
     /// to a local where it is made and waited for there: nothing else
-    /// moves it.
+    /// moves it, but a stack closure that keeps it to itself. §5: one that
+    /// gives a write view is waited for or dropped where it is bound, or
+    /// given to a call that waits for it, `task.all` or a closure called
+    /// once, whatever it was given.
     T2,
     /// s3, §7: a task, or a set of tasks, that can fail and that a name
     /// owns directly is not dropped unasked, nor is one no name owns yet:
@@ -76,7 +79,9 @@ pub const Rule = enum {
     /// §5: "Write views are not stored": a `!T` is a parameter, self, a
     /// result, or a local, and never a field, an element, a type argument,
     /// or what a handle or a box holds, whatever name the type goes by
-    /// (`M.Item` of an `M` whose `Item` is a `!String`).
+    /// (`M.Item` of an `M` whose `Item` is a `!String`). A task does not
+    /// store the write view it gives, but its type is never written, nor
+    /// stands for a type parameter.
     W1,
 };
 
@@ -121,13 +126,15 @@ pub const Var = struct {
     /// A task (`Task[T]`), whose write loans keep it where it is bound
     /// (T2).
     task: bool = false,
+    /// A task whose wait gives a write view, `(!T)?` and `(!T)!` too (T2).
+    gives_write: bool = false,
     /// Values hold a task or a set of tasks, which may always carry a
     /// loan, so no shared home takes one (C8).
     holds_task: bool = false,
     /// A task or a set of tasks that can fail (T3).
     can_fail: bool = false,
-    /// A temporary that holds a task only for its wait or cancel, which
-    /// takes it (`>t`, `<t.cancel()`).
+    /// A temporary that holds a task only for what takes it: its wait or
+    /// cancel (`>t`, `<t.cancel()`), a `task.all`, or a stack closure.
     waits: bool = false,
     /// What a task's wait gives (`>t`, `>ts`): the result of the task's
     /// call, which views only what its type could hold (Core s7), a view
@@ -329,6 +336,9 @@ pub const Op = struct {
     /// `errdefer <t`, or nothing is dropped: a failed guard leaves a payload
     /// where it was (T3).
     given_up: bool = false,
+    /// Makes a stack closure: the tasks it took that its body lets out,
+    /// into its result or what outlives it (`Func.lets_out`).
+    lets_out: []const VarId = &.{},
     /// Writes over a task through a view of it, which cannot wait for it (T3).
     writes_over: bool = false,
     /// Vars that from here on hold a task that can fail with nothing around
@@ -363,6 +373,10 @@ pub const Func = struct {
     /// core has. The rest of the function is checked all the same, and a
     /// finding in it rejects the function.
     unsure: ?[]const u8 = null,
+    /// Of a closure's body, found by its check: the parameters whose loans a
+    /// task may carry out of it, in its result or in what it was given or
+    /// captured to write: tasks it took, or what they are held in (T2).
+    lets_out: std.ArrayList(VarId) = .empty,
     /// What a `from` clause says the result views (Core s7), a bit per
     /// parameter in `params`' order; null when the function writes none.
     from: ?u64 = null,

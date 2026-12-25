@@ -628,6 +628,11 @@ const Scan = struct {
                     self.reached_task = true;
                     if (!self.read_only) self.task = true;
                 }
+                // Nothing reads what a task will give through a view of the
+                // task, which stores no result (Core §5).
+                const saved_ro = self.read_only;
+                if (pn.sym == ctx.builtins.task) self.read_only = false;
+                defer self.read_only = saved_ro;
                 // `Views[K]` whose fields hold only `?K`s drops no `K`.
                 const params = sema.paramRefs(ctx, pn.sym);
                 for (pn.args, 0..) |arg, i| {
