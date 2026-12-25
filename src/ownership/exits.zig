@@ -23,6 +23,7 @@ const lir = @import("../lir.zig");
 const rules = @import("rules.zig");
 const notes = @import("notes.zig");
 const types = @import("types.zig");
+const typecheck = @import("../typecheck.zig");
 const returns_here = @import("../check/never.zig").returns_here;
 const Checker = state.Checker;
 const Loan = state.Loan;
@@ -646,8 +647,20 @@ fn givesUp(self: *const Checker, node: Sexp, part: Sexp) bool {
         .@"break", .@"continue" => return if (self.sema.jumpDestOf(node)) |d| !holds(part, d.target) else true,
         else => {},
     }
+    if (givenTypes(self, node)) return rig.isBracketList(node) and givesUp(self, ir.get(node, .object), part);
     for (rig.children(node)) |c| if (givesUp(self, c, part)) return true;
     return false;
+}
+
+/// Whether what `node` is given is read as the program compiles and never
+/// runs, so that an `Int?` or an `Int!` there is a type and no way out: the
+/// arguments of a bracket list sema made an instance of (`List[Int?]`,
+/// `f[Int?]`), whose object does run, and those of a builtin such as
+/// `$size(Int?)`. A list sema made none of is an index, whose parts run.
+pub fn givenTypes(self: *const Checker, node: Sexp) bool {
+    if (!node.isKind(.builtin)) return self.sema.instanceOf(node) != null;
+    const name = std.meta.stringToEnum(typecheck.Checker.Builtin, types.text(self, ir.Builtin.name(node))) orelse return false;
+    return name.compiles();
 }
 
 /// Whether `node` is `target` or holds it.

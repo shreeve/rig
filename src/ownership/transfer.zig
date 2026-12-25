@@ -575,6 +575,14 @@ pub fn walkList(self: *Checker, ex: lowered.Expr, kind: Tag) Error!Value {
             // A block is walked by its region.
             .raw_block => walkTailPartE(self, .{ .node = ir.RawBlock.body(sexp), .id = ex.id, .r = ex.r }, takeTail(self, sexp)),
             .enum_lit, .symbol, .generic_inst => .{},
+            .builtin => blk: {
+                const saved = self.unrun;
+                defer self.unrun = saved;
+                self.unrun = saved or exits.givenTypes(self, sexp);
+                var v: Value = .{};
+                for (0..lowered.operandCount(ex)) |i| v = try self.valueUnion(v, try walkE(self, lowered.operand(self, ex, i)));
+                break :blk v;
+            },
             // Operators on values produce fresh Copy results. A binary
             // operator reads its left operand where it runs, and uses
             // it after the right one runs.
@@ -3808,7 +3816,7 @@ pub fn walkPropagate(self: *Checker, ex: lowered.Expr) Error!Value {
         defer self.point = at;
         live.atFailure(self, ex);
         // What `e?` passes on is no error, so one it drops is lost unseen.
-        if (node.isKind(.propagate_none)) try exits.checkGivenUp(self, node, "?") else try exits.checkPassedOn(self, node);
+        if (self.unrun) {} else if (node.isKind(.propagate_none)) try exits.checkGivenUp(self, node, "?") else try exits.checkPassedOn(self, node);
         _ = try exits.exitTo(self, .{ .exit = .{ .propagate = self.sema.exitFails(node) } });
     }
     return v;
