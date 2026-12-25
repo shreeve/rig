@@ -1,8 +1,14 @@
-# Differences tools/order-diff.py finds that are as they should be: a line
-# each, PROGRAM<TAB>KINDS<TAB>WHY. None changes a verdict: a program that is
+# Differences tools/order-diff.py finds that are as they should be, and, under
+# a heading of their own at the end, the known flaws: a line each,
+# PROGRAM<TAB>KINDS<TAB>WHY. None changes a verdict: a program that is
 # accepted in one order and refused in another is a bug of the compiler, and
 # the tool reports it, listed or not.
 reject/names/name_grid_type_main.rig	R	two declarations take one name, and the one that stands first keeps it
 reject/types/module_level_binding.rig	R	`k += 1` declares `k` where it stands first, so above `k = 3` it is told of a value it has not yet, and `k = 3` of a second `k`
 reject/types/apis_own_clash_two_APIs.rig	R	two APIs add the name, and the message names the one added first
 reject/types/apis_own_add_a_slot_twice.rig	R	a type provides an API twice, and the note points at the other place
+
+# Known flaws, each with the release that mends it. The compiler refuses the
+# program in every order, with the same first error; what it says besides
+# differs. The line goes with the mend.
+reject/types/method_bounds,_through_an_API:_an_addition's_method_whose_bound_does_not_give_it.rig	R	a refused addition's method is also reported as missing where it is called below the addition; both orders refuse the program, with the same first error; leaves in 0.7.13 with the compiler's mend
