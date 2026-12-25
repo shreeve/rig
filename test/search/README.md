@@ -28,8 +28,13 @@ and `found-TAG/` into the folder it is started from, so start it outside the che
   accepted, and its generic body is refused, as it should be.
 - `judgeread.py`: no program that wants `reject` is accepted; the accepted ones are clean.
 
-Known, and safe, since they refuse too much: 0.7.14 refuses 204 programs of `gensame2.py` that want `accept`, 192 of them an element stored by
-`xs[0] = <x` in a generic body ("copies a `T`").
+Known, and safe, since they refuse too much:
+
+- 0.7.14 refuses 168 programs of `gensame2.py` that want `accept`, 164 of them an element stored by `xs[0] = <x` in a generic body
+  ("copies a `T`").
+- Of `genkloop.py`'s programs, 0.7.14 refuses three that want `accept` (`CONTROL REFUSED`, all `two_pick_ls`). The reference refuses 320 that
+  the compiler accepts: in a walk of a counted List, `for q in h` or `?h`, it takes `w = ?q` for a view of the name `q`, where SPEC has it view
+  the element. It is undecided on 96 more. These 416 are the `ACCEPTED ALONE`.
 
 ## What a faulty one shows
 
