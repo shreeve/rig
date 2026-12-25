@@ -4,8 +4,8 @@
 # (docs/internals/process/release.md, "Other Zig").
 
 base f32c4b5946100e1a585e67a2240a3ef94ddb9609
-wrote E
-read R
+wrote builder
+read reviewer
 
 program examples/generics.rig
 because 0.7.12 checks the body of `larger` at each type it is built with, as 0.7.11 did for a body that drops a parameter on every path; the three lines are a check while Zig compiles, and no code that runs
