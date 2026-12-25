@@ -16685,8 +16685,12 @@ with `<t` on every path that ends its scope, leaves it by a `return`, a
 `break`, a `continue`, or an `x?`, or writes a new value over it; one
 that some path there still holds is rejected, since its error would be
 lost. So is one no name holds, as in `_ = f()&`. A view of it neither
-settles it nor owes anything. Only where an error passes on (`!`) is
-the task dropped.
+settles it nor owes anything. Only where an error passes on (`!`) is the
+task dropped. One inside another value (a List, an array, a Map, an
+optional, a field, an enum's payload) is asked about once it is taken
+out as a task by itself, by a name, a call, a loop, an `as`, a `match`,
+or `??`. Dropped or written over before that, alone or with what holds
+it, it loses its error with no message.
 
 ```rig
 error Parity
