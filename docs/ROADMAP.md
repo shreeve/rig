@@ -258,6 +258,25 @@ dee
   programs and how to count again. Goes to: after 0.7.12, before 0.9's freeze. It leaves
   this list only when the reference refuses all that it can judge, today 1,444 of the
   1,780, or by the owner's word.
+- **The reference checker, on a call's bound other than `Copy` and `Owned`** (verification
+  debt, found 2026-12-24). Of the bounds of a call, the reference checker of 0.7.12 checks
+  `Copy` and `Owned` only. The others are `Clone`, `Sends`, `Syncs`, `Eq`, `Hash`, `Ord`,
+  `Print`, `Num`, `Integer`, `Signed`, and an API of the program's own. We gave it 22 wrong
+  programs: each of these eleven on a function and on a method, with a type argument that
+  does not provide it. The compiler refuses all 22, by their types, and a normal run does
+  not ask the reference about a program whose types are wrong. Asked all the same, it
+  refuses none: it accepts 10 and is undecided on 12. So only the compiler judges these
+  bounds today. Goes to: not decided, and no version is promised. It leaves this list only
+  when the reference refuses such calls by itself, or by the owner's word.
+- **The reference checker, on a call's bound inside a generic body, where the type argument
+  is the body's own parameter** (verification debt, found 2026-12-24), such as `b.cop()` in
+  `fun go[U](b: ?Bag[U])`, where `cop` asks `T: Copy` and `U` has no bound. Of 123 generated
+  uses of a bounded method or function, 51 are wrong. The compiler refuses all 51, by their
+  types. The reference checker of 0.7.12, asked by itself, refuses 43 and is undecided on 5.
+  The other 3 are such calls, used at a type that copies: it accepts the use, which is
+  right, and is undecided on the body, where the mistake is. So only the compiler judges
+  that mistake today. Goes to: not decided, and no version is promised. It leaves this list
+  only when the reference refuses such a body by itself, or by the owner's word.
 - **A task that can fail, inside another value** (a design issue; the owner, 2026-12-24;
   0.7.12's notes name it). The compiler asks what becomes of such a task's error where a
   name holds the task, or where it is taken out as a task by itself. Inside a List, an
